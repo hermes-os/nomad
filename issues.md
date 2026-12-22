@@ -17,24 +17,23 @@ How found: direct execution of the expressions against fixture files while verif
 
 ## `npm --prefix admin run lint` fails on main, and on upstream
 Where: `admin/`, 206 files.
-What happens: exit 1 with 3107 errors and 10 warnings: 2720 `prettier/prettier`, 176 `@adonisjs/prefer-lazy-controller-import`, 46 `@unicorn/prefer-number-properties`, 46 `@unicorn/no-await-expression-member`, 45 `@unicorn/prefer-node-protocol`, 25 `@unicorn/filename-case`, 15 `@typescript-eslint/naming-convention`, 12 `eqeqeq`, 12 `@typescript-eslint/no-shadow`, 4 `no-control-regex`, 3 `@tanstack/query/no-rest-destructuring`, 2 `react-hooks/exhaustive-deps`, 2 `no-undef-init`, 1 `no-fallthrough`, 1 `@unicorn/no-for-loop`. Upstream 1.35.3 (f0786a0) fails the same way with 3144 errors, and its CI runs only `npm ci` and `npm run build`, so the lint step of the gate cannot go green until the formatting is settled with upstream. `eslint --fix` would rewrite 2985 of them and make every later upstream merge conflict.
-How found: `npm --prefix admin run lint` after the upstream 1.35.3 merge, 2026-12-22, on this tree and on a pristine upstream checkout.
+What happens: exit 1 with 3108 errors and 10 warnings on a clean tree (one more error, in generated `admin/public/assets`, after a build): 2721 `prettier/prettier`, 176 `@adonisjs/prefer-lazy-controller-import`, 46 `@unicorn/prefer-number-properties`, 46 `@unicorn/no-await-expression-member`, 45 `@unicorn/prefer-node-protocol`, 25 `@unicorn/filename-case`, 15 `@typescript-eslint/naming-convention`, 12 `eqeqeq`, 12 `@typescript-eslint/no-shadow`, 4 `no-control-regex`, 3 `@tanstack/query/no-rest-destructuring`, 2 `react-hooks/exhaustive-deps`, 2 `no-undef-init`, 1 `no-fallthrough`, 1 `@unicorn/no-for-loop`. Nearly all of it is upstream code: upstream 1.35.3 (f0786a0) fails the same way with 3144 errors, and its CI runs only `npm ci` and `npm run build`. `eslint --fix` would rewrite 2986 of the errors across those files and make every later upstream merge conflict, so the lint step of the gate cannot go green until the formatting is settled with upstream. Decision for Hermes: keep lint in the gate as a known failure until upstream formats its code, or drop it from the gate.
+How found: `npm --prefix admin run lint` after the upstream 1.35.3 merge, 2026-12-22, on this tree and on a pristine upstream checkout; recounted with `eslint -f json` on e97174a.
+
 ## API responses return raw error messages
 Where: `admin/app/controllers/zim_controller.ts` (7 sites), `maps_controller.ts` (2), `ollama_controller.ts` (1); `admin/app/services/docker_service.ts` and `system_update_service.ts` build `message` from `error.message`, which `system_controller.ts` sends to the client.
 What happens: Docker, filesystem and database error text, including internal paths, reaches API clients. Audit finding 8. Upstream removed the sites in `rag_controller.ts`, `benchmark_controller.ts` and `chats_controller.ts`.
 How found: `grep -n 'error.message'` over `admin/app/controllers` after the upstream 1.35.3 merge, 2026-12-22.
+
 ## No rate limiting on expensive endpoints
 Where: `admin/start/routes.ts` (`POST /api/rag/upload`, `POST /api/system/services/affect`, `POST /api/benchmark/run`, and the new app-install and content-update routes).
 What happens: a client can start benchmarks, upload files, install apps or cycle services as fast as it can send requests. Audit finding 9.
 How found: no limiter or throttle in `admin/package.json`, `admin/start` or `admin/config` after the upstream 1.35.3 merge, 2026-12-22.
+
 ## Production dependencies carry 5 critical and 20 high advisories
 Where: `admin/package.json`, `admin/package-lock.json` (upstream 1.35.3's lockfile, taken as-is in the merge).
 What happens: `npm --prefix admin audit --omit=dev` reports 60 findings (5 critical, 20 high, 29 moderate, 6 low). Most have a fix inside the current ranges (`cross-spawn`, `proxy-addr`, `tar` 7.5.24, `vite` 6.4.6, `@grpc/grpc-js`, `vue`, `@xmldom/xmldom`, `brace-expansion`, `browserslist`, `follow-redirects`, `hast-util-*`, `mammoth` 1.13.1, `mysql2` 3.27.0, `nanoid`, `source-map-js`, `zod`), which `npm audit fix` without `--force` would apply. Three need a major bump: `maplibre-gl` (critical, declared `^4.7.1`, fix 6.23.1), `@adonisjs/lucid` (high, declared `^21.8.2`, fix 22.7.0, which also fixes the bundled `@faker-js/faker`), and `cheerio` (high, `>=1.0.0-rc.1`; the only "fix" npm offers is the 0.22 downgrade, so this one needs a maintainer decision).
 How found: `npm --prefix admin audit --omit=dev --json` after the upstream 1.35.3 merge, 2026-12-22.
-## The admin test gate passes on Node 26 without running any test
-- Where: `admin/adonisrc.ts` line 81, the unit test file pattern `tests/unit/**/*.spec(.ts|.js)`.
-- What happens: on Node 26 the `node:fs` glob matches 0 files for that pattern, so `npm test` in `admin/` prints "NO TESTS EXECUTED" and exits 0. With `*.spec.{ts,js}` it finds 8 files and 30 tests pass.
-- Found: readiness check 220c7297 on f981415, 2026-10-14.
 
 ## Update checks and auto-update read GitHub releases of `hermes-os/nomad`, which has none
 Where: `admin/app/services/system_service.ts` (`checkLatestVersion`, `api.github.com/repos/hermes-os/nomad/releases` and `/releases/latest`), `admin/app/services/auto_update_service.ts` (`NOMAD_IMAGE_REPO = 'ghcr.io/hermes-os/nomad'`, `RELEASES_URL`), `install/management_compose.yaml` (`ghcr.io/hermes-os/nomad:latest`).
@@ -50,3 +49,8 @@ How found: `npm --prefix admin ci` after the upstream 1.35.3 merge, 2026-12-22.
 Where: `admin/tests/unit/ollama_controller_chat.spec.ts`; `OllamaController.chat` reads `rag.enabled`, `ai.autoThinking` and other keys through `KVStore.getValue`.
 What happens: with no database the three tests fail with `connect ECONNREFUSED 127.0.0.1:3306`, so `npm --prefix admin test` needs MySQL with the `nomad` database migrated as well as Redis. Upstream's CI never runs the suite, which is also why its stubs lacked `getModelInfo` and two assertions encoded an older contract (fixed in this tree). Upstream-facing: the controller should take its settings through an injectable service so the unit tests stay unit tests.
 How found: `node ace test` after the upstream 1.35.3 merge, 2026-12-22.
+
+## Updating does not turn off Dozzle actions on deployed hosts
+Where: `install/update_nomad.sh` (`migrate_legacy_compose_file`), `install/sidecar-updater/update-watcher.sh` (`migrate_dozzle_shell_setting`), `install/management_compose.yaml` (`dozzle`).
+What happens: the upstream merge ships `DOZZLE_ENABLE_ACTIONS=false` in the compose template (upstream: unauthenticated container stop and restart on the LAN). The update migrations flip only `DOZZLE_ENABLE_SHELL`, and `tests/repository_rename.test.mjs` asserts that `DOZZLE_ENABLE_ACTIONS=true` survives, so hosts installed before the merge keep the stop and restart buttons until the installer is rerun. Decision for Hermes: extend the migration to actions too (my pick, it matches the template), or leave deployed hosts as they are.
+How found: reading the merged template and both migrations, 2026-12-22.
