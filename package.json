@@ -4,7 +4,7 @@
   "description": "Nomad - an offline-first knowledge and education server.",
   "main": "index.js",
   "scripts": {
-    "test": "node --test tests/*.test.mjs && bash install/tests/test_dozzle_shell_migration.sh",
+    "test": "node --test tests/*.test.mjs && bash install/tests/test_dozzle_shell_migration.sh && bash install/tests/install_nomad_preflight_test.sh && python3 install/nomad-translate/test_blocks.py && python3 install/nomad-translate/test_engine_check.py && python3 install/nomad-translate/test_fetch_models.py",
     "check:branding": "node scripts/check-branding.mjs"
   },
   "author": "Crosstalk Solutions, LLC",
