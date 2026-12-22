@@ -6,6 +6,8 @@
 - **Upstream**: Synced with upstream Project NOMAD 1.35.3 (December 2026). Everything released upstream between 1.29.0 and 1.35.3 is now in Nomad: the Supply Depot with custom apps, automatic core, app and content updates, offline Translate, the Drug Reference, Benchmark Score v2 with live telemetry, map markers, vision attachments and RAG citations in chat, the Kiwix catalog browser, and the OpenAPI reference. See the version sections below for the full list
 
 ### Bug Fixes
+- **Install**: Rerunning the installer on an existing installation keeps its MySQL database. It removes the MySQL data directory only when it generates new database credentials, not on every run as the upstream installer does, because it reuses the credentials of the existing compose file
+- **Install**: The update script stops before pulling images, and says to rerun the installer, when a compose file carried over from an upstream install pulls the updater or disk-collector sidecar as a prebuilt image; Nomad builds both on the host and publishes no such images
 - **Benchmark**: Leaderboard submissions are signed with the key the upstream benchmark API currently accepts, so sharing a result works again
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download

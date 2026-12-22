@@ -567,11 +567,14 @@ download_management_compose_file() {
   local db_user_password="${existing_db_password:-${existing_mysql_password:-$(generateRandomPass)}}"
   local application_url="${existing_url:-http://${local_ip_address}:8080}"
 
-  # If MySQL data directory exists from a previous install attempt, remove it.
   # MySQL only initializes credentials on first startup when the data dir is empty.
-  # If stale data exists, MySQL ignores the new passwords above and uses the old ones,
-  # causing "Access denied" errors when the admin container tries to connect.
-  if [[ -d "${NOMAD_DIR}/mysql" ]]; then
+  # If stale data exists, MySQL ignores newly generated passwords and uses the old ones,
+  # causing "Access denied" errors when the admin container tries to connect. So remove
+  # a data directory left by a previous install attempt, but only when the passwords
+  # above were generated now: an existing compose.yml supplies the passwords that data
+  # directory was initialized with, and refreshing it must not erase the database.
+  if [[ -d "${NOMAD_DIR}/mysql" ]] &&
+    [[ -z "$existing_db_root_password" || -z "${existing_db_password:-$existing_mysql_password}" ]]; then
     echo -e "${YELLOW}#${RESET} Removing existing MySQL data directory to ensure credentials match...\\n"
     sudo rm -rf "${NOMAD_DIR}/mysql"
   fi
@@ -777,7 +780,7 @@ run_host_preflight() {
     done < <(get_published_management_ports "$compose_file")
 
     if [[ "$port_conflict" == true ]]; then
-      echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path and will reset the database."
+      echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. To update, run update_nomad.sh instead. To refresh the installation, stop Nomad with stop_nomad.sh and rerun the installer; it keeps the database and generated credentials of the existing compose.yml."
     fi
   fi
 

@@ -209,8 +209,24 @@ migrate_legacy_container_networks() {
   fi
 }
 
+# Upstream pulls the updater and disk-collector sidecars as prebuilt images; Nomad
+# builds them on the host from ./sidecar-updater and ./sidecar-disk-collector, and publishes no
+# sidecar images. A compose file carried over from an upstream install names those images (the
+# legacy migration rewrites them to ghcr.io/hermes-os/nomad-*, which does not exist), so the pull
+# below would fail. This script cannot download the sidecar build files; the installer can.
+ensure_sidecars_build_on_host() {
+  local compose_file="$1"
+
+  if grep -Eq '^[[:space:]]*image:[[:space:]]*ghcr\.io/(hermes-os/nomad|crosstalk-solutions/project-nomad)-(sidecar-updater|disk-collector)([:@[:space:]]|$)' "$compose_file"; then
+    echo -e "${RED}#${RESET} ${compose_file} pulls the updater or disk-collector sidecar as a prebuilt image, which Nomad does not publish."
+    echo -e "${YELLOW}#${RESET} Stop Nomad with ${NOMAD_DIR}/stop_nomad.sh, then rerun the Nomad installer: it downloads the sidecar build files and refreshes the compose file, keeping the database and generated credentials."
+    return 1
+  fi
+}
+
 force_recreate() {
   migrate_legacy_compose_file "${NOMAD_DIR}/compose.yml"
+  ensure_sidecars_build_on_host "${NOMAD_DIR}/compose.yml" || exit 1
 
   echo -e "${YELLOW}#${RESET} Pulling the latest Docker images..."
   if ! docker compose -p "$COMPOSE_PROJECT_NAME" -f "${NOMAD_DIR}/compose.yml" pull; then

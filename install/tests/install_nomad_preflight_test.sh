@@ -137,7 +137,7 @@ assert_failure_with "occupied Dozzle port identifies the port" "Port 9999/tcp is
 is_port_in_use() { [[ "$1" == "8080" ]]; }
 assert_failure_with "occupied Admin port identifies the port" "Port 8080/tcp is already in use" run_host_preflight "$COMPOSE_FILE"
 
-assert_failure_with "occupied port warns that rerunning resets the database" "Rerunning the installer is not an update path" run_host_preflight "$COMPOSE_FILE"
+assert_failure_with "occupied port points to the update and refresh paths" "it keeps the database and generated credentials" run_host_preflight "$COMPOSE_FILE"
 
 preflight_line=$(grep -n '^[[:space:]]*run_host_preflight ' "$INSTALLER" | tail -n 1 | cut -d: -f1)
 create_line=$(grep -n '^[[:space:]]*create_nomad_directory$' "$INSTALLER" | tail -n 1 | cut -d: -f1)
