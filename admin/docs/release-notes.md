@@ -10,6 +10,7 @@
 - **Install**: The update script stops before pulling images, and says to rerun the installer, when a compose file carried over from an upstream install pulls the updater or disk-collector sidecar as a prebuilt image; Nomad builds both on the host and publishes no such images
 - **Benchmark**: Leaderboard submissions are signed with the key the upstream benchmark API currently accepts, so sharing a result works again
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
+- **Security**: The settings API no longer exposes the Homebox API-key pepper. Upstream 1.35.3 let any client on the network read it or overwrite it, and overwriting it breaks every Homebox API key
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download
 
 ### Improvements

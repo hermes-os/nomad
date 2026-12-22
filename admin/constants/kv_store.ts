@@ -1,3 +1,7 @@
+// The keys GET/PATCH /api/system/settings may read and write. Server-internal
+// state (secrets such as 'apps.homebox.apiKeyPepper', update bookkeeping) stays
+// out: services reach it through KVStore directly, which takes any KVStoreKey.
+// tests/unit/settings_validator.spec.ts pins this list, so a change gets reviewed.
 export const SETTINGS_KEYS = [
   'chat.suggestionsEnabled',
   'chat.lastModel',
@@ -30,7 +34,6 @@ export const SETTINGS_KEYS = [
   'contentAutoUpdate.cooloffHours',
   'contentAutoUpdate.maxBytesPerWindow',
   'benchmark.rerunBannerDismissed',
-  'apps.homebox.apiKeyPepper'
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
