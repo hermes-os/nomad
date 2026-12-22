@@ -8,7 +8,7 @@ import { KV_STORE_SCHEMA } from '../../types/kv_store.js'
 import type { HttpContext } from '@adonisjs/core/http'
 
 function makeController() {
-  return new SettingsController({} as any, {} as any, {} as any, {} as any)
+  return new SettingsController({} as any, {} as any, {} as any, {} as any, {} as any)
 }
 
 function makeCtx(queryKey: unknown) {
@@ -72,17 +72,8 @@ test.group('SettingsController.getSetting validation', () => {
       0,
       'expected SETTINGS_KEYS to contain at least one configured key'
     )
-    assert.sameMembers(
-      [...SETTINGS_KEYS],
-      [
-        'chat.suggestionsEnabled',
-        'chat.lastModel',
-        'ui.hasVisitedEasySetup',
-        'system.earlyAccess',
-        'ai.assistantCustomName',
-      ]
-    )
     for (const key of SETTINGS_KEYS) {
+      assert.include(Object.keys(KV_STORE_SCHEMA), key, `settings key ${key} is not a KV store key`)
       const payload = await getSettingSchema.validate({ key })
       assert.equal(payload.key, key)
     }

@@ -1,10 +1,18 @@
 import { Archive, Entry } from '@openzim/libzim'
 import * as cheerio from 'cheerio'
 import { HTML_SELECTORS_TO_REMOVE, NON_CONTENT_HEADING_PATTERNS } from '../../constants/zim_extraction.js'
+import { extractStructuredContent } from '../utils/zim_html.js'
 import logger from '@adonisjs/core/services/logger'
 import { ExtractZIMChunkingStrategy, ExtractZIMContentOptions, ZIMContentChunk, ZIMArchiveMetadata } from '../../types/zim.js'
 import { randomUUID } from 'node:crypto'
 import { access } from 'node:fs/promises'
+import { isValidZimFile } from '../utils/fs.js'
+import { hasResumeCursor, openZimBatchRange } from '../utils/zim_batch_resume.js'
+
+// How often a legacy from-the-start scan yields so BullMQ can renew its lock.
+// The seek path does not need this; the scan is only for jobs queued before a
+// dirent cursor existed.
+const LEGACY_SCAN_YIELD_EVERY = 2000
 
 export class ZIMExtractionService {
 
@@ -39,7 +47,10 @@ export class ZIMExtractionService {
      * @param filePath - Path to the ZIM file
      * @param opts - Options including maxArticles, strategy, onProgress, startOffset, and batchSize
      */
-    async extractZIMContent(filePath: string, opts: ExtractZIMContentOptions = {}): Promise<ZIMContentChunk[]> {
+    async extractZIMContent(
+        filePath: string,
+        opts: ExtractZIMContentOptions = {}
+    ): Promise<{ chunks: ZIMContentChunk[]; totalArticles: number; articlesProcessed: number; resumeAtDirent?: number }> {
         try {
             logger.info(`[ZIMExtractionService]: Processing ZIM file at path: ${filePath}`)
             
@@ -51,7 +62,13 @@ export class ZIMExtractionService {
                 logger.error(`[ZIMExtractionService]: ZIM file not accessible: ${filePath}`)
                 throw new Error(`ZIM file not found or not accessible: ${filePath}`)
             }
-            
+
+            // Validate ZIM magic number before opening with native library.
+            // A corrupted file causes a native C++ abort that cannot be caught by JS.
+            if (!(await isValidZimFile(filePath))) {
+                throw new Error(`ZIM file is invalid or corrupted: ${filePath}`)
+            }
+
             const archive = new Archive(filePath)
 
             // Extract archive-level metadata once
@@ -60,16 +77,35 @@ export class ZIMExtractionService {
 
             let articlesProcessed = 0
             let articlesSkipped = 0
+            let legacyEntriesVisited = 0
+            let direntsConsumed = 0
             const processedPaths = new Set<string>()
             const toReturn: ZIMContentChunk[] = []
 
-            // Support batch processing to avoid lock timeouts on large ZIM files
+            // resumeAtDirent seeks with iterByPath().offset(). startOffset recounts
+            // from the first dirent and is only the fallback when no cursor was stored.
             const startOffset = opts.startOffset || 0
             const batchSize = opts.batchSize || (opts.maxArticles || Infinity)
+            const resumeAtDirent = hasResumeCursor(opts.resumeAtDirent) ? opts.resumeAtDirent : undefined
 
-            for (const entry of archive.iterByPath()) {
-                // Skip articles until we reach the start offset
-                if (articlesSkipped < startOffset) {
+            if (resumeAtDirent !== undefined) {
+                logger.info(`[ZIMExtractionService]: Seeking to dirent offset ${resumeAtDirent}`)
+            } else if (startOffset > 0) {
+                logger.warn(
+                    `[ZIMExtractionService]: Batch offset ${startOffset} has no dirent cursor; scanning from the start of the archive`
+                )
+            }
+
+            const entries = openZimBatchRange(archive, resumeAtDirent)
+            for (const entry of entries) {
+                // Legacy recount. Yield periodically: this loop is synchronous
+                // native calls, and a blocked event loop cannot renew the BullMQ lock.
+                if (resumeAtDirent === undefined && articlesSkipped < startOffset) {
+                    direntsConsumed++
+                    legacyEntriesVisited++
+                    if (legacyEntriesVisited % LEGACY_SCAN_YIELD_EVERY === 0) {
+                        await new Promise((resolve) => setImmediate(resolve))
+                    }
                     if (this.isArticleEntry(entry) && !processedPaths.has(entry.path)) {
                         articlesSkipped++
                     }
@@ -79,6 +115,8 @@ export class ZIMExtractionService {
                 if (articlesProcessed >= batchSize) {
                     break
                 }
+
+                direntsConsumed++
 
                 if (!this.isArticleEntry(entry)) {
                     logger.debug(`[ZIMExtractionService]: Skipping non-article entry at path: ${entry.path}`)
@@ -105,7 +143,7 @@ export class ZIMExtractionService {
                 let chunks: ZIMContentChunk[]
 
                 if (strategy === 'structured') {
-                    const structured = this.extractStructuredContent(html)
+                    const structured = extractStructuredContent(html)
                     chunks = structured.sections.map(s => ({
                         text: s.text,
                         articleTitle,
@@ -154,7 +192,13 @@ export class ZIMExtractionService {
                 textPreview: c.text.substring(0, 100)
             })))
             logger.debug("Total structured sections extracted:", toReturn.length)
-            return toReturn
+            const nextDirent = (resumeAtDirent ?? 0) + direntsConsumed
+            return {
+                chunks: toReturn,
+                totalArticles: archive.articleCount,
+                articlesProcessed,
+                resumeAtDirent: nextDirent > 0 ? nextDirent : undefined,
+            }
         } catch (error) {
             logger.error('Error processing ZIM file:', error)
             throw error
@@ -198,59 +242,6 @@ export class ZIMExtractionService {
             logger.error('Error extracting text from HTML:', error)
             return null
         }
-    }
-
-    private extractStructuredContent(html: string) {
-        const $ = cheerio.load(html);
-
-        const title = $('h1').first().text().trim() || $('title').text().trim();
-
-        // Extract sections with their headings and heading levels
-        const sections: Array<{ heading: string; text: string; level: number }> = [];
-        let currentSection = { heading: 'Introduction', content: [] as string[], level: 2 };
-
-        $('body').children().each((_, element) => {
-            const $el = $(element);
-            const tagName = element.tagName?.toLowerCase();
-
-            if (['h2', 'h3', 'h4'].includes(tagName)) {
-                // Save current section if it has content
-                if (currentSection.content.length > 0) {
-                    sections.push({
-                        heading: currentSection.heading,
-                        text: currentSection.content.join(' ').replace(/\s+/g, ' ').trim(),
-                        level: currentSection.level,
-                    });
-                }
-                // Start new section
-                const level = parseInt(tagName.substring(1)); // Extract number from h2, h3, h4
-                currentSection = {
-                    heading: $el.text().replace(/\[edit\]/gi, '').trim(),
-                    content: [],
-                    level,
-                };
-            } else if (['p', 'ul', 'ol', 'dl', 'table'].includes(tagName)) {
-                const text = $el.text().trim();
-                if (text.length > 0) {
-                    currentSection.content.push(text);
-                }
-            }
-        });
-
-        // Push the last section if it has content
-        if (currentSection.content.length > 0) {
-            sections.push({
-                heading: currentSection.heading,
-                text: currentSection.content.join(' ').replace(/\s+/g, ' ').trim(),
-                level: currentSection.level,
-            });
-        }
-
-        return {
-            title,
-            sections,
-            fullText: sections.map(s => `${s.heading}\n${s.text}`).join('\n\n'),
-        };
     }
 
     private hasStructuredHeadings(html: string): boolean {

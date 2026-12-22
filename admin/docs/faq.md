@@ -3,7 +3,7 @@
 ## General Questions
 
 ### What is Nomad?
-Nomad (Node for Offline Media, Archives, and Data) is a personal server that gives you access to knowledge, education, and AI assistance without requiring an internet connection. It runs on your own hardware, keeping your data private and accessible anytime.
+Nomad is a personal server that gives you access to knowledge, education, and AI assistance without requiring an internet connection. It runs on your own hardware, keeping your data private and accessible anytime.
 
 ### Do I need internet to use Nomad?
 No — that's the whole point. Once your content is downloaded, everything works offline. You only need internet to:
@@ -11,17 +11,48 @@ No — that's the whole point. Once your content is downloaded, everything works
 - Update the software
 - Sync the latest versions of Wikipedia, maps, etc.
 
+### What operating system does Nomad need?
+Debian-based Linux. **Ubuntu 26.04 LTS is what we recommend and test on** for new installs.
+
+Ubuntu 24.04 LTS and Debian 12 are also supported, so there is no need to reinstall if you are already on one of those. Windows users can follow the [WSL2 guide](https://www.projectnomad.us/install/wsl2), which is community-supported.
+
+macOS and non-Debian distributions like Fedora or Arch are not officially supported. Nomad does not need a desktop environment, so Ubuntu Server is a fine choice if you are comfortable at the terminal.
+
+For a full walkthrough including the Ubuntu install itself, see the [Installation Guide](https://www.projectnomad.us/install).
+
 ### What hardware do I need?
 Nomad is designed for capable hardware, especially if you want to use the AI features. Recommended:
-- Modern multi-core CPU
+- Modern multi-core CPU (AMD Ryzen 7 with Radeon graphics is the community sweet spot)
 - 16GB+ RAM (32GB+ for best AI performance)
-- SSD storage (size depends on content — 500GB minimum, 2TB+ recommended)
+- SSD storage (size depends on content — 500GB minimum, 1TB+ recommended)
 - NVIDIA or AMD GPU recommended for faster AI responses
 
-**For detailed build recommendations at three price points ($200–$800+), see the [Hardware Guide](https://www.projectnomad.us/hardware).**
+**For detailed build recommendations at three price points ($150–$1,000+), see the [Hardware Guide](https://www.projectnomad.us/hardware).**
+
+### How much RAM do I need?
+
+**Without the AI Assistant, the whole stack sits under 1GB.** Measured on a running
+install: the Command Center 241MB, MySQL 444MB, Redis 9MB, Kiwix 101MB, and the
+knowledge base index 155MB. That is why 4GB is a real minimum rather than a
+defensive one.
+
+**The AI is the variable, and it is the model rather than Nomad.** Ollama idles at
+roughly 1.2GB, and a model needs about its download size resident while it answers,
+so an 8B model at ~4.6GB wants about that much on top. **8GB is workable for a small model, 16GB is comfortable, and 32GB is the recommendation if you want to run larger ones.**
+
+Where that memory comes from depends on your hardware. With a discrete GPU the model
+loads into VRAM and never touches system RAM, so VRAM is the number that limits which
+models you can run. With an integrated GPU or no GPU at all, it comes out of system
+RAM, which is why a CPU-only box needs more of it.
 
 ### How much storage do I need?
-It depends on what you download:
+
+**To install Nomad itself: about 5GB, so leave 10GB free.** That covers the
+Command Center and its database, before any content. Adding the AI Assistant
+brings the total to roughly 25GB, because Ollama and a general-purpose model are
+both large.
+
+After that it depends entirely on what you download:
 - Full Wikipedia: ~95GB
 - Khan Academy courses: ~50GB
 - Medical references: ~500MB
@@ -73,7 +104,7 @@ This helps you balance content coverage against storage usage.
 2. Type your question or request
 3. The AI responds in conversational style
 
-The AI must be installed first — enable it during Easy Setup or install it from the [Apps](/settings/apps) page.
+The AI must be installed first — enable it during Easy Setup or install it from the [Supply Depot](/supply-depot) page.
 
 ### How do I upload documents to the Knowledge Base?
 1. Go to **[Knowledge Base →](/knowledge-base)**
@@ -104,7 +135,7 @@ The Early Access Channel lets you opt in to receive release candidate builds wit
 2. Refresh the page (Ctrl+R or Cmd+R)
 3. Go back to the Command Center and try again
 4. Check Settings → System to see if the service is running
-5. Try restarting the service (Stop, then Start in Apps manager)
+5. Try restarting the service (Stop, then Start in the Supply Depot)
 
 ### Maps show a gray/blank area
 
@@ -113,6 +144,18 @@ The Maps feature requires downloaded map data. If you see a blank area:
 2. Download map regions for your area
 3. Wait for downloads to complete
 4. Return to Maps and refresh
+
+### ERROR: Failed to load the XML library file '/data/kiwix-library.xml'
+
+This usually means the Information Library service started before its Kiwix library index was fully initialized.
+
+Try this recovery flow:
+1. Go to **[Supply Depot](/supply-depot)**
+2. Stop **Information Library (Kiwix)**
+3. Wait 10-15 seconds, then start it again
+4. If the error persists, run **Force Reinstall** for Information Library from the same page
+
+After restart/reinstall completes, refresh the Information Library page.
 
 ### AI responses are slow
 
@@ -128,7 +171,7 @@ Nomad automatically detects NVIDIA GPUs when the NVIDIA Container Toolkit is ins
 
 1. **Install an NVIDIA GPU** in your server (if not already present)
 2. **Install the NVIDIA Container Toolkit** on the host — follow the [official installation guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-3. **Reinstall the AI Assistant** — Go to [Apps](/settings/apps), find AI Assistant, and click **Force Reinstall**
+3. **Reinstall the AI Assistant** — Go to [Supply Depot](/supply-depot), find AI Assistant, and click **Force Reinstall**
 
 Nomad will detect the GPU during installation and configure the AI to use it automatically. You'll see "NVIDIA container runtime detected" in the installation progress.
 
@@ -139,7 +182,7 @@ Nomad will detect the GPU during installation and configure the AI to use it aut
 When you add or swap a GPU, Nomad needs to reconfigure the AI container to use it:
 
 1. Make sure the **NVIDIA Container Toolkit** is installed on the host
-2. Go to **[Apps](/settings/apps)**
+2. Go to **[Supply Depot](/supply-depot)**
 3. Find the **AI Assistant** and click **Force Reinstall**
 
 Force Reinstall recreates the AI container with GPU support enabled. Without this step, the AI continues to run on CPU only.
@@ -151,7 +194,7 @@ Nomad checks whether your GPU is actually accessible inside the AI container. If
 ### AI Chat not available
 
 The AI Chat page requires the AI Assistant to be installed first:
-1. Go to **[Apps](/settings/apps)**
+1. Go to **[Supply Depot](/supply-depot)**
 2. Install the **AI Assistant**
 3. Wait for the installation to complete
 4. The AI Chat will then be accessible from the home screen or [Chat](/chat)
@@ -159,7 +202,7 @@ The AI Chat page requires the AI Assistant to be installed first:
 ### Knowledge Base upload stuck
 
 If a document upload appears stuck in the Knowledge Base:
-1. Check that the AI Assistant is running in **Settings → Apps**
+1. Check that the AI Assistant is running in **Settings → Supply Depot**
 2. Large documents take time to process — wait a few minutes
 3. Try uploading a smaller document to verify the system is working
 4. Check **Settings → System** for any error messages
@@ -178,7 +221,7 @@ If submission fails, check the error message for details.
 The service might still be starting up. Wait 1-2 minutes and try again.
 
 If the problem persists:
-1. Go to **Settings → Apps**
+1. Go to **Settings → Supply Depot**
 2. Find the problematic service
 3. Click **Restart**
 4. Wait 30 seconds, then try again
@@ -221,11 +264,16 @@ Yes, while you have internet access. Updates include:
 - Security improvements
 - Performance enhancements
 
+### Can Nomad update itself automatically?
+Yes. Nomad can keep its software, its installed apps, and its content current on its own. Automatic updates are **opt-in and off by default** — you turn on what you want from **Settings → Updates** (and, for apps, a per-app toggle in the Supply Depot). They only run inside a time window you choose, after safety checks, and never apply major version jumps automatically. See the **[Updates guide](/docs/updates)** for a full walkthrough.
+
 ### How do I update content (Wikipedia, etc.)?
 Content updates are separate from software updates:
 1. Go to **Settings → Content Manager** or **Content Explorer**
 2. Check for newer versions of your installed content
 3. Download updated versions as needed
+
+You can also turn on **automatic content updates** so installed Wikipedia/ZIM libraries and map regions refresh on their own overnight — see the [Updates guide](/docs/updates).
 
 Tip: New Wikipedia snapshots are released approximately monthly.
 
@@ -286,7 +334,7 @@ Try asking a question in [AI Chat](/chat). The local AI can answer questions abo
 You're in the docs now. Use the menu to find specific topics.
 
 ### Join the community
-Get help from other Nomad users on **[Discord](https://discord.com/invite/crosstalksolutions)**.
+Get help from other Nomad users on **[Discord](https://www.projectnomad.us/discord)**.
 
 ### Release Notes
 See what's changed in each version: **[Release Notes](/docs/release-notes)**

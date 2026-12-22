@@ -11,6 +11,19 @@
 
 ###################################################################################################################################################################################################
 #                                                                                                                                                                                                 #
+#                                                                                           Color Codes                                                                                           #
+#                                                                                                                                                                                                 #
+###################################################################################################################################################################################################
+
+RESET='\033[0m'
+YELLOW='\033[1;33m'
+WHITE_R='\033[39m' # Same as GRAY_R for terminals with white background.
+GRAY_R='\033[39m'
+RED='\033[1;31m' # Light Red.
+GREEN='\033[1;32m' # Light Green.
+
+###################################################################################################################################################################################################
+#                                                                                                                                                                                                 #
 #                                                                                  Constants & Variables                                                                                          #
 #                                                                                                                                                                                                 #
 ###################################################################################################################################################################################################
@@ -21,14 +34,17 @@ COMPOSE_PROJECT_NAME="nomad"
 COMPOSE_NETWORK_NAME="nomad_default"
 COMPOSE_UPDATE_VOLUME_NAME="nomad_nomad-update-shared"
 MANAGEMENT_COMPOSE_FILE="${NOMAD_DIR}/compose.yml"
-COLLECT_DISK_INFO_PID="/var/run/nomad-collect-disk-info.pid"
-DISK_INFO_FILE="/tmp/nomad-disk-info.json"
 
 ###################################################################################################################################################################################################
 #                                                                                                                                                                                                 #
 #                                                                                     Functions                                                                                                   #
 #                                                                                                                                                                                                 #
 ###################################################################################################################################################################################################
+
+header_red() {
+  if [[ "${script_option_debug}" != 'true' ]]; then clear; clear; fi
+  echo -e "${RED}#########################################################################${RESET}\\n"
+}
 
 select_installation_directory() {
   if [[ ! -e "$NOMAD_DIR" && -e "$LEGACY_NOMAD_DIR" ]]; then
@@ -91,22 +107,14 @@ ensure_docker_installed() {
     fi
 }
 
-try_remove_disk_info_script() {
-    echo "Checking for running collect-disk-info script..."
-    if [ -f "$COLLECT_DISK_INFO_PID" ]; then
-        echo "Stopping collect-disk-info script..."
-        kill "$(cat "$COLLECT_DISK_INFO_PID")"
-        rm -f "$COLLECT_DISK_INFO_PID"
-        echo "collect-disk-info script stopped."
-    fi
-}
-
-try_remove_disk_info_file() {
-    if [ -f "$DISK_INFO_FILE" ]; then
-        echo "Removing disk info file..."
-        rm -f "$DISK_INFO_FILE"
-        echo "Disk info file removed."
-    fi
+check_docker_compose() {
+  # Check if 'docker compose' (v2 plugin) is available
+  if ! docker compose version &>/dev/null; then
+    echo -e "${RED}#${RESET} Docker Compose v2 is not installed or not available as a Docker plugin."
+    echo -e "${YELLOW}#${RESET} This script requires 'docker compose' (v2), not 'docker-compose' (v1)."
+    echo -e "${YELLOW}#${RESET} Please read the Docker documentation at https://docs.docker.com/compose/install/ for instructions on how to install Docker Compose v2."
+    exit 1
+  fi
 }
 
 remove_legacy_storage_compatibility_link() {
@@ -156,12 +164,6 @@ uninstall_nomad() {
     echo "Removing ${COMPOSE_UPDATE_VOLUME_NAME} volume if it exists..."
     docker volume rm "$COMPOSE_UPDATE_VOLUME_NAME" 2>/dev/null && echo "Volume removed." || echo "Volume already removed or not found."
 
-    # Try to stop the collect-disk-info script if it's running
-    try_remove_disk_info_script
-
-    # Try to remove the disk info file if it exists
-    try_remove_disk_info_file
-
     remove_legacy_storage_compatibility_link
 
     # Prompt user for storage cleanup and handle it if so
@@ -180,5 +182,6 @@ check_has_sudo
 check_current_directory
 ensure_management_compose_file_exists
 ensure_docker_installed
+check_docker_compose
 get_uninstall_confirmation
 uninstall_nomad

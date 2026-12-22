@@ -21,3 +21,66 @@ export type MapLayer = {
   'source-layer'?: string
   [key: string]: any
 }
+
+/** ISO 3166-1 alpha-2 country code (e.g. "DE", "FR", "US"). */
+export type CountryCode = string
+
+export type Country = {
+  code: CountryCode
+  code3: string
+  name: string
+  continent: string
+  subregion: string
+  population: number
+}
+
+export type CountryGroup = {
+  id: string
+  name: string
+  description: string
+  countries: CountryCode[]
+}
+
+export type MapExtractRequest = {
+  countries: CountryCode[]
+  maxzoom?: number
+}
+
+export type MapExtractPreflight = {
+  tiles: number
+  bytes: number
+  source: {
+    url: string
+    date: string
+    key: string
+  }
+}
+
+export type CreateMapMarkerPayload = {
+  name: string
+  notes?: string | null
+  longitude: number
+  latitude: number
+  color?: string
+  custom_color?: string | null
+  icon?: string | null
+  icon_color?: string | null
+  visible?: boolean
+}
+
+export type UpdateMapMarkerPayload = Partial<CreateMapMarkerPayload>
+
+export type MapMarkerResponse = {
+  id: number
+  name: string
+  longitude: number
+  latitude: number
+  color: string
+  custom_color?: string | null
+  icon?: string | null
+  icon_color?: string | null
+  visible?: boolean
+  notes?: string | null
+  created_at: string
+  updated_at?: string
+}

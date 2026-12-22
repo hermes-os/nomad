@@ -10,22 +10,28 @@ import { useNotifications } from '~/context/NotificationContext'
 import api from '~/lib/api'
 import { useModals } from '~/context/ModalContext'
 import StyledModal from '~/components/StyledModal'
-import { ModelResponse } from 'ollama'
+import type { NomadInstalledModel } from '../../../types/ollama'
 import { SERVICE_NAMES } from '../../../constants/service_names'
+import { RAG_MIN_RELEVANCE_PRESETS, RESPONSE_STYLE_PRESETS } from '../../../constants/ollama'
 import Switch from '~/components/inputs/Switch'
+import Select from '~/components/inputs/Select'
 import StyledSectionHeader from '~/components/StyledSectionHeader'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Input from '~/components/inputs/Input'
 import { IconSearch, IconRefresh } from '@tabler/icons-react'
+import { formatBytes } from '~/lib/util'
 import useDebounce from '~/hooks/useDebounce'
 import ActiveModelDownloads from '~/components/ActiveModelDownloads'
 import { useSystemInfo } from '~/hooks/useSystemInfo'
+import GpuPassthroughAlert from '~/components/GpuPassthroughAlert'
 
 export default function ModelsPage(props: {
   models: {
     availableModels: NomadOllamaModel[]
-    installedModels: ModelResponse[]
-    settings: { chatSuggestionsEnabled: boolean; aiAssistantCustomName: string }
+    installedModels: NomadInstalledModel[]
+    settings: { chatSuggestionsEnabled: boolean; aiAssistantCustomName: string; remoteOllamaUrl: string; ollamaFlashAttention: boolean; autoThinking: boolean; tasksModel: string; ragEnabled: boolean; contextWindow: string; minRelevance: number; relevanceCheck: boolean; responseStyle: string }
+    /** Effective window per installed model, as resolved by ContextWindowService. */
+    resolvedContextWindows?: Record<string, number>
   }
 }) {
   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
@@ -34,69 +40,61 @@ export default function ModelsPage(props: {
   const { openModal, closeAllModals } = useModals()
   const { debounce } = useDebounce()
   const { data: systemInfo } = useSystemInfo({})
+  const queryClient = useQueryClient()
 
-  const [gpuBannerDismissed, setGpuBannerDismissed] = useState(() => {
-    try {
-      return localStorage.getItem('nomad:gpu-banner-dismissed') === 'true'
-    } catch {
-      return false
-    }
-  })
-  const [reinstalling, setReinstalling] = useState(false)
-
-  const handleDismissGpuBanner = () => {
-    setGpuBannerDismissed(true)
-    try {
-      localStorage.setItem('nomad:gpu-banner-dismissed', 'true')
-    } catch {}
-  }
-
-  const handleForceReinstallOllama = () => {
-    openModal(
-      <StyledModal
-        title="Reinstall AI Assistant?"
-        onConfirm={async () => {
-          closeAllModals()
-          setReinstalling(true)
-          try {
-            const response = await api.forceReinstallService('nomad_ollama')
-            if (!response || !response.success) {
-              throw new Error(response?.message || 'Force reinstall failed')
-            }
-            addNotification({
-              message: `${aiAssistantName} is being reinstalled with GPU support. This page will reload shortly.`,
-              type: 'success',
-            })
-            try { localStorage.removeItem('nomad:gpu-banner-dismissed') } catch {}
-            setTimeout(() => window.location.reload(), 5000)
-          } catch (error) {
-            addNotification({
-              message: `Failed to reinstall: ${error instanceof Error ? error.message : 'Unknown error'}`,
-              type: 'error',
-            })
-            setReinstalling(false)
-          }
-        }}
-        onCancel={closeAllModals}
-        open={true}
-        confirmText="Reinstall"
-        cancelText="Cancel"
-      >
-        <p className="text-gray-700">
-          This will recreate the {aiAssistantName} container with GPU support enabled.
-          Your downloaded models will be preserved. The service will be briefly
-          unavailable during reinstall.
-        </p>
-      </StyledModal>,
-      'gpu-health-force-reinstall-modal'
-    )
-  }
   const [chatSuggestionsEnabled, setChatSuggestionsEnabled] = useState(
     props.models.settings.chatSuggestionsEnabled
   )
+  const [ollamaFlashAttention, setOllamaFlashAttention] = useState(
+    props.models.settings.ollamaFlashAttention
+  )
+  const [autoThinking, setAutoThinking] = useState(props.models.settings.autoThinking)
+  const [ragEnabled, setRagEnabled] = useState(props.models.settings.ragEnabled)
+  const [tasksModel, setTasksModel] = useState(props.models.settings.tasksModel)
+  const [contextWindow, setContextWindow] = useState(props.models.settings.contextWindow)
+  const [minRelevance, setMinRelevance] = useState(String(props.models.settings.minRelevance))
+  const [relevanceCheck, setRelevanceCheck] = useState(props.models.settings.relevanceCheck)
+  const [responseStyle, setResponseStyle] = useState(props.models.settings.responseStyle)
   const [aiAssistantCustomName, setAiAssistantCustomName] = useState(
     props.models.settings.aiAssistantCustomName
   )
+  const [remoteOllamaUrl, setRemoteOllamaUrl] = useState(props.models.settings.remoteOllamaUrl)
+  const [remoteOllamaError, setRemoteOllamaError] = useState<string | null>(null)
+  const [remoteOllamaSaving, setRemoteOllamaSaving] = useState(false)
+
+  async function handleSaveRemoteOllama() {
+    setRemoteOllamaError(null)
+    setRemoteOllamaSaving(true)
+    try {
+      const res = await api.configureRemoteOllama(remoteOllamaUrl || null)
+      if (res?.success) {
+        addNotification({ message: res.message, type: 'success' })
+        router.reload()
+      }
+    } catch (error: any) {
+      const msg = error?.response?.data?.message || error?.message || 'Failed to configure remote Ollama.'
+      setRemoteOllamaError(msg)
+    } finally {
+      setRemoteOllamaSaving(false)
+    }
+  }
+
+  async function handleClearRemoteOllama() {
+    setRemoteOllamaError(null)
+    setRemoteOllamaSaving(true)
+    try {
+      const res = await api.configureRemoteOllama(null)
+      if (res?.success) {
+        setRemoteOllamaUrl('')
+        addNotification({ message: 'Remote Ollama configuration cleared.', type: 'success' })
+        router.reload()
+      }
+    } catch (error: any) {
+      setRemoteOllamaError(error?.message || 'Failed to clear remote Ollama.')
+    } finally {
+      setRemoteOllamaSaving(false)
+    }
+  }
 
   const [query, setQuery] = useState('')
   const [queryUI, setQueryUI] = useState('')
@@ -190,7 +188,7 @@ export default function ModelsPage(props: {
         cancelText="Cancel"
         confirmVariant="primary"
       >
-        <p className="text-gray-700">
+        <p className="text-text-primary">
           Are you sure you want to delete this model? You will need to download it again if you want
           to use it in the future.
         </p>
@@ -199,11 +197,66 @@ export default function ModelsPage(props: {
     )
   }
 
+  // A model can be deleted after being picked here. Surface the stale name as a
+  // disabled option instead of letting the select silently render empty — the
+  // backend already falls back to the chat model at call time.
+  // "Auto" sizes each model's window from its own trained context and what the
+  // hardware can afford. An explicit choice is a cap, never a boost — asking for
+  // more than a model or a GPU can support just degrades or fails to load.
+  const contextWindowOptions = [
+    { value: 'auto', label: 'Auto (recommended)' },
+    { value: '4096', label: '4K tokens' },
+    { value: '8192', label: '8K tokens' },
+    { value: '16384', label: '16K tokens' },
+    { value: '32768', label: '32K tokens' },
+    { value: '65536', label: '64K tokens' },
+    { value: '131072', label: '128K tokens' },
+  ]
+
+  // Presets rather than a raw 0-1 number: the value is a cosine-similarity
+  // floor, which is not a thing anyone can reason about directly. The stored
+  // setting is still the number, so retuning these labels later cannot orphan a
+  // saved value.
+  const minRelevanceOptions = [
+    ...RAG_MIN_RELEVANCE_PRESETS.map((preset) => ({
+      value: String(preset.value),
+      label: preset.label,
+    })),
+    // The setting is API-writable to any value in [0,1], so a value off the
+    // preset ladder is reachable. Surface it as a disabled option rather than
+    // letting the select render empty — same treatment the tasks model gets when
+    // the chosen model has since been deleted.
+    ...(RAG_MIN_RELEVANCE_PRESETS.some((p) => String(p.value) === minRelevance)
+      ? []
+      : [{ value: minRelevance, label: `Custom (${minRelevance})`, disabled: true }]),
+  ]
+
+  const responseStyleOptions = RESPONSE_STYLE_PRESETS.map((preset) => ({
+    value: preset.value,
+    label: preset.label,
+  }))
+
+  const resolvedWindows = props.models.resolvedContextWindows ?? {}
+  const formatWindow = (tokens: number) =>
+    tokens >= 1024 ? `${Math.round(tokens / 1024)}K` : String(tokens)
+
+  const tasksModelOptions = [
+    { value: '', label: 'Use the chat model' },
+    ...props.models.installedModels.map((model) => ({ value: model.name, label: model.name })),
+    ...(tasksModel && !props.models.installedModels.some((m) => m.name === tasksModel)
+      ? [{ value: tasksModel, label: `${tasksModel} (not installed)`, disabled: true }]
+      : []),
+  ]
+
   const updateSettingMutation = useMutation({
     mutationFn: async ({ key, value }: { key: string; value: boolean | string }) => {
       return await api.updateSetting(key, value)
     },
-    onSuccess: () => {
+    onSuccess: (_data, { key }) => {
+      // Anything reading this key through useSystemSetting (e.g. the chat
+      // window's own copy of the retrieval toggle) should pick the change up
+      // without a reload.
+      queryClient.invalidateQueries({ queryKey: ['system-setting', key] })
       addNotification({
         message: 'Setting updated successfully.',
         type: 'success',
@@ -224,7 +277,7 @@ export default function ModelsPage(props: {
       <div className="xl:pl-72 w-full">
         <main className="px-12 py-6">
           <h1 className="text-4xl font-semibold mb-4">{aiAssistantName}</h1>
-          <p className="text-gray-500 mb-4">
+          <p className="text-text-muted mb-4">
             Easily manage the {aiAssistantName}'s settings and installed models. We recommend
             starting with smaller models first to see how they perform on your system before moving
             on to larger ones.
@@ -237,29 +290,16 @@ export default function ModelsPage(props: {
               className="!mt-6"
             />
           )}
-          {isInstalled && systemInfo?.gpuHealth?.status === 'passthrough_failed' && !gpuBannerDismissed && (
-            <Alert
-              type="warning"
-              variant="bordered"
-              title="GPU Not Accessible"
-              message={`Your system has an NVIDIA GPU, but ${aiAssistantName} can't access it. AI is running on CPU only, which is significantly slower.`}
+          {isInstalled && (
+            <GpuPassthroughAlert
+              gpuHealth={systemInfo?.gpuHealth}
+              assistantName={aiAssistantName}
               className="!mt-6"
-              dismissible={true}
-              onDismiss={handleDismissGpuBanner}
-              buttonProps={{
-                children: `Fix: Reinstall ${aiAssistantName}`,
-                icon: 'IconRefresh',
-                variant: 'action',
-                size: 'sm',
-                onClick: handleForceReinstallOllama,
-                loading: reinstalling,
-                disabled: reinstalling,
-              }}
             />
           )}
 
           <StyledSectionHeader title="Settings" className="mt-8 mb-4" />
-          <div className="bg-white rounded-lg border-2 border-gray-200 p-6">
+          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
             <div className="space-y-4">
               <Switch
                 checked={chatSuggestionsEnabled}
@@ -269,6 +309,33 @@ export default function ModelsPage(props: {
                 }}
                 label="Chat Suggestions"
                 description="Display AI-generated conversation starters in the chat interface"
+              />
+              <Switch
+                checked={ollamaFlashAttention}
+                onChange={(newVal) => {
+                  setOllamaFlashAttention(newVal)
+                  updateSettingMutation.mutate({ key: 'ai.ollamaFlashAttention', value: newVal })
+                }}
+                label="Flash Attention"
+                description="Enables OLLAMA_FLASH_ATTENTION=1 for improved memory efficiency. Disable if you experience instability. Takes effect after reinstalling the AI Assistant."
+              />
+              <Switch
+                checked={autoThinking}
+                onChange={(newVal) => {
+                  setAutoThinking(newVal)
+                  updateSettingMutation.mutate({ key: 'ai.autoThinking', value: newVal })
+                }}
+                label="Use thinking automatically when a model supports it"
+                description="Sets the default for models that can think. You can still turn thinking on or off for an individual model in the chat window."
+              />
+              <Switch
+                checked={ragEnabled}
+                onChange={(newVal) => {
+                  setRagEnabled(newVal)
+                  updateSettingMutation.mutate({ key: 'rag.enabled', value: newVal })
+                }}
+                label="Knowledge Base Retrieval"
+                description="Search your knowledge base for relevant documents before answering. Turn this off to save memory and speed up replies when your knowledge base is small or empty. This is the same switch as the one in the chat window."
               />
               <Input
                 name="aiAssistantCustomName"
@@ -284,11 +351,185 @@ export default function ModelsPage(props: {
                   })
                 }
               />
+              <Select
+                name="tasksModel"
+                label="Tasks Model"
+                helpText="Small, fast model used for background work like chat titles and suggestions. Leave this set to the chat model to use whichever model the chat is using. Avoid reasoning models here — they are slow at short, aesthetic tasks."
+                value={tasksModel}
+                options={tasksModelOptions}
+                onChange={(newVal) => {
+                  setTasksModel(newVal)
+                  updateSettingMutation.mutate({ key: 'ai.tasksModel', value: newVal })
+                }}
+              />
+              <Select
+                name="minRelevance"
+                label="Knowledge Base Relevance"
+                helpText="How closely a knowledge-base passage has to match your question before it is used in an answer. Stricter settings keep unrelated passages out; too strict and genuinely useful ones get dropped too. When nothing clears the bar, the assistant answers from its own knowledge instead."
+                value={minRelevance}
+                options={minRelevanceOptions}
+                disabled={!ragEnabled}
+                onChange={(newVal) => {
+                  setMinRelevance(newVal)
+                  updateSettingMutation.mutate({ key: 'rag.minRelevance', value: newVal })
+                }}
+              />
+              <Switch
+                checked={relevanceCheck}
+                disabled={!ragEnabled}
+                onChange={(newVal) => {
+                  setRelevanceCheck(newVal)
+                  updateSettingMutation.mutate({ key: 'rag.relevanceCheck', value: newVal })
+                }}
+                label="Double-check knowledge base matches"
+                description="Before answering, ask the Tasks Model whether the passages found are actually about your question, and leave them out (and uncited) when they are not. Helps most with large libraries like Wikipedia or Project Gutenberg, where something always looks similar. Needs a capable Tasks Model (about 8B parameters or larger); smaller models reject too many good matches. Adds a short delay to every reply."
+              />
+              <Select
+                name="responseStyle"
+                label="Response Style"
+                helpText="How adventurous the assistant is when picking its next word. Auto follows whatever the model's author recommended and fills in the rest, and suits most people. Focused gives shorter, steadier, more repeatable answers and is the better choice for looking things up. Creative varies its wording more, at some cost to accuracy."
+                value={responseStyle}
+                options={responseStyleOptions}
+                onChange={(newVal) => {
+                  setResponseStyle(newVal)
+                  updateSettingMutation.mutate({ key: 'ai.responseStyle', value: newVal })
+                }}
+              />
+              <Select
+                name="contextWindow"
+                label="Context Window"
+                helpText="How much conversation and knowledge-base context each reply can consider. Auto sizes this per model from its trained limit and your available memory. Choosing a value sets an upper limit — it can lower the window to save memory, but never raises it beyond what a model supports."
+                value={contextWindow}
+                options={contextWindowOptions}
+                onChange={(newVal) => {
+                  setContextWindow(newVal)
+                  updateSettingMutation.mutate({ key: 'ai.contextWindow', value: newVal })
+                }}
+              />
+              {Object.keys(resolvedWindows).length > 0 && (
+                <p className="text-xs text-text-muted">
+                  Currently in effect:{' '}
+                  {Object.entries(resolvedWindows)
+                    .map(([name, tokens]) => `${name} → ${formatWindow(tokens)}`)
+                    .join(', ')}
+                  . Changes take effect for new conversations.
+                </p>
+              )}
             </div>
           </div>
+
+          <StyledSectionHeader title="Installed Models" className="mt-12 mb-4" />
+          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+            {props.models.installedModels.length === 0 ? (
+              <p className="text-text-muted">
+                No models installed. Browse the model catalog below to get started.
+              </p>
+            ) : (
+              <table className="min-w-full divide-y divide-border-subtle">
+                <thead>
+                  <tr>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
+                      Model
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
+                      Parameters
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
+                      Disk Size
+                    </th>
+                    <th className="px-4 py-3 text-right text-xs font-medium text-text-muted uppercase tracking-wider">
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {props.models.installedModels.map((model) => (
+                    <tr key={model.name} className="hover:bg-surface-secondary">
+                      <td className="px-4 py-3">
+                        <span className="text-sm font-medium text-text-primary">{model.name}</span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="text-sm text-text-secondary">
+                          {model.details?.parameter_size || 'N/A'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="text-sm text-text-secondary">
+                          {formatBytes(model.size)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <StyledButton
+                          variant="danger"
+                          size="sm"
+                          onClick={() => confirmDeleteModel(model.name)}
+                          icon="IconTrash"
+                        >
+                          Delete
+                        </StyledButton>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <StyledSectionHeader title="Remote Connection" className="mt-8 mb-4" />
+          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+            <p className="text-sm text-text-secondary mb-4">
+              Connect to any OpenAI-compatible API server — Ollama, LM Studio, llama.cpp, and others are all supported.
+              For remote Ollama instances, the host must be started with <code className="bg-surface-secondary px-1 rounded">OLLAMA_HOST=0.0.0.0</code>.
+            </p>
+            <div className="flex items-end gap-3">
+              <div className="flex-1">
+                <Input
+                  name="remoteOllamaUrl"
+                  label="Remote Ollama/OpenAI API URL"
+                  placeholder="http://192.168.1.100:11434  (or :1234 for OpenAI API Compatible Apps)"
+                  value={remoteOllamaUrl}
+                  onChange={(e) => {
+                    setRemoteOllamaUrl(e.target.value)
+                    setRemoteOllamaError(null)
+                  }}
+                />
+                {remoteOllamaError && (
+                  <p className="text-sm text-red-600 mt-1">{remoteOllamaError}</p>
+                )}
+              </div>
+              <StyledButton
+                variant="primary"
+                onClick={handleSaveRemoteOllama}
+                loading={remoteOllamaSaving}
+                disabled={remoteOllamaSaving || !remoteOllamaUrl}
+                className="mb-0.5"
+              >
+                Save &amp; Test
+              </StyledButton>
+              {props.models.settings.remoteOllamaUrl && (
+                <StyledButton
+                  variant="danger"
+                  onClick={handleClearRemoteOllama}
+                  loading={remoteOllamaSaving}
+                  disabled={remoteOllamaSaving}
+                  className="mb-0.5"
+                >
+                  Clear
+                </StyledButton>
+              )}
+            </div>
+          </div>
+
           <ActiveModelDownloads withHeader />
 
           <StyledSectionHeader title="Models" className="mt-12 mb-4" />
+          <Alert
+            type="info"
+            variant="bordered"
+            title="Model downloading is only supported when using a Ollama backend."
+            message="If you are connected to an OpenAI API host (e.g. LM Studio), please download models directly in that application."
+            className="mb-4"
+          />
           <div className="flex justify-start items-center gap-3 mt-4">
             <Input
               name="search"
@@ -300,7 +541,7 @@ export default function ModelsPage(props: {
                 debouncedSetQuery(e.target.value)
               }}
               className="w-1/3"
-              leftIcon={<IconSearch className="w-5 h-5 text-gray-400" />}
+              leftIcon={<IconSearch className="w-5 h-5 text-text-muted" />}
             />
             <StyledButton
               variant="secondary"
@@ -323,7 +564,7 @@ export default function ModelsPage(props: {
                   return (
                     <div className="flex flex-col">
                       <p className="text-lg font-semibold">{record.name}</p>
-                      <p className="text-sm text-gray-500">{record.description}</p>
+                      <p className="text-sm text-text-muted">{record.description}</p>
                     </div>
                   )
                 },
@@ -342,49 +583,49 @@ export default function ModelsPage(props: {
             expandable={{
               expandedRowRender: (record) => (
                 <div className="pl-14">
-                  <div className="bg-white overflow-hidden">
-                    <table className="min-w-full divide-y divide-gray-200">
-                      <thead className="bg-white">
+                  <div className="bg-surface-primary overflow-hidden">
+                    <table className="min-w-full divide-y divide-border-subtle">
+                      <thead className="bg-surface-primary">
                         <tr>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                          <th className="px-6 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
                             Tag
                           </th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                          <th className="px-6 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
                             Input Type
                           </th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                          <th className="px-6 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
                             Context Size
                           </th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                          <th className="px-6 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
                             Model Size
                           </th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                          <th className="px-6 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
                             Action
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="bg-white divide-y divide-gray-200">
+                      <tbody className="bg-surface-primary divide-y divide-border-subtle">
                         {record.tags.map((tag, tagIndex) => {
                           const isInstalled = props.models.installedModels.some(
                             (mod) => mod.name === tag.name
                           )
                           return (
-                            <tr key={tagIndex} className="hover:bg-slate-50">
+                            <tr key={tagIndex} className="hover:bg-surface-secondary">
                               <td className="px-6 py-4 whitespace-nowrap">
-                                <span className="text-sm font-medium text-gray-900">
+                                <span className="text-sm font-medium text-text-primary">
                                   {tag.name}
                                 </span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap">
-                                <span className="text-sm text-gray-600">{tag.input || 'N/A'}</span>
+                                <span className="text-sm text-text-secondary">{tag.input || 'N/A'}</span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap">
-                                <span className="text-sm text-gray-600">
+                                <span className="text-sm text-text-secondary">
                                   {tag.context || 'N/A'}
                                 </span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap">
-                                <span className="text-sm text-gray-600">{tag.size || 'N/A'}</span>
+                                <span className="text-sm text-text-secondary">{tag.size || 'N/A'}</span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap">
                                 <StyledButton

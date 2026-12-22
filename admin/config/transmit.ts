@@ -3,7 +3,7 @@ import { defineConfig } from '@adonisjs/transmit'
 import { redis } from '@adonisjs/transmit/transports'
 
 export default defineConfig({
-  pingInterval: false,
+  pingInterval: '30s',
   transport:
     env.get('NODE_ENV') === 'test'
       ? null
@@ -11,6 +11,7 @@ export default defineConfig({
           driver: redis({
             host: env.get('REDIS_HOST'),
             port: env.get('REDIS_PORT'),
+            db: env.get('REDIS_DB') ?? 0,
             keyPrefix: 'transmit:',
           }),
         },

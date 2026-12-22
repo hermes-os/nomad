@@ -11,14 +11,18 @@ Hermes's copy of the upstream Nomad project (Crosstalk Solutions). Remotes: `ori
 - Download hosts on private networks (RFC1918) must stay reachable. Only loopback, unspecified and link-local addresses are blocked (`assertNotPrivateUrl`).
 - `DOZZLE_ENABLE_SHELL` stays `false`; the updaters rewrite deployed compose files to match.
 - semantic-release owns the root `package.json` version; `admin/package.json` stays `0.0.0`.
-- Old product-name spellings fail `npm run check:branding`. Exceptions go in `.branding-allowlist.json`.
+- Old product-name spellings fail `npm run check:branding`. Exceptions go in `.branding-allowlist.json`. Upstream content is re-branded on merge: `Project NOMAD`/`NOMAD` become `Nomad`, `project-nomad` identifiers become `nomad`, `/opt/project-nomad` becomes `/opt/nomad`, and upstream raw URLs point at `hermes-os/nomad`; references to the upstream project itself (its repository, issues, roadmap) stay and are allowlisted.
+- The updater and disk-collector sidecars are built on the host from `install/sidecar-updater/` and `install/sidecar-disk-collector/` (`build:` in `install/management_compose.yaml`, downloaded by the installer). Upstream pulls prebuilt images whose updater hardcodes upstream's image name and install directory, so do not switch back to `image:` for them.
+- The admin image is `ghcr.io/hermes-os/nomad`; Foreman publishes it. Update checks read GitHub releases of `hermes-os/nomad`.
 
 ## Gate
 Node 24 comes from `.mise.toml`.
 ```bash
 npm test
+npm run check:branding
 npm --prefix admin ci            # first run only
 npm --prefix admin test          # export admin/.env.example values first; never commit admin/.env
+                                 # needs Redis and MySQL on the .env.example ports, with the nomad database migrated
 npm --prefix admin run lint
 npm --prefix admin run typecheck
 npm --prefix admin run build

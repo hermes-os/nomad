@@ -133,5 +133,165 @@
     "path": "README.md",
     "text": "Crosstalk-Solutions/project-nomad",
     "reason": "Guidance names the upstream repository that upstream-bound changes are proposed to."
+  },
+  {
+    "path": "*",
+    "text": "roadmap.projectnomad.us",
+    "reason": "The upstream public roadmap remains a factual external endpoint."
+  },
+  {
+    "path": "*",
+    "text": "packs.projectnomad.us",
+    "reason": "A possible future upstream hostname named in code comments."
+  },
+  {
+    "path": "*",
+    "text": "https://github.com/Crosstalk-Solutions/project-nomad/discussions",
+    "reason": "Community discussions live in the upstream repository."
+  },
+  {
+    "path": "*",
+    "text": "https://github.com/Crosstalk-Solutions/project-nomad/security",
+    "reason": "Product vulnerabilities are fixed upstream, so reports go to its security page."
+  },
+  {
+    "path": "README.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "admin/docs/about.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "admin/docs/about.md",
+    "text": "Crosstalk-Solutions/project-nomad",
+    "reason": "The upstream repository is named in attribution and sync notes."
+  },
+  {
+    "path": "SECURITY.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "SECURITY.md",
+    "text": "Crosstalk-Solutions/project-nomad",
+    "reason": "The upstream repository is named in attribution and sync notes."
+  },
+  {
+    "path": "CONTRIBUTING.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "AGENTS.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "AGENTS.md",
+    "text": "Crosstalk-Solutions/project-nomad",
+    "reason": "The upstream repository is named in attribution and sync notes."
+  },
+  {
+    "path": "CHANGELOG.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "admin/docs/release-notes.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "admin/docs/release-notes.md",
+    "text": "Crosstalk-Solutions/project-nomad",
+    "reason": "The upstream repository is named in attribution and sync notes."
+  },
+  {
+    "path": "issues.md",
+    "text": "Project NOMAD",
+    "reason": "The upstream project is named in attribution and sync notes."
+  },
+  {
+    "path": "issues.md",
+    "text": "Crosstalk-Solutions/project-nomad",
+    "reason": "The upstream repository is named in attribution and sync notes."
+  },
+  {
+    "path": "admin/inertia/components/CreatorPacksSection.tsx",
+    "text": "https://github.com/Crosstalk-Solutions/project-nomad/blob/main/collections/creator-pack-license.md",
+    "reason": "The creator pack license is published by upstream."
+  },
+  {
+    "path": "collections/creator-packs.json",
+    "text": "Project NOMAD",
+    "reason": "The upstream creator pack is named after its external publisher."
+  },
+  {
+    "path": "collections/creator-packs.json",
+    "text": "project-nomad",
+    "reason": "The upstream creator pack keeps its catalog identifier."
+  },
+  {
+    "path": "admin/public/creator-packs/project-nomad.webp",
+    "text": "project-nomad.webp",
+    "reason": "The upstream creator pack banner keeps its catalog file name."
+  },
+  {
+    "path": "collections/creator-pack-license.md",
+    "text": "www.projectnomad.us.",
+    "reason": "The upstream license text names the website at the end of a sentence."
+  },
+  {
+    "path": "install/nomad-translate/README.md",
+    "text": "https://github.com/Crosstalk-Solutions/project-nomad/issues",
+    "reason": "The translate proxy notes cite the upstream issues that motivated it."
+  },
+  {
+    "path": "admin/database/seeders/service_seeder.ts",
+    "text": "ghcr.io/crosstalk-solutions/project-nomad-translate",
+    "reason": "The Translate app runs upstream's published proxy image; this fork publishes no copy of it."
+  },
+  {
+    "path": "AGENTS.md",
+    "text": "NOMAD",
+    "reason": "The branding rule names the legacy spellings it replaces."
+  },
+  {
+    "path": "AGENTS.md",
+    "text": "project-nomad",
+    "reason": "The branding rule names the legacy spellings it replaces."
+  },
+  {
+    "path": "CLAUDE.md",
+    "text": "NOMAD",
+    "reason": "The branding rule names the legacy spellings it replaces."
+  },
+  {
+    "path": "CLAUDE.md",
+    "text": "project-nomad",
+    "reason": "The branding rule names the legacy spellings it replaces."
+  },
+  {
+    "path": "CLAUDE.md",
+    "text": "Project NOMAD",
+    "reason": "The branding rule names the legacy spellings it replaces."
+  },
+  {
+    "path": "admin/app/services/benchmark_service.ts",
+    "text": "X-NOMAD-Timestamp",
+    "reason": "Header names the upstream benchmark API documents; kept in upstream's spelling."
+  },
+  {
+    "path": "admin/app/services/benchmark_service.ts",
+    "text": "X-NOMAD-Signature",
+    "reason": "Header names the upstream benchmark API documents; kept in upstream's spelling."
+  },
+  {
+    "path": "admin/app/utils/downloads.ts",
+    "text": "Project NOMAD",
+    "reason": "Creator packs are hosted by the upstream project, named here by its own name."
   }
 ]

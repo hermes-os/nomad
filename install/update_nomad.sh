@@ -34,6 +34,11 @@ LEGACY_MIGRATION_PERFORMED='false'
 #                                                                                                                                                                                                 #
 ###################################################################################################################################################################################################
 
+header_red() {
+  if [[ "${script_option_debug}" != 'true' ]]; then clear; clear; fi
+  echo -e "${RED}#########################################################################${RESET}\\n"
+}
+
 check_has_sudo() {
   if sudo -n true 2>/dev/null; then
     echo -e "${GREEN}#${RESET} User has sudo permissions.\\n"
@@ -97,6 +102,16 @@ ensure_docker_installed_and_running() {
       echo -e "${RED}#${RESET} Failed to start Docker. Please start Docker and try again."
       exit 1
     fi
+  fi
+}
+
+check_docker_compose() {
+  # Check if 'docker compose' (v2 plugin) is available
+  if ! docker compose version &>/dev/null; then
+    echo -e "${RED}#${RESET} Docker Compose v2 is not installed or not available as a Docker plugin."
+    echo -e "${YELLOW}#${RESET} This script requires 'docker compose' (v2), not 'docker-compose' (v1)."
+    echo -e "${YELLOW}#${RESET} Please read the Docker documentation at https://docs.docker.com/compose/install/ for instructions on how to install Docker Compose v2."
+    exit 1
   fi
 }
 
@@ -221,7 +236,7 @@ get_local_ip() {
 }
 
 success_message() {
-  echo -e "${GREEN}#${RESET} Nomad installation completed successfully!\\n"
+  echo -e "${GREEN}#${RESET} Nomad update completed successfully!\\n"
   echo -e "${GREEN}#${RESET} Installation files are located at /opt/nomad\\n\n"
   echo -e "${GREEN}#${RESET} Nomad's Command Center should automatically start whenever your device reboots. However, if you need to start it manually, you can always do so by running: ${WHITE_R}${nomad_dir}/start_nomad.sh${RESET}\\n"
   echo -e "${GREEN}#${RESET} You can now access the management interface at http://localhost:8080 or http://${local_ip_address}:8080\\n"
@@ -242,6 +257,7 @@ check_has_sudo
 # Main update
 get_update_confirmation
 ensure_docker_installed_and_running
+check_docker_compose
 migrate_legacy_installation
 ensure_docker_compose_file_exists
 force_recreate || exit 1

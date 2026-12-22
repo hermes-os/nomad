@@ -1,20 +1,32 @@
 import {
   IconBolt,
+  IconBox,
   IconHelp,
   IconMapRoute,
-  IconPlus,
+  IconPill,
   IconSettings,
   IconWifiOff,
 } from '@tabler/icons-react'
-import { Head, usePage } from '@inertiajs/react'
+import { Head, Link, router, usePage } from '@inertiajs/react'
 import AppLayout from '~/layouts/AppLayout'
 import { getServiceLink } from '~/lib/navigation'
 import { ServiceSlim } from '../../types/services'
 import DynamicIcon, { DynamicIconName } from '~/components/DynamicIcon'
 import { useUpdateAvailable } from '~/hooks/useUpdateAvailable'
 import { useSystemSetting } from '~/hooks/useSystemSetting'
+import {
+  useBenchmarkRerunBanner,
+  BENCHMARK_RERUN_BANNER_QUERY_KEY,
+} from '~/hooks/useBenchmarkRerunBanner'
+import { useQueryClient } from '@tanstack/react-query'
+import api from '~/lib/api'
 import Alert from '~/components/Alert'
+import WhatsNewBanner from '~/components/WhatsNewBanner'
 import { SERVICE_NAMES } from '../../constants/service_names'
+import LinkTileModal from '~/components/LinkTileModal'
+import { IconPlus, IconPencil, IconTrash, IconExternalLink } from '@tabler/icons-react'
+import { useState } from 'react'
+import { linkTileColor } from '../../constants/link_tile_colors'
 
 // Maps is a Core Capability (display_order: 4)
 const MAPS_ITEM = {
@@ -25,6 +37,20 @@ const MAPS_ITEM = {
   icon: <IconMapRoute size={48} />,
   installed: true,
   displayOrder: 4,
+  poweredBy: null,
+}
+
+// Drug Reference + "When to use what" — offline medical reference tiles.
+// icon and displayOrder here are a reasonable default; both are open for the
+// maintainer to re-pick to fit the dashboard's ordering conventions.
+const DRUG_REFERENCE_ITEM = {
+  label: 'Drug Reference',
+  to: '/drug-reference',
+  target: '',
+  description: 'Offline FDA drug labels. Search by drug name or by symptom',
+  icon: <IconPill size={48} />,
+  installed: true,
+  displayOrder: 5,
   poweredBy: null,
 }
 
@@ -42,11 +68,11 @@ const SYSTEM_ITEMS = [
     poweredBy: null,
   },
   {
-    label: 'Install Apps',
-    to: '/settings/apps',
+    label: 'Supply Depot',
+    to: '/supply-depot',
     target: '',
-    description: 'Not seeing your favorite app? Install it here!',
-    icon: <IconPlus size={48} />,
+    description: 'Browse and install curated apps, or add your own Docker container',
+    icon: <IconBox size={48} />,
     installed: true,
     displayOrder: 51,
     poweredBy: null,
@@ -82,31 +108,73 @@ interface DashboardItem {
   installed: boolean
   displayOrder: number
   poweredBy: string | null
+  /** Set only for user-added link tiles, which render differently and can be edited. */
+  linkTile?: ServiceSlim
 }
 
 export default function Home(props: {
   system: {
     services: ServiceSlim[]
   }
+  // Server-computed: true when the offline FDA drug dataset is installed or
+  // installing (curated Medicine tier). Gates the two medical-reference tiles
+  // below so they only appear once the data exists.
+  drugReferenceInstalled: boolean
 }) {
   const items: DashboardItem[] = []
   const updateInfo = useUpdateAvailable();
+  const rerunBanner = useBenchmarkRerunBanner()
+  const queryClient = useQueryClient()
   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
+
+  // Link tile management. `editingTile` null with the modal open means "create".
+  const [linkModalOpen, setLinkModalOpen] = useState(false)
+  const [editingTile, setEditingTile] = useState<ServiceSlim | null>(null)
+  // Deleting a tile is not undoable and the tiles are user-entered, so the trash
+  // icon arms a confirm rather than deleting on the first click.
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [linkError, setLinkError] = useState<string | null>(null)
+
+  const refreshServices = () => router.reload({ only: ['system'] })
+
+  const handleDeleteTile = async (serviceName: string) => {
+    const result = await api.deleteLinkTile(serviceName)
+    setPendingDelete(null)
+    if (!result?.success) {
+      setLinkError('Failed to remove this link.')
+      return
+    }
+    refreshServices()
+  }
+
+
+  const handleDismissRerunBanner = async () => {
+    await api.updateSetting('benchmark.rerunBannerDismissed', true)
+    queryClient.invalidateQueries({ queryKey: BENCHMARK_RERUN_BANNER_QUERY_KEY })
+  }
 
   // Check if user has visited Easy Setup
   const { data: easySetupVisited } = useSystemSetting({
     key: 'ui.hasVisitedEasySetup'
   })
-  const shouldHighlightEasySetup = easySetupVisited?.value ? easySetupVisited?.value !== 'true' : false
+  const shouldHighlightEasySetup = easySetupVisited?.value ? String(easySetupVisited.value) !== 'true' : false
 
-  // Add installed services (non-dependency services only)
+  // Add installed services (non-dependency services only). Link tiles are user-added
+  // shortcuts with no container behind them, so they are collected separately below
+  // and rendered with their own treatment.
   props.system.services
-    .filter((service) => service.installed && service.ui_location)
+    .filter(
+      (service) =>
+        service.installed && (service.ui_location || service.custom_url) && !service.is_link_tile
+    )
     .forEach((service) => {
       items.push({
         // Inject custom AI Assistant name if this is the chat service
         label: service.service_name === SERVICE_NAMES.OLLAMA && aiAssistantName ? aiAssistantName : (service.friendly_name || service.service_name),
-        to: service.ui_location ? getServiceLink(service.ui_location) : '#',
+        to:
+          service.ui_location || service.custom_url
+            ? getServiceLink(service.ui_location || '', service.custom_url)
+            : '#',
         target: '_blank',
         description:
           service.description ||
@@ -122,8 +190,32 @@ export default function Home(props: {
       })
     })
 
+  // User-added link tiles: shortcuts to things Nomad does not manage.
+  props.system.services
+    .filter((service) => service.is_link_tile && service.custom_url)
+    .forEach((service) => {
+      items.push({
+        label: service.friendly_name || service.service_name,
+        to: getServiceLink('', service.custom_url),
+        target: '_blank',
+        description: service.description || 'Opens in a new tab',
+        icon: <DynamicIcon icon={service.icon as DynamicIconName} className="!size-12" />,
+        installed: true,
+        displayOrder: service.display_order ?? 90,
+        poweredBy: null,
+        linkTile: service,
+      })
+    })
+
   // Add Maps as a Core Capability
   items.push(MAPS_ITEM)
+
+  // Add the offline medical-reference tiles only once the FDA drug dataset is
+  // installed (or installing) via the curated Medicine tier. Both tiles read the
+  // same drug_labels table, so they gate together off one server-computed flag.
+  if (props.drugReferenceInstalled) {
+    items.push(DRUG_REFERENCE_ITEM)
+  }
 
   // Add system items
   items.push(...SYSTEM_ITEMS)
@@ -146,9 +238,29 @@ export default function Home(props: {
                 variant: 'primary',
                 children: 'Go to Settings',
                 icon: 'IconSettings',
-                onClick: () => {
-                  window.location.href = '/settings/update'
-                },
+                onClick: () => router.visit('/settings/update'),
+              }}
+            />
+          </div>
+        )
+      }
+      <WhatsNewBanner />
+      {
+        rerunBanner?.show && (
+          <div className='flex justify-center items-center px-4 pt-4 w-full'>
+            <Alert
+              title="Your benchmark can be re-scored with Score v2"
+              message="We've upgraded the benchmark scoring system. Re-run your benchmark to get an updated Score v2 result on the community leaderboard."
+              type="info-inverted"
+              variant="solid"
+              className="w-full"
+              dismissible
+              onDismiss={handleDismissRerunBanner}
+              buttonProps={{
+                variant: 'primary',
+                children: 'Re-run benchmark',
+                icon: 'IconRefresh',
+                onClick: () => router.visit('/settings/benchmark'),
               }}
             />
           </div>
@@ -159,29 +271,147 @@ export default function Home(props: {
           const isEasySetup = item.label === 'Easy Setup'
           const shouldHighlight = isEasySetup && shouldHighlightEasySetup
 
-          return (
-            <a key={item.label} href={item.to} target={item.target}>
-              <div className="relative rounded border-desert-green border-2 bg-desert-green hover:bg-transparent hover:text-black text-white transition-colors shadow-sm h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4">
-                {shouldHighlight && (
-                  <span className="absolute top-2 right-2 flex items-center justify-center">
-                    <span
-                      className="animate-ping absolute inline-flex w-16 h-6 rounded-full bg-desert-orange-light opacity-75"
-                      style={{ animationDuration: '1.5s' }}
-                    ></span>
-                    <span className="relative inline-flex items-center rounded-full px-2.5 py-1 bg-desert-orange-light text-xs font-semibold text-white shadow-sm">
-                      Start here!
-                    </span>
+          const isLinkTile = Boolean(item.linkTile)
+          // A flat surface color read as a stark white card next to the filled
+          // app tiles. Tint from the brand palette instead, user-chosen.
+          const tileColor = linkTileColor(item.linkTile?.link_color)
+
+          // Link tiles are deliberately not styled like managed apps: outlined
+          // rather than filled, with an external-link marker. If they looked the
+          // same, users would expect Start/Stop/Update and file bugs when those
+          // controls are not there.
+          const tileContent = (
+            <div
+              className={
+                isLinkTile
+                  ? `relative rounded border-2 border-dashed ${tileColor.border} ${tileColor.bg} text-text-primary hover:bg-surface-secondary transition-colors shadow-sm h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4`
+                  : 'relative rounded border-desert-green border-2 bg-desert-green hover:bg-transparent hover:text-text-primary text-white transition-colors shadow-sm h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4'
+              }
+            >
+              {isLinkTile && (
+                <span
+                  className={`absolute top-2 left-2 ${tileColor.marker}`}
+                  title="A shortcut you added. Nomad does not manage this."
+                >
+                  <IconExternalLink size={16} />
+                </span>
+              )}
+              {shouldHighlight && (
+                <span className="absolute top-2 right-2 flex items-center justify-center">
+                  <span
+                    className="animate-ping absolute inline-flex w-16 h-6 rounded-full bg-desert-orange-light opacity-75"
+                    style={{ animationDuration: '1.5s' }}
+                  ></span>
+                  <span className="relative inline-flex items-center rounded-full px-2.5 py-1 bg-desert-orange-light text-xs font-semibold text-white shadow-sm">
+                    Start here!
                   </span>
+                </span>
+              )}
+              <div className="flex items-center justify-center mb-2">{item.icon}</div>
+              <h3 className="font-bold text-2xl">{item.label}</h3>
+              {item.poweredBy && <p className="text-sm opacity-80">Powered by {item.poweredBy}</p>}
+              <p className="xl:text-lg mt-2">{item.description}</p>
+            </div>
+          )
+
+          if (isLinkTile) {
+            const tile = item.linkTile!
+            const confirming = pendingDelete === tile.service_name
+
+            return (
+              <div key={item.label} className="group relative">
+                <a href={item.to} target="_blank" rel="noopener noreferrer">
+                  {tileContent}
+                </a>
+
+                {confirming ? (
+                  <div className="absolute top-2 right-2 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTile(tile.service_name)}
+                      className="rounded bg-desert-red px-2 py-1 text-xs font-medium text-white hover:brightness-110"
+                    >
+                      Remove
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDelete(null)}
+                      className="rounded border border-border-default bg-surface-primary px-2 py-1 text-xs text-text-secondary hover:bg-surface-secondary"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTile(tile)
+                        setLinkModalOpen(true)
+                      }}
+                      title="Edit this link"
+                      aria-label="Edit this link"
+                      className="rounded p-1 text-text-muted hover:bg-surface-secondary hover:text-text-primary"
+                    >
+                      <IconPencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDelete(tile.service_name)}
+                      title="Remove this link"
+                      aria-label="Remove this link"
+                      className="rounded p-1 text-text-muted hover:bg-surface-secondary hover:text-desert-red"
+                    >
+                      <IconTrash size={16} />
+                    </button>
+                  </div>
                 )}
-                <div className="flex items-center justify-center mb-2">{item.icon}</div>
-                <h3 className="font-bold text-2xl">{item.label}</h3>
-                {item.poweredBy && <p className="text-sm opacity-80">Powered by {item.poweredBy}</p>}
-                <p className="xl:text-lg mt-2">{item.description}</p>
               </div>
+            )
+          }
+
+          return item.target === '_blank' ? (
+            <a key={item.label} href={item.to} target="_blank" rel="noopener noreferrer">
+              {tileContent}
             </a>
+          ) : (
+            <Link key={item.label} href={item.to}>
+              {tileContent}
+            </Link>
           )
         })}
+
+        {/* Add-a-link affordance, last in the grid so it never displaces an app. */}
+        <button
+          type="button"
+          onClick={() => {
+            setEditingTile(null)
+            setLinkModalOpen(true)
+          }}
+          className="rounded border-2 border-dashed border-border-default bg-transparent text-text-muted hover:border-desert-green hover:text-text-primary transition-colors h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4"
+        >
+          <IconPlus size={40} />
+          <h3 className="font-bold text-xl mt-2">Add a Link</h3>
+          <p className="text-sm mt-1">A shortcut to something else on your network</p>
+        </button>
       </div>
+
+      {linkError && (
+        <div className="px-4 pb-4">
+          <Alert title={linkError} type="error" variant="solid" className="w-full" />
+        </div>
+      )}
+
+      <LinkTileModal
+        open={linkModalOpen}
+        tile={editingTile}
+        onClose={() => setLinkModalOpen(false)}
+        onSaved={() => {
+          setLinkModalOpen(false)
+          refreshServices()
+        }}
+        showError={(msg) => setLinkError(msg)}
+      />
     </AppLayout>
   )
 }
