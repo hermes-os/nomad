@@ -30,7 +30,9 @@ export const SETTINGS_KEYS = [
   'contentAutoUpdate.cooloffHours',
   'contentAutoUpdate.maxBytesPerWindow',
   'benchmark.rerunBannerDismissed',
-  'apps.homebox.apiKeyPepper'
+  // Not here on purpose: `apps.homebox.apiKeyPepper` is a secret DockerService generates and
+  // injects into the Homebox container. Reading it would let a client forge Homebox API keys, and
+  // writing it would revoke every key already issued.
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]

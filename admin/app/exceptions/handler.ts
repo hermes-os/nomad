@@ -21,8 +21,18 @@ export default class HttpExceptionHandler extends ExceptionHandler {
    * to return the HTML contents to send as a response.
    */
   protected statusPages: Record<StatusPageRange, StatusPageRenderer> = {
-    '404': (error, { inertia }) => inertia.render('errors/not_found', { error }),
-    '500..599': (error, { inertia }) => inertia.render('errors/server_error', { error }),
+    // Only a message and the status leave the server. The raw exception, serialised into the page,
+    // would carry its stack trace (absolute paths, dependency versions) and, for an axios error,
+    // the outgoing request's URL and headers. report() has already logged all of that.
+    '404': (_error, { inertia }) => inertia.render('errors/not_found', {}),
+    '500..599': (error, ctx) => {
+      const status = typeof error.status === 'number' ? error.status : 500
+      const message = app.inProduction ? 'Something went wrong.' : error.message
+      if (ctx.request.accepts(['html', 'json']) === 'json') {
+        return ctx.response.status(status).send({ message })
+      }
+      return ctx.inertia.render('errors/server_error', { error: { message, status } })
+    },
   }
 
   /**

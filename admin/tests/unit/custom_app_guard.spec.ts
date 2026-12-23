@@ -1,7 +1,12 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { evaluateBindMounts, evaluateImageReference } from '../../app/services/custom_app_guard.js'
+import env from '#start/env'
+import {
+  type BindMountInput,
+  evaluateBindMounts,
+  evaluateImageReference,
+} from '../../app/services/custom_app_guard.js'
 
 // ── Bind mounts ──────────────────────────────────────────────────────────────
 // These assume the default storage root (/opt/nomad/storage), i.e. NOMAD_STORAGE_PATH unset.
@@ -24,6 +29,176 @@ test('evaluateBindMounts hard-blocks mounting at or above the install tree', () 
   for (const dir of ['/', '/opt', '/opt/nomad']) {
     const { blocked } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
     assert.equal(blocked.length, 1, `${dir} should be blocked`)
+  }
+})
+
+test('evaluateBindMounts hard-blocks host binaries, root persistence paths and Docker state', () => {
+  // A read-write bind on any of these is root on the host at the next exec, login or cron tick.
+  for (const dir of [
+    '/usr',
+    '/usr/lib/systemd/system',
+    '/bin',
+    '/sbin',
+    '/lib',
+    '/lib64',
+    '/root',
+    '/root/.ssh',
+    '/var/spool/cron',
+    '/var/spool/cron/crontabs',
+    '/var/lib/docker',
+    '/var/lib/containerd',
+    '/var/lib/dpkg',
+    '/var/lib/dpkg/info',
+    '/home/alice/.ssh',
+    '/home/alice/.ssh/authorized_keys',
+  ]) {
+    const { blocked } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+    assert.equal(blocked.length, 1, `${dir} should be blocked`)
+  }
+})
+
+test('evaluateBindMounts hard-blocks the directories above a blocked path', () => {
+  // A mount of the parent hands the container the blocked child as well.
+  const parents = [
+    '/var',
+    '/var/lib',
+    '/var/spool',
+    '/var/',
+    '/home',
+    '/home/alice',
+    '/home/alice/',
+  ]
+  for (const dir of parents) {
+    const { blocked } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+    assert.equal(blocked.length, 1, `${dir} should be blocked`)
+  }
+})
+
+test('evaluateBindMounts normalises duplicate slashes, dot segments and trailing slashes first', () => {
+  for (const dir of [
+    '//root',
+    '/usr//bin',
+    '/var/lib//docker/',
+    '/opt/nomad/storage/../compose.yml',
+    '/opt/nomad/./mysql/',
+    '/home/alice/./.ssh',
+    '/mnt/../home/alice',
+  ]) {
+    const { blocked } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+    assert.equal(blocked.length, 1, `${dir} should be blocked`)
+  }
+  // Linux paths are case-sensitive, as Docker passes them: /ETC is not /etc.
+  const upper = evaluateBindMounts([{ host_path: '/ETC', container_path: '/data' }])
+  assert.equal(upper.blocked.length, 0)
+  assert.equal(upper.warnings.length, 1)
+})
+
+/** Run `fn` with NOMAD_STORAGE_PATH set as if the operator had moved storage to `path`. */
+function withStorageAt(path: string, fn: () => void) {
+  const previous = env.get('NOMAD_STORAGE_PATH')
+  env.set('NOMAD_STORAGE_PATH', path)
+  try {
+    fn()
+  } finally {
+    env.set('NOMAD_STORAGE_PATH', previous ?? '/opt/nomad/storage')
+  }
+}
+
+test('evaluateBindMounts still guards the install tree when storage was relocated', () => {
+  withStorageAt('/mnt/pool/nomad', () => {
+    for (const dir of [
+      '/opt',
+      '/opt/nomad',
+      '/opt/nomad/compose.yml',
+      '/opt/nomad/mysql',
+      '/opt/nomad/redis',
+      '/opt/nomad/sidecar-updater',
+      '/opt/nomad/storage/../mysql',
+    ]) {
+      const { blocked } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+      assert.equal(blocked.length, 1, `${dir} should be blocked`)
+    }
+    // Siblings of a relocated storage root are an operator's other data, not nomad's files.
+    const sibling = evaluateBindMounts([{ host_path: '/mnt/pool/media', container_path: '/data' }])
+    assert.equal(sibling.blocked.length, 0)
+    const inside = evaluateBindMounts([
+      { host_path: '/mnt/pool/nomad/app', container_path: '/data' },
+    ])
+    assert.deepEqual(inside, { blocked: [], warnings: [] })
+  })
+})
+
+test('evaluateBindMounts allows binds under the default storage root after a move, with a warning', () => {
+  // Custom apps and edited curated apps keep the /opt/nomad/storage prefix they were saved with.
+  // That is not Nomad's install tree, so an edited Kiwix or MeshCore Web still saves. But an edit
+  // recreates the container with the binds as stored, which mounts the old location, so each one
+  // is warned about, with the path to use under the new storage root.
+  withStorageAt('/mnt/pool/nomad', () => {
+    const cases: [BindMountInput, string][] = [
+      [{ host_path: '/opt/nomad/storage/zim', container_path: '/data' }, '/mnt/pool/nomad/zim'],
+      [
+        {
+          host_path: '/opt/nomad/storage/meshcore-web/certs',
+          container_path: '/certs',
+          mode: 'ro',
+        },
+        '/mnt/pool/nomad/meshcore-web/certs',
+      ],
+      [{ host_path: '/opt/nomad/storage/', container_path: '/data' }, '/mnt/pool/nomad'],
+    ]
+    for (const [volume, moved] of cases) {
+      const { blocked, warnings } = evaluateBindMounts([volume])
+      assert.deepEqual(blocked, [], volume.host_path)
+      assert.equal(warnings.length, 1, volume.host_path)
+      assert.ok(warnings[0].includes(`Use ${moved} instead.`), warnings[0])
+    }
+    // Any other path outside storage keeps the general warning.
+    const other = evaluateBindMounts([{ host_path: '/srv/media', container_path: '/data' }])
+    assert.equal(other.warnings.length, 1)
+    assert.ok(other.warnings[0].includes('outside the managed storage root (/mnt/pool/nomad)'))
+  })
+})
+
+test('evaluateBindMounts hard-blocks the install tree beside the storage root', () => {
+  // compose.yml holds APP_KEY and the database passwords and the updater runs `compose up` on it.
+  for (const dir of [
+    '/opt/nomad/compose.yml',
+    '/opt/nomad/mysql',
+    '/opt/nomad/redis',
+    '/opt/nomad/sidecar-updater',
+    '/opt/nomad/storage/../mysql',
+  ]) {
+    const { blocked } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+    assert.equal(blocked.length, 1, `${dir} should be blocked`)
+  }
+})
+
+test('evaluateBindMounts still only warns on ordinary data paths outside the storage root', () => {
+  for (const dir of [
+    '/home/alice/data',
+    '/home/alice/.sshkeys',
+    '/var/lib/postgresql',
+    '/mnt/pool/media',
+    '/srv/media',
+    '/var/log',
+  ]) {
+    const { blocked, warnings } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+    assert.equal(blocked.length, 0, `${dir} should not be blocked`)
+    assert.equal(warnings.length, 1, `${dir} should warn`)
+  }
+})
+
+test('evaluateBindMounts accepts known Docker bind options in mode and blocks anything else', () => {
+  const volume = (mode: string | undefined) => [
+    { host_path: '/opt/nomad/storage/x', container_path: '/data', mode },
+  ]
+  for (const mode of ['ro', 'rw', 'z', 'Z', 'ro,z', 'rshared', undefined]) {
+    const { blocked } = evaluateBindMounts(volume(mode))
+    assert.equal(blocked.length, 0, `${mode} should be accepted`)
+  }
+  for (const mode of ['ro:/etc', 'rw,evil', '/etc', 'ro ', '']) {
+    const { blocked } = evaluateBindMounts(volume(mode))
+    assert.equal(blocked.length, 1, `"${mode}" should be blocked`)
   }
 })
 

@@ -24,8 +24,11 @@ server.errorHandler(() => import('#exceptions/handler'))
  */
 server.use([
   () => import('#middleware/container_bindings_middleware'),
+  // Rejects writes a browser sent from another site, before anything else runs (there is no CSRF
+  // token: Nomad has no session). Server-level so unmatched routes and static files are covered too.
+  () => import('#middleware/cross_site_guard_middleware'),
   // Must precede @adonisjs/cors: it ends unmatched-origin preflights (#endPreFlight)
-  // before this middleware would ever see them, since origin: ['*'] never matches.
+  // before this middleware would ever see them, since config/cors.ts allows no origin.
   () => import('#middleware/maps_cors_middleware'),
   () => import('@adonisjs/cors/cors_middleware'),
   () => import('@adonisjs/vite/vite_middleware'),
@@ -39,6 +42,9 @@ server.use([
  * requests with a registered route.
  */
 router.use([
+  // Deletes spooled multipart files the handler did not move into place. Ahead of the bodyparser
+  // so it also cleans up after a body that failed to parse.
+  () => import('#middleware/multipart_cleanup_middleware'),
   () => import('@adonisjs/core/bodyparser_middleware'),
   // () => import('@adonisjs/session/session_middleware'),
   () => import('@adonisjs/shield/shield_middleware'),

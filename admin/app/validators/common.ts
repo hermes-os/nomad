@@ -1,5 +1,6 @@
 import vine from '@vinejs/vine'
 import ipaddr from 'ipaddr.js'
+import { sanitizeFilename } from '../utils/fs.js'
 
 /**
  * Checks whether a URL points to a loopback or link-local address.
@@ -108,6 +109,34 @@ export function assertNotCloudMetadataUrl(urlString: string): void {
   if (blocked.has(canonical)) {
     throw new Error(`URL must not point to the cloud instance metadata endpoint: ${canonical}`)
   }
+}
+
+/**
+ * The on-disk name for a file fetched from `urlString`: the last segment of the URL *path*,
+ * percent-decoded and reduced to `[A-Za-z0-9._-]`. Deriving it from the parsed path rather than
+ * the raw URL string keeps query strings and fragments out of the name, so a presigned mirror
+ * link (`.../wikipedia.zim?X-Amz-Signature=...`) is stored as `wikipedia.zim`, and a URL cannot
+ * name a file the app treats specially (`x.zim?/kiwix-library.xml`, `x.zim#/other.zim.tmp`).
+ * Returns null when there is no usable final segment, or it ends in `.tmp` (the download
+ * staging suffix, which would corrupt the resume of a real download of that name).
+ */
+export function filenameFromUrl(urlString: string): string | null {
+  let pathname: string
+  try {
+    pathname = new URL(urlString).pathname
+  } catch {
+    return null
+  }
+  const lastSegment = pathname.split('/').filter(Boolean).pop() ?? ''
+  let decoded = lastSegment
+  try {
+    decoded = decodeURIComponent(lastSegment)
+  } catch {
+    // Malformed escape: keep the raw segment and let the sanitizer deal with it.
+  }
+  const name = sanitizeFilename(decoded)
+  if (!name || name === '.' || name === '..' || name.endsWith('.tmp')) return null
+  return name
 }
 
 export const remoteDownloadValidator = vine.compile(

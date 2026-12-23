@@ -1,5 +1,6 @@
 import vine from "@vinejs/vine";
 import { SETTINGS_KEYS } from "../../constants/kv_store.js";
+import { assertNotPrivateUrl } from "./common.js";
 import type { KVStoreKey } from "../../types/kv_store.js";
 import { CONTEXT_LADDER } from "../utils/context_window.js";
 import { RESPONSE_STYLE_PRESETS } from "../../constants/ollama.js";
@@ -54,7 +55,23 @@ export function validateSettingValue(key: KVStoreKey, value: unknown): string | 
             } catch {
                 return 'Test URL must be a valid URL (e.g. "https://example.com").'
             }
+            // The URL is fetched by the server on every status check: the same loopback and
+            // link-local guard as the download endpoints, so it cannot probe the appliance itself
+            // or a cloud metadata address. Private LAN hosts stay allowed.
+            try {
+                assertNotPrivateUrl(value)
+            } catch {
+                return 'Test URL must not point to a loopback or link-local address.'
+            }
             return null
+        }
+        case 'ai.remoteOllamaUrl': {
+            // Set through POST /api/ollama/configure-remote, which runs the cloud-metadata guard and
+            // a connectivity probe; the generic endpoint would skip both. Empty still clears it.
+            if (value === '' || value === undefined || value === null) {
+                return null
+            }
+            return 'Set the remote AI server URL through /api/ollama/configure-remote so it can be checked.'
         }
         case 'ui.serviceLogsUrl': {
             if (value === undefined || value === null) {

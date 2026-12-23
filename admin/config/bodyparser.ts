@@ -9,11 +9,14 @@ const bodyParserConfig = defineConfig({
 
   /**
    * Config for the "application/x-www-form-urlencoded"
-   * content-type parser
+   * content-type parser. No types: the app and its documented API send JSON
+   * and multipart only, while a urlencoded body is what a hidden form on
+   * another website sends without a CORS preflight. Such a body is ignored, a
+   * second layer behind #middleware/cross_site_guard_middleware.
    */
   form: {
     convertEmptyStringsToNull: true,
-    types: ['application/x-www-form-urlencoded'],
+    types: [],
   },
 
   /**
@@ -35,11 +38,12 @@ const bodyParserConfig = defineConfig({
    */
   multipart: {
     /**
-     * Enabling auto process allows bodyparser middleware to
-     * move all uploaded files inside the tmp folder of your
-     * operating system
+     * Only the routes that take file uploads get their multipart parts
+     * spooled to the OS temp folder. For every other route a multipart
+     * body is ignored, so an upload aimed at a route that never reads files
+     * cannot fill the disk. Patterns are full route patterns, prefix included.
      */
-    autoProcess: true,
+    autoProcess: ['/api/rag/upload', '/api/ollama/chat'],
     convertEmptyStringsToNull: true,
     processManually: ['/api/zim/upload'],
 

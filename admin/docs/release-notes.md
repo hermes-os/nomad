@@ -9,6 +9,15 @@
 - **Benchmark**: Leaderboard submissions are signed with the key the upstream benchmark API currently accepts, so sharing a result works again
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download
+- **Security**: Nomad now refuses changes sent from other websites open in your browser. If you reach Nomad through a reverse proxy and saving fails with a 403 error, set `URL` to the address you use to open Nomad.
+- **Custom Apps**: System folders, `/root`, home folders and their SSH keys, Docker's own data, the system's package database and Nomad's install folder can no longer be mounted into an app, even with Install anyway. Folders inside a home folder and on data drives still work.
+- **Custom Apps**: If you moved Nomad's storage, saving an app that still points at the old storage folder shows a warning with the new folder to use.
+- **Custom Apps**: Apps with a read-only folder, such as MeshCore Web, can be edited and saved again.
+- **Maps**: Base map assets always come from the built-in source. A damaged or unexpected download leaves your current map styles in place.
+- **Maps**: Map files downloaded from a link that carries a query string get a clean file name.
+- **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
+- **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
+- **Storage**: Temporary upload files no longer pile up in the system temp folder.
 
 ### Improvements
 - **Install**: The updater and disk-collector sidecars are built on the host from this repository's files instead of pulled from the upstream registry, so in-app updates target this fork's image and install directory

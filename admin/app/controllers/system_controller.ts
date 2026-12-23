@@ -32,6 +32,8 @@ import {
   DEFAULT_CPUS,
   DEFAULT_MEMORY_MB,
   evaluateCustomApp,
+  normalizeHostPath,
+  type BindMountInput,
 } from '#services/custom_app_guard'
 import { DEFAULT_LINK_TILE_ICON, isLinkTileIcon } from '../../constants/link_tile_icons.js'
 import { inject } from '@adonisjs/core'
@@ -39,6 +41,24 @@ import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import Service from '#models/service'
 import { DEFAULT_LINK_TILE_COLOR } from '../../constants/link_tile_colors.js'
+
+/**
+ * Docker bind string `host:container[:options]` from the form shape. Paths cannot contain colons.
+ * The host path goes out normalised, exactly as custom_app_guard checked it.
+ */
+export function toDockerBind(volume: BindMountInput): string {
+    const bind = `${normalizeHostPath(volume.host_path)}:${volume.container_path}`
+    return volume.mode ? `${bind}:${volume.mode}` : bind
+}
+
+/** Inverse of toDockerBind: the third segment (e.g. `ro`) becomes `mode` instead of trailing the path. */
+export function parseDockerBind(bind: string): BindMountInput {
+    const [hostPath, containerPath, ...options] = bind.split(':')
+    const mode = options.join(':')
+    return mode
+        ? { host_path: hostPath, container_path: containerPath, mode }
+        : { host_path: hostPath, container_path: containerPath }
+}
 
 @inject()
 export default class SystemController {
@@ -805,7 +825,7 @@ export default class SystemController {
      */
     private buildCustomContainerConfig(payload: {
         ports?: { container: number; host: number }[]
-        volumes?: { host_path: string; container_path: string }[]
+        volumes?: BindMountInput[]
         env?: string[]
         memory_mb?: number
         cpus?: number
@@ -817,9 +837,7 @@ export default class SystemController {
             exposedPorts[`${container}/tcp`] = {}
         }
 
-        const binds = (payload.volumes ?? []).map(
-            ({ host_path, container_path }) => `${host_path}:${container_path}`
-        )
+        const binds = (payload.volumes ?? []).map(toDockerBind)
 
         // Resource caps so a runaway custom container can't starve the host. Memory is bytes;
         // NanoCpus is CPUs × 1e9. Defaults are generous and user-overridable.
@@ -854,7 +872,7 @@ export default class SystemController {
         existingRaw: string | null,
         payload: {
             ports?: { container: number; host: number }[]
-            volumes?: { host_path: string; container_path: string }[]
+            volumes?: BindMountInput[]
             env?: string[]
             memory_mb?: number
             cpus?: number
@@ -881,9 +899,7 @@ export default class SystemController {
         containerConfig.HostConfig.PortBindings = portBindings
         containerConfig.ExposedPorts = exposedPorts
 
-        const binds = (payload.volumes ?? []).map(
-            ({ host_path, container_path }) => `${host_path}:${container_path}`
-        )
+        const binds = (payload.volumes ?? []).map(toDockerBind)
         if (binds.length) containerConfig.HostConfig.Binds = binds
         else delete containerConfig.HostConfig.Binds
 
@@ -914,10 +930,7 @@ export default class SystemController {
             host: Number.parseInt(val?.[0]?.HostPort, 10),
         }))
 
-        const volumes = (hostConfig.Binds ?? []).map((bind: string) => {
-            const idx = bind.indexOf(':')
-            return { host_path: bind.slice(0, idx), container_path: bind.slice(idx + 1) }
-        })
+        const volumes = (hostConfig.Binds ?? []).map(parseDockerBind)
 
         return {
             service_name: service.service_name,

@@ -11,7 +11,6 @@ import {
   mapExtractPreflightValidator,
   mapExtractValidator,
   remoteDownloadValidator,
-  remoteDownloadValidatorOptional,
 } from '#validators/common'
 import { inject } from '@adonisjs/core'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -36,10 +35,13 @@ export default class MapsController {
     })
   }
 
-  async downloadBaseAssets({ request }: HttpContext) {
-    const payload = await request.validateUsing(remoteDownloadValidatorOptional)
-    if (payload.url) assertNotPrivateUrl(payload.url)
-    await this.mapService.downloadBaseAssets(payload.url)
+  /**
+   * Fetch the style, sprite and font assets from their fixed source. The archive lands in the
+   * directory served at the site root, so the source is not a request parameter (the UI never sent
+   * one) and the extraction admits only the expected entries, see MapService.downloadBaseAssets.
+   */
+  async downloadBaseAssets() {
+    await this.mapService.downloadBaseAssets()
     return { success: true }
   }
 

@@ -1,5 +1,6 @@
 import vine from '@vinejs/vine'
 import { LINK_TILE_COLOR_IDS } from '../../constants/link_tile_colors.js'
+import { BIND_MODE_PATTERN } from '../services/custom_app_guard.js'
 
 export const installServiceValidator = vine.compile(
   vine.object({
@@ -51,9 +52,12 @@ export const setServiceAutoUpdateValidator = vine.compile(
 // Shared sub-schema for a volume bind mapping. A colon is Docker's bind delimiter
 // (host:container:options) — forbid it in either field so a path can't smuggle in an
 // extra segment that the guard reads as safe but Docker re-parses as a different mount.
+// Bind options (`ro`, `z`, `ro,z`) travel in their own field, from a closed list, so a curated
+// app's `:ro` survives an edit without a path ever being able to carry a third segment.
 const volumeSchema = vine.object({
   host_path: vine.string().trim().regex(/^[^:]+$/),
   container_path: vine.string().trim().regex(/^[^:]+$/),
+  mode: vine.string().trim().regex(BIND_MODE_PATTERN).optional(),
 })
 
 // Environment variables must be KEY=value (value may be empty), matching Docker's Env format.

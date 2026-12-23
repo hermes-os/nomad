@@ -10,11 +10,15 @@ import { defineConfig } from '@adonisjs/cors'
  */
 const corsConfig = defineConfig({
   enabled: true,
-  origin: ['*'],
+  // No other website may read API responses: Nomad has no login, so the browser's same-origin
+  // policy is all that keeps a page on the internet from reading a LAN user's appliance. Map
+  // assets get read-only CORS from #middleware/maps_cors_middleware instead. Never set this to
+  // '*' or true: that opens every API response to every website.
+  origin: false,
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
   headers: true,
   exposeHeaders: [],
-  credentials: true,
+  credentials: false,
   maxAge: 90,
 })
 

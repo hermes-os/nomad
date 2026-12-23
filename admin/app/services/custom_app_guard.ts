@@ -18,18 +18,89 @@ export interface GuardEvaluation {
 }
 
 /** Absolute host directories that must never be bind-mounted into a custom container. */
-const SYSTEM_BLOCK_PREFIXES = ['/etc', '/proc', '/sys', '/boot', '/dev', '/run', '/var/run']
+const SYSTEM_BLOCK_PREFIXES = [
+  '/etc',
+  '/proc',
+  '/sys',
+  '/boot',
+  '/dev',
+  '/run',
+  '/var/run',
+  // Host binaries and libraries: a read-write bind here is root on the host at the next exec.
+  // /usr also covers /usr/lib/systemd (unit files).
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib64',
+  // root's home (authorized_keys, shell rc files), cron spools, and Docker's own state.
+  '/root',
+  '/var/spool/cron',
+  '/var/lib/docker',
+  '/var/lib/containerd',
+  // dpkg's maintainer scripts (info/*.postinst, *.prerm) run as root at the next apt run.
+  '/var/lib/dpkg',
+]
+
+/**
+ * `~/.ssh` of any user (authorized_keys is the classic persistence path), and the directories
+ * above it: mounting `/home` or `/home/<user>` hands the container that `.ssh` as well. Folders
+ * inside a home directory stay mountable.
+ */
+const USER_SSH_DIR_PATTERN = /^\/home(\/[^/]+)?$|^\/home\/[^/]+\/\.ssh(\/|$)/
+
+/**
+ * Where the installer puts Nomad itself: compose.yml (APP_KEY and the database passwords; the
+ * updater runs `compose up` on it as root), mysql/, redis/ and the sidecar build contexts. Only the
+ * storage root inside it is meant to be mounted. Fixed rather than derived from the storage root,
+ * which an operator may relocate to a data pool whose siblings are legitimate mounts.
+ */
+const NOMAD_INSTALL_DIR = '/opt/nomad'
+
+/**
+ * The default storage root, the same path as DockerService.DEFAULT_HOST_STORAGE_ROOT. Custom apps
+ * and edited curated apps keep their binds as saved, so after an operator relocates storage they
+ * can still name this prefix. DockerService rewrites it to the real root only when it installs a
+ * container: an edit or an image update recreates the container with the binds as stored, which
+ * mounts the old location. Such a bind is not Nomad's install tree, so it is not blocked, but it is
+ * outside storage and gets a warning that names the new location.
+ */
+const DEFAULT_STORAGE_ROOT = '/opt/nomad/storage'
+
+/**
+ * Docker bind options a volume may carry as its third `host:container:options` segment, e.g. `ro`
+ * or `ro,z`. A closed list, so the options segment can never smuggle in a path.
+ */
+export const BIND_MODE_PATTERN =
+  /^(ro|rw|z|Z|rshared|shared|rslave|slave|rprivate|private|nocopy)(,(ro|rw|z|Z|rshared|shared|rslave|slave|rprivate|private|nocopy))*$/
+
+export interface BindMountInput {
+  host_path: string
+  container_path: string
+  mode?: string
+}
 
 /** Registries we ship curated apps from; anything else is allowed but warned on. */
 const TRUSTED_REGISTRIES = ['docker.io', 'registry-1.docker.io', 'ghcr.io', 'lscr.io', 'quay.io']
 
 /** Resolve the managed storage root (where bind mounts are expected to live). */
 export function getStorageRoot(): string {
-  return normalize(env.get('NOMAD_STORAGE_PATH', '/opt/nomad/storage')).replace(/\/+$/, '')
+  return normalize(env.get('NOMAD_STORAGE_PATH', DEFAULT_STORAGE_ROOT)).replace(/\/+$/, '')
 }
 
-/** Normalize an absolute path: collapse `..`/`.` segments and strip any trailing slash. */
-function normalizeHostPath(p: string): string {
+/**
+ * Normalize an absolute path the way Docker cleans a bind source: collapse duplicate slashes and
+ * `..`/`.` segments, strip any trailing slash. No case folding: Linux paths are case-sensitive, so
+ * `/ETC` is a different (new, empty) directory, not `/etc`.
+ *
+ * Every check in this file reads the path as text, and symlinks are where that stops. Docker
+ * follows a link in a bind source on the host each time the container starts. A container that can
+ * write under the storage root can plant one (`ln -s / x`), and another bind whose path runs through
+ * it reads as inside storage here but mounts the link's target. The admin does see the storage root
+ * (/app/storage), but checking for links at save time would not close this: the link can be planted
+ * or swapped before any later start.
+ */
+export function normalizeHostPath(p: string): string {
   return normalize(p).replace(/\/+$/, '') || '/'
 }
 
@@ -40,12 +111,11 @@ function isWithin(child: string, ancestor: string): boolean {
 
 /**
  * Evaluate user-supplied bind mounts. Hard-blocks the Docker socket, core system directories,
- * and any mount at or above nomad's own install tree (which would expose its code/data).
- * Warns on any host path outside the managed storage root.
+ * host binaries, root's home, cron spools, Docker's and dpkg's state, users' ~/.ssh, any directory
+ * above one of those, and nomad's own install tree apart from the storage root. Warns on any host
+ * path outside the managed storage root.
  */
-export function evaluateBindMounts(
-  volumes: { host_path: string; container_path: string }[]
-): GuardEvaluation {
+export function evaluateBindMounts(volumes: BindMountInput[]): GuardEvaluation {
   const blocked: string[] = []
   const warnings: string[] = []
 
@@ -54,7 +124,7 @@ export function evaluateBindMounts(
   // or any ancestor, up to and including `/` — would hand a container nomad's own files.
   const installRoot = dirname(storageRoot)
 
-  for (const { host_path: hostPath, container_path: containerPath } of volumes) {
+  for (const { host_path: hostPath, container_path: containerPath, mode } of volumes) {
     const host = normalizeHostPath(hostPath)
 
     if (!hostPath.startsWith('/')) {
@@ -74,6 +144,12 @@ export function evaluateBindMounts(
       blocked.push(`Volume paths must not contain a colon (":"): "${hostPath}" → "${containerPath}".`)
       continue
     }
+    if (mode !== undefined && !BIND_MODE_PATTERN.test(mode)) {
+      blocked.push(
+        `Volume options "${mode}" are not valid Docker bind options (e.g. "ro" or "ro,z").`
+      )
+      continue
+    }
 
     // The Docker socket is the most dangerous mount of all — full control of the host daemon.
     if (host.endsWith('docker.sock') || /\/docker\.sock$/.test(host)) {
@@ -83,24 +159,43 @@ export function evaluateBindMounts(
       continue
     }
 
-    // Core system directories.
-    if (host === '/' || SYSTEM_BLOCK_PREFIXES.some((p) => isWithin(host, p))) {
+    // Core system directories, host binaries, root's home, cron, Docker and dpkg state, and any
+    // directory above one of them (`/var` would hand over /var/spool/cron and /var/lib/docker).
+    if (host === '/' || SYSTEM_BLOCK_PREFIXES.some((p) => isWithin(host, p) || isWithin(p, host))) {
       blocked.push(`Mounting system directory "${hostPath}" is not allowed.`)
       continue
     }
+    if (USER_SSH_DIR_PATTERN.test(host)) {
+      blocked.push(
+        `Mounting "${hostPath}" would expose SSH keys (~/.ssh) and is not allowed. Mount a folder inside the home directory instead.`
+      )
+      continue
+    }
 
-    // At or above nomad's own install tree (covers `/`, `/opt`, `/opt/nomad`).
-    if (host === installRoot || isWithin(installRoot, host)) {
+    // At or above nomad's own install tree (covers `/`, `/opt`, `/opt/nomad`, also when storage
+    // was relocated), or inside it but outside storage (compose.yml, mysql/, redis/, the sidecars).
+    // The default storage root is never part of that, also after a move (see DEFAULT_STORAGE_ROOT).
+    if (
+      host === installRoot ||
+      isWithin(installRoot, host) ||
+      isWithin(NOMAD_INSTALL_DIR, host) ||
+      (isWithin(host, NOMAD_INSTALL_DIR) &&
+        !isWithin(host, storageRoot) &&
+        !isWithin(host, DEFAULT_STORAGE_ROOT))
+    ) {
       blocked.push(
         `Mounting "${hostPath}" would expose nomad's own files and is not allowed.`
       )
       continue
     }
 
-    // Anything outside the managed storage root is allowed but flagged.
+    // Anything outside the managed storage root is allowed but flagged. A bind still under the
+    // default storage root after a move most likely means the moved data: name its new path.
     if (!isWithin(host, storageRoot)) {
       warnings.push(
-        `Volume "${hostPath}" is outside the managed storage root (${storageRoot}). Make sure you trust this image with access to that path.`
+        isWithin(host, DEFAULT_STORAGE_ROOT)
+          ? `Volume "${hostPath}" is under the default storage path (${DEFAULT_STORAGE_ROOT}), but storage has moved to ${storageRoot}. Use ${storageRoot}${host.slice(DEFAULT_STORAGE_ROOT.length)} instead.`
+          : `Volume "${hostPath}" is outside the managed storage root (${storageRoot}). Make sure you trust this image with access to that path.`
       )
     }
   }
@@ -152,7 +247,7 @@ export function evaluateImageReference(image: string): GuardEvaluation {
 /** Combine bind-mount and image evaluations into a single result. */
 export function evaluateCustomApp(input: {
   image?: string
-  volumes?: { host_path: string; container_path: string }[]
+  volumes?: BindMountInput[]
 }): GuardEvaluation {
   const bind = evaluateBindMounts(input.volumes ?? [])
   const img = input.image ? evaluateImageReference(input.image) : { blocked: [], warnings: [] }

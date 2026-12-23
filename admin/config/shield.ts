@@ -16,7 +16,9 @@ const shieldConfig = defineConfig({
    * to learn more
    */
   csrf: {
-    enabled: false, // TODO: Enable CSRF protection
+    // Shield's CSRF token needs a session, and Nomad has no login or session. Cross-site writes are
+    // rejected by #middleware/cross_site_guard_middleware (Sec-Fetch-Site / Origin) instead.
+    enabled: false,
     exceptRoutes: [],
     enableXsrfCookie: true,
     methods: ['POST', 'PUT', 'PATCH', 'DELETE'],

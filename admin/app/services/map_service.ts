@@ -18,7 +18,7 @@ import urlJoin from 'url-join'
 import { RunDownloadJob } from '#jobs/run_download_job'
 import { RunExtractPmtilesJob } from '#jobs/run_extract_pmtiles_job'
 import logger from '@adonisjs/core/services/logger'
-import { assertNotPrivateUrl } from '#validators/common'
+import { assertNotPrivateUrl, filenameFromUrl } from '#validators/common'
 import InstalledResource from '#models/installed_resource'
 import { CollectionManifestService } from './collection_manifest_service.js'
 import { decideSupersededDeletion } from '../utils/superseded_resource.js'
@@ -38,6 +38,7 @@ import {
 import { CountriesService } from './countries_service.js'
 import { execFile } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
+import { mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'os'
 import { promisify } from 'util'
 
@@ -72,6 +73,138 @@ const BASE_ASSETS_MIME_TYPES = [
   'application/octet-stream',
 ]
 
+/**
+ * The base assets (map style, sprites, fonts) come from one fixed archive. Its contents are
+ * extracted into storage/maps, which the maps static middleware serves at the site root, so the
+ * source is not a request parameter and only the entries below may come out of the archive.
+ */
+const BASE_ASSETS_TAR_URL =
+  'https://github.com/Crosstalk-Solutions/project-nomad-maps/raw/refs/heads/master/base-assets.tar.gz'
+const BASE_ASSETS_STYLES_FILE = 'nomad-base-styles.json'
+const BASE_ASSETS_DIR = 'basemaps-assets'
+/** Unpacked bytes the archive may not exceed; the real one is about 10 MB packed. */
+export const BASE_ASSETS_MAX_BYTES = 256 * 1024 * 1024
+/** Entries the archive may not exceed (a few thousand glyph files in the real one). */
+export const BASE_ASSETS_MAX_ENTRIES = 50_000
+
+/** node-tar's names for regular files. Links, symlinks, devices and FIFOs are never admitted. */
+const BASE_ASSETS_FILE_TYPES = new Set(['File', 'OldFile', 'ContiguousFile'])
+
+/**
+ * The files under basemaps-assets/ that MapLibre fetches: glyph ranges and sprite sheets, which
+ * the generated style points at (`fonts/{fontstack}/{range}.pbf`, `sprites/v4/light`). Nothing else
+ * there is ever requested, so nothing else is unpacked: an .html, .js or .svg would run script on
+ * the admin origin.
+ */
+const BASE_ASSETS_FILE_PATTERN = /^(fonts\/.+\.pbf|sprites\/.+\.(json|png))$/
+
+/** Prefix of the scratch directories extractBaseAssets unpacks into, beside the served tree. */
+const BASE_ASSETS_SCRATCH_PREFIX = '.base-assets-'
+
+/**
+ * Whether an archive entry may be extracted. `entryPath` is the path as stored in the archive,
+ * i.e. before `strip: 1` removes its top-level directory (`.` when the archive was made from
+ * inside it). Only the styles file, directories under `basemaps-assets/` and the glyph and sprite
+ * files in them are admitted: anything else (an index.html or script at the served root, a symlink
+ * or hard link out of the tree, an absolute path, a `..` segment) would become part of the app.
+ */
+export function isAllowedBaseAssetsEntry(entryPath: string, type: string): boolean {
+  const isFile = BASE_ASSETS_FILE_TYPES.has(type)
+  if (!isFile && type !== 'Directory') return false
+  if (entryPath.startsWith('/') || entryPath.includes('\\') || /^[A-Za-z]:/.test(entryPath)) {
+    return false
+  }
+  const [top, ...rest] = entryPath.replace(/\/$/, '').split('/')
+  if (top === '' || top === '..' || rest.length === 0) return false
+  if (rest.some((part) => part === '' || part === '.' || part === '..')) return false
+  if (rest[0] === BASE_ASSETS_STYLES_FILE) return isFile && rest.length === 1
+  if (rest[0] !== BASE_ASSETS_DIR) return false
+  return !isFile || BASE_ASSETS_FILE_PATTERN.test(rest.slice(1).join('/'))
+}
+
+/** A node-tar `filter` that applies the entry allowlist and running caps on bytes and entries. */
+export function createBaseAssetsEntryFilter(
+  maxBytes: number = BASE_ASSETS_MAX_BYTES,
+  maxEntries: number = BASE_ASSETS_MAX_ENTRIES
+) {
+  let bytes = 0
+  let entries = 0
+  let exceeded = false
+  return {
+    // node-tar types the entry as `Stats | ReadEntry`; only a ReadEntry carries `type`.
+    filter(entryPath: string, entry: { type?: unknown; size?: number }): boolean {
+      if (exceeded) return false
+      if (!isAllowedBaseAssetsEntry(entryPath, String(entry.type ?? ''))) return false
+      bytes += entry.size ?? 0
+      entries += 1
+      if (bytes > maxBytes || entries > maxEntries) {
+        exceeded = true
+        return false
+      }
+      return true
+    },
+    get exceeded() {
+      return exceeded
+    },
+  }
+}
+
+/**
+ * Remove the scratch directories a process that died mid-extract left behind (its `finally` never
+ * ran). Only those older than this process: a concurrent extraction here may own a newer one.
+ */
+async function removeStaleBaseAssetsScratch(destDir: string): Promise<void> {
+  const processStart = Date.now() - process.uptime() * 1000
+  const entries = await readdir(destDir, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(BASE_ASSETS_SCRATCH_PREFIX)) continue
+    const path = join(destDir, entry.name)
+    const stats = await stat(path).catch(() => null)
+    if (stats && stats.mtimeMs < processStart) await rm(path, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Unpack a base-assets archive into `destDir`. Extracts into a scratch directory beside the
+ * target (same filesystem, so the final step is a rename; a dot directory, which the static
+ * middleware does not serve) with the entry allowlist and caps, then swaps the styles file and the
+ * assets directory into place. A bad, oversized or truncated archive leaves the served tree
+ * untouched.
+ */
+export async function extractBaseAssets(
+  tarPath: string,
+  destDir: string,
+  limits: { maxBytes?: number; maxEntries?: number } = {}
+): Promise<void> {
+  const { maxBytes = BASE_ASSETS_MAX_BYTES, maxEntries = BASE_ASSETS_MAX_ENTRIES } = limits
+  await removeStaleBaseAssetsScratch(destDir)
+  const scratch = await mkdtemp(join(destDir, BASE_ASSETS_SCRATCH_PREFIX))
+  try {
+    const guard = createBaseAssetsEntryFilter(maxBytes, maxEntries)
+    await extract({ cwd: scratch, file: tarPath, strip: 1, filter: guard.filter })
+    if (guard.exceeded) {
+      throw new Error(
+        `Base assets archive is larger than ${maxBytes} bytes or ${maxEntries} entries`
+      )
+    }
+    const stylesSource = join(scratch, BASE_ASSETS_STYLES_FILE)
+    const assetsSource = join(scratch, BASE_ASSETS_DIR)
+    const hasStyles = await getFileStatsIfExists(stylesSource)
+    const hasAssets = await getFileStatsIfExists(assetsSource)
+    if (!hasStyles || !hasAssets) {
+      throw new Error(
+        'Base assets archive does not contain the styles file and the assets directory'
+      )
+    }
+    const assetsTarget = join(destDir, BASE_ASSETS_DIR)
+    await rm(assetsTarget, { recursive: true, force: true })
+    await rename(assetsSource, assetsTarget)
+    await rename(stylesSource, join(destDir, BASE_ASSETS_STYLES_FILE))
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
 const PMTILES_ATTRIBUTION =
   '<a href="https://github.com/protomaps/basemaps">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>'
 const PMTILES_MIME_TYPES = ['application/vnd.pmtiles', 'application/octet-stream']
@@ -82,8 +215,8 @@ interface IMapService {
 
 export class MapService implements IMapService {
   private readonly mapStoragePath = '/storage/maps'
-  private readonly baseStylesFile = 'nomad-base-styles.json'
-  private readonly basemapsAssetsDir = 'basemaps-assets'
+  private readonly baseStylesFile = BASE_ASSETS_STYLES_FILE
+  private readonly basemapsAssetsDir = BASE_ASSETS_DIR
   private readonly baseAssetsTarFile = 'base-assets.tar.gz'
   private readonly baseDirPath = join(process.cwd(), this.mapStoragePath)
   private baseAssetsExistCache: boolean | null = null
@@ -103,37 +236,29 @@ export class MapService implements IMapService {
     }
   }
 
-  async downloadBaseAssets(url?: string) {
+  async downloadBaseAssets() {
     const tempTarPath = join(this.baseDirPath, this.baseAssetsTarFile)
 
-    const defaultTarFileURL = new URL(
-      this.baseAssetsTarFile,
-      'https://github.com/Crosstalk-Solutions/project-nomad-maps/raw/refs/heads/master/'
-    )
+    try {
+      await doResumableDownloadWithRetry({
+        url: BASE_ASSETS_TAR_URL,
+        filepath: tempTarPath,
+        timeout: 30000,
+        max_retries: 2,
+        allowedMimeTypes: BASE_ASSETS_MIME_TYPES,
+        onAttemptError(error, attempt) {
+          console.error(`Attempt ${attempt} to download tar file failed: ${error.message}`)
+        },
+      })
+      const tarFileBuffer = await getFileStatsIfExists(tempTarPath)
+      if (!tarFileBuffer) {
+        throw new Error(`Failed to download tar file`)
+      }
 
-    const resolvedURL = url ? new URL(url) : defaultTarFileURL
-    await doResumableDownloadWithRetry({
-      url: resolvedURL.toString(),
-      filepath: tempTarPath,
-      timeout: 30000,
-      max_retries: 2,
-      allowedMimeTypes: BASE_ASSETS_MIME_TYPES,
-      onAttemptError(error, attempt) {
-        console.error(`Attempt ${attempt} to download tar file failed: ${error.message}`)
-      },
-    })
-    const tarFileBuffer = await getFileStatsIfExists(tempTarPath)
-    if (!tarFileBuffer) {
-      throw new Error(`Failed to download tar file`)
+      await extractBaseAssets(tempTarPath, this.baseDirPath)
+    } finally {
+      await deleteFileIfExists(tempTarPath)
     }
-
-    await extract({
-      cwd: join(process.cwd(), this.mapStoragePath),
-      file: tempTarPath,
-      strip: 1,
-    })
-
-    await deleteFileIfExists(tempTarPath)
 
     // Invalidate cache since we just downloaded new assets
     this.baseAssetsExistCache = true
@@ -172,7 +297,7 @@ export class MapService implements IMapService {
         continue
       }
 
-      const filename = resource.url.split('/').pop()
+      const filename = filenameFromUrl(resource.url)
       if (!filename) {
         logger.warn(`[MapService] Could not determine filename from URL ${resource.url}, skipping.`)
         continue
@@ -203,7 +328,7 @@ export class MapService implements IMapService {
   async downloadRemoteSuccessCallback(urls: string[], _: boolean) {
     // Create InstalledResource entries for downloaded map files
     for (const url of urls) {
-      const filename = url.split('/').pop()
+      const filename = filenameFromUrl(url)
       if (!filename) continue
 
       const parsed = CollectionManifestService.parseMapFilename(filename)
@@ -275,8 +400,10 @@ export class MapService implements IMapService {
       throw new Error(`Download already in progress for URL ${url}`)
     }
 
-    const filename = url.split('/').pop()
-    if (!filename) {
+    // From the URL path, not the raw string: a query string or fragment must not end up in the
+    // name (it would hide the file from the library and could name a `.tmp` or another file).
+    const filename = filenameFromUrl(url)
+    if (!filename || !filename.endsWith('.pmtiles')) {
       throw new Error('Could not determine filename from URL')
     }
 
@@ -330,8 +457,8 @@ export class MapService implements IMapService {
         throw new Error(`Invalid PMTiles file URL: ${url}. URL must end with .pmtiles`)
       }
 
-      const filename = url.split('/').pop()
-      if (!filename) {
+      const filename = filenameFromUrl(url)
+      if (!filename || !filename.endsWith('.pmtiles')) {
         throw new Error('Could not determine filename from URL')
       }
 
