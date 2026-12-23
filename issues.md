@@ -149,12 +149,6 @@ What happens: `eslint-plugin-react-hooks` is not installed (#190), so each of th
 Upstream: upstream has the same eight comments and no React hooks plugin.
 How found: linting `.tsx` files for the first time, 2026-12-23.
 
-## The admin test gate passes on Node 26 without running any test
-Where: `admin/adonisrc.ts:88`, the unit test file pattern `tests/unit/**/*.spec(.ts|.js)`.
-What happens: on Node 26 the `node:fs` glob matches no file for that pattern, so `node ace test` (`npm run test:ace` in `admin/`) prints "NO TESTS EXECUTED" and exits 0. `npm test` in `admin/` then runs only the six `tests/standalone/*.standalone.ts` files. With `*.spec.{ts,js}` it found the 8 files of the time and their 30 tests passed. Node 26 was not available to recheck it on 2026-12-23.
-Upstream: upstream's `adonisrc.ts:86` has the same pattern.
-How found: readiness check 220c7297 on f981415, 2026-10-14; the pattern is unchanged on 2026-12-23.
-
 ## Some unit tests need a live MySQL
 Where: `admin/tests/unit/ollama_controller_chat.spec.ts` (`OllamaController` reads its settings through `KVStore.getValue`, `admin/app/controllers/ollama_controller.ts` lines 158, 174 and 186).
 What happens: with no database, 3 of the 4 chat controller tests fail, two with `connect ECONNREFUSED`, so `npm --prefix admin test` needs MySQL with the `nomad` database migrated as well as Redis. The retrieval toggle spec, which also read the shared database through the real `DrugReferenceService`, now passes a fake.
