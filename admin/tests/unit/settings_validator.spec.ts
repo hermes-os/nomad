@@ -2,7 +2,7 @@ import { test } from '@japa/runner'
 import SettingsController from '#controllers/settings_controller'
 import KVStore from '#models/kv_store'
 import { errors } from '@vinejs/vine'
-import { getSettingSchema } from '../../app/validators/settings.js'
+import { getSettingSchema, updateSettingSchema } from '../../app/validators/settings.js'
 import { SETTINGS_KEYS } from '../../constants/kv_store.js'
 import { KV_STORE_SCHEMA } from '../../types/kv_store.js'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -72,6 +72,46 @@ test.group('SettingsController.getSetting validation', () => {
       0,
       'expected SETTINGS_KEYS to contain at least one configured key'
     )
+    // Literal pin: adding, removing or swapping a key fails here, so every change
+    // to what the settings API can read and write gets reviewed. Each key below
+    // was checked as a user preference the Settings UI (or a documented API
+    // caller) sets; server-internal state and secrets stay out.
+    assert.sameMembers(
+      [...SETTINGS_KEYS],
+      [
+        'chat.suggestionsEnabled',
+        'chat.lastModel',
+        'ui.hasVisitedEasySetup',
+        'ui.theme',
+        'ui.serviceLogsUrl',
+        'system.earlyAccess',
+        'system.internetStatusTestUrl',
+        'ai.assistantCustomName',
+        'ai.remoteOllamaUrl',
+        'ai.ollamaFlashAttention',
+        'ai.autoThinking',
+        'ai.tasksModel',
+        'ai.contextWindow',
+        'ai.keepAlive',
+        'ai.responseStyle',
+        'ai.amdHsaOverride',
+        'rag.defaultIngestPolicy',
+        'rag.enabled',
+        'rag.minRelevance',
+        'rag.relevanceCheck',
+        'autoUpdate.enabled',
+        'autoUpdate.windowStart',
+        'autoUpdate.windowEnd',
+        'autoUpdate.cooloffHours',
+        'appAutoUpdate.enabled',
+        'contentAutoUpdate.enabled',
+        'contentAutoUpdate.windowStart',
+        'contentAutoUpdate.windowEnd',
+        'contentAutoUpdate.cooloffHours',
+        'contentAutoUpdate.maxBytesPerWindow',
+        'benchmark.rerunBannerDismissed',
+      ]
+    )
     for (const key of SETTINGS_KEYS) {
       assert.include(Object.keys(KV_STORE_SCHEMA), key, `settings key ${key} is not a KV store key`)
       const payload = await getSettingSchema.validate({ key })
@@ -105,6 +145,76 @@ test.group('SettingsController.getSetting validation', () => {
     assert.instanceOf(error, errors.E_VALIDATION_ERROR)
     assert.equal((error as { code?: unknown }).code, 'E_VALIDATION_ERROR')
     assert.equal(storeCalls, 0)
+  })
+
+  test('the settings API cannot read or write the Homebox API-key pepper', async ({
+    assert,
+    cleanup,
+  }) => {
+    // The pepper is a secret: reading it exposes it, and writing it invalidates
+    // every Homebox API key. DockerService reaches it through KVStore directly.
+    const key = 'apps.homebox.apiKeyPepper'
+    assert.isTrue(Object.hasOwn(KV_STORE_SCHEMA, key), `${key} is not a KV store key`)
+
+    for (const [name, schema, payload] of [
+      ['getSettingSchema', getSettingSchema, { key }],
+      ['updateSettingSchema', updateSettingSchema, { key, value: 'x'.repeat(64) }],
+    ] as const) {
+      let error: unknown
+      try {
+        await schema.validate(payload)
+      } catch (caught) {
+        error = caught
+      }
+      assert.instanceOf(error, errors.E_VALIDATION_ERROR, `${name} accepted ${key}`)
+    }
+
+    let storeReads = 0
+    const originalGet = KVStore.getValue
+    cleanup(() => {
+      KVStore.getValue = originalGet
+    })
+    KVStore.getValue = (async () => {
+      storeReads += 1
+      return 'secret'
+    }) as unknown as typeof KVStore.getValue
+    let getError: unknown
+    try {
+      await makeController().getSetting(makeCtx(key).ctx)
+    } catch (caught) {
+      getError = caught
+    }
+    assert.instanceOf(getError, errors.E_VALIDATION_ERROR)
+    assert.equal(storeReads, 0)
+
+    let storeWrites = 0
+    const systemService = {
+      updateSetting: async () => {
+        storeWrites += 1
+      },
+    }
+    const controller = new SettingsController(
+      systemService as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    )
+    const ctx = {
+      request: {
+        validateUsing: (schema: typeof updateSettingSchema) =>
+          schema.validate({ key, value: 'x'.repeat(64) }),
+      },
+      response: { status: () => ({ send: (payload: unknown) => payload }) },
+    } as unknown as HttpContext
+    let updateError: unknown
+    try {
+      await controller.updateSetting(ctx)
+    } catch (caught) {
+      updateError = caught
+    }
+    assert.instanceOf(updateError, errors.E_VALIDATION_ERROR)
+    assert.equal(storeWrites, 0)
   })
 
   test('getSetting returns the stored value for a known key', async ({ assert, cleanup }) => {

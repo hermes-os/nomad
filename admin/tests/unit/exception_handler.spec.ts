@@ -5,6 +5,8 @@ import { Socket } from 'node:net'
 import { HttpContextFactory, RequestFactory, ResponseFactory } from '@adonisjs/core/factories/http'
 import { AxiosError, AxiosHeaders } from 'axios'
 import HttpExceptionHandler from '#exceptions/handler'
+import KVStore from '#models/kv_store'
+import { invalidateAssistantNameCache, resolveAssistantName } from '../../config/inertia.js'
 
 // In production the status pages used to receive the raw exception, which Inertia serialised
 // into the page: the stack trace (absolute paths, dependency versions) and, for axios errors,
@@ -22,8 +24,12 @@ function axiosLikeError() {
   })
 }
 
-/** A real HttpContext for a request with this Accept header, with Inertia stubbed. */
-function makeCtx(accept: string | undefined, url = '/maps') {
+/**
+ * A real HttpContext for a request with this Accept header (none when undefined), with Inertia
+ * stubbed. With `renderFails`, the render rejects the way Inertia does when its shared data needs
+ * the database and the database is down.
+ */
+function makeCtx(accept: string | undefined, { url = '/maps', renderFails = false } = {}) {
   const req = new IncomingMessage(new Socket())
   req.method = 'GET'
   req.url = url
@@ -37,7 +43,8 @@ function makeCtx(accept: string | undefined, url = '/maps') {
     .create()
   const rendered: { page?: string; props?: unknown } = {}
   ;(ctx as any).inertia = {
-    render(page: string, props: unknown) {
+    async render(page: string, props: unknown) {
+      if (renderFails) throw new Error('connect ECONNREFUSED 10.0.0.9:3306')
       rendered.page = page
       rendered.props = props
       return '<html>page</html>'
@@ -97,6 +104,31 @@ test.group('HttpExceptionHandler', () => {
     assert.equal(ctx.response.getStatus(), 404)
   })
 
+  test('production: a 5xx page that cannot render falls back to a plain generic page', async ({
+    assert,
+  }) => {
+    const { ctx } = makeCtx('text/html', { renderFails: true })
+    await asEnvironment(true, () => new HttpExceptionHandler().handle(axiosLikeError(), ctx))
+    assert.equal(ctx.response.getStatus(), 502)
+    const body = String(ctx.response.getBody())
+    assert.include(body, 'Something went wrong.')
+    assert.notInclude(body, 'ECONNREFUSED')
+    assert.deepEqual(leaks(body), [])
+    assert.match(String(ctx.response.getHeader('content-type')), /^text\/html/)
+  })
+
+  test('production: a 404 page that cannot render falls back to a plain page', async ({
+    assert,
+  }) => {
+    const { ctx } = makeCtx('text/html', { renderFails: true })
+    const error = Object.assign(new Error('Cannot GET:/nowhere'), { status: 404 })
+    await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
+    assert.equal(ctx.response.getStatus(), 404)
+    const body = String(ctx.response.getBody())
+    assert.include(body, 'Page not found.')
+    assert.notInclude(body, 'ECONNREFUSED')
+  })
+
   test('development: status pages stay off and the error keeps its stack for debugging', async ({
     assert,
   }) => {
@@ -129,7 +161,7 @@ test.group('HttpExceptionHandler: /api and outbound calls', () => {
     assert,
   }) => {
     for (const accept of [undefined, 'text/html']) {
-      const { ctx, rendered } = makeCtx(accept, '/api/no-such-endpoint')
+      const { ctx, rendered } = makeCtx(accept, { url: '/api/no-such-endpoint' })
       const error = Object.assign(new Error('Cannot GET:/api/no-such-endpoint'), { status: 404 })
       await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
       assert.isUndefined(rendered.page, String(accept))
@@ -141,7 +173,7 @@ test.group('HttpExceptionHandler: /api and outbound calls', () => {
   test('production: a 5xx on an /api path is JSON, even with no Accept header', async ({
     assert,
   }) => {
-    const { ctx, rendered } = makeCtx(undefined, '/api/system/info')
+    const { ctx, rendered } = makeCtx(undefined, { url: '/api/system/info' })
     await asEnvironment(true, () => new HttpExceptionHandler().handle(new Error('boom'), ctx))
     assert.isUndefined(rendered.page)
     assert.equal(ctx.response.getStatus(), 500)
@@ -151,7 +183,7 @@ test.group('HttpExceptionHandler: /api and outbound calls', () => {
   test('production: a remote 403 answers 502 naming the remote host, and nothing else', async ({
     assert,
   }) => {
-    const { ctx } = makeCtx('application/json', '/api/content-updates/check')
+    const { ctx } = makeCtx('application/json', { url: '/api/content-updates/check' })
     const error = outboundAxiosError('https://catalog.example.org/v2/entries?key=abc', 403)
     await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
     assert.equal(ctx.response.getStatus(), 502)
@@ -162,7 +194,7 @@ test.group('HttpExceptionHandler: /api and outbound calls', () => {
   })
 
   test('production: an unreachable remote server answers 503', async ({ assert }) => {
-    const { ctx } = makeCtx('application/json', '/api/maps/styles')
+    const { ctx } = makeCtx('application/json', { url: '/api/maps/styles' })
     const error = outboundAxiosError('https://catalog.example.org/v2/entries')
     await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
     assert.equal(ctx.response.getStatus(), 503)
@@ -172,7 +204,7 @@ test.group('HttpExceptionHandler: /api and outbound calls', () => {
   })
 
   test('production: a remote 404 is a 502 too, not the not-found page', async ({ assert }) => {
-    const { ctx, rendered } = makeCtx('text/html', '/settings/maps')
+    const { ctx, rendered } = makeCtx('text/html', { url: '/settings/maps' })
     const error = outboundAxiosError('https://catalog.example.org/missing.json', 404)
     await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
     assert.equal(rendered.page, 'errors/server_error')
@@ -182,5 +214,26 @@ test.group('HttpExceptionHandler: /api and outbound calls', () => {
         status: 502,
       },
     })
+  })
+})
+
+test.group('Inertia shared data without the database', (group) => {
+  const original = KVStore.getValue
+  group.each.setup(() => invalidateAssistantNameCache())
+  group.each.teardown(() => {
+    KVStore.getValue = original
+    invalidateAssistantNameCache()
+  })
+
+  // Every page, the status pages included, resolves the assistant name. If that query throws
+  // while the database is down, the 500 page for the outage cannot render either.
+  test('the assistant name falls back to the default and is not cached', async ({ assert }) => {
+    KVStore.getValue = (async () => {
+      throw new Error('connect ECONNREFUSED 10.0.0.9:3306')
+    }) as typeof KVStore.getValue
+    assert.equal(await resolveAssistantName(), 'AI Assistant')
+
+    KVStore.getValue = (async () => 'Scout') as typeof KVStore.getValue
+    assert.equal(await resolveAssistantName(), 'Scout')
   })
 })

@@ -158,6 +158,8 @@ assert_failure_with "occupied port on a pre-fork host points at its own stop scr
 assert_failure_with "occupied port on an installed host points at its update script" \
   "Rerunning the installer is not an update path: run ${preflight_dirs}/nomad/update_nomad.sh to update" \
   run_host_preflight_in "$preflight_dirs/nomad" "$preflight_dirs/legacy"
+assert_failure_with "occupied port says a refresh keeps the database" "a re-run keeps the database and the credentials of the existing compose.yml" \
+  run_host_preflight_in "$preflight_dirs/nomad" "$preflight_dirs/legacy"
 
 preflight_line=$(grep -n '^[[:space:]]*run_host_preflight ' "$INSTALLER" | tail -n 1 | cut -d: -f1)
 create_line=$(grep -n '^[[:space:]]*create_nomad_directory$' "$INSTALLER" | tail -n 1 | cut -d: -f1)

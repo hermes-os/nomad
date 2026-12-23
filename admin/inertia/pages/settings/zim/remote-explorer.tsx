@@ -634,7 +634,7 @@ export default function ZimRemoteExplorer() {
                 id="zim-source"
                 value={selectedSource === 'default' ? 'default' : String(selectedSource)}
                 onChange={(e) => handleSourceChange(e.target.value)}
-                className="rounded-md border border-line-strong bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus-visible:focus-ring"
+                className="min-w-0 max-w-full rounded-md border border-line-strong bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus-visible:focus-ring"
               >
                 <option value="default">Default (Kiwix)</option>
                 {customLibraries.map((lib) => (
@@ -665,18 +665,19 @@ export default function ZimRemoteExplorer() {
                 {/* Hidden entirely when the catalog list is unavailable (offline), rather
                     than shown as an empty dropdown the user cannot act on. */}
                 {catalogLanguages && catalogLanguages.length > 0 && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
                     <label
                       htmlFor="zim-language"
                       className="text-sm font-medium text-text-secondary"
                     >
                       Language:
                     </label>
+                    {/* A select is as wide as its longest option: let it shrink on phones. */}
                     <select
                       id="zim-language"
                       value={language}
                       onChange={(e) => handleLanguageChange(e.target.value)}
-                      className="rounded-md border border-line-strong bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus-visible:focus-ring"
+                      className="min-w-0 flex-1 sm:flex-none rounded-md border border-line-strong bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus-visible:focus-ring"
                     >
                       <option value="all">All languages</option>
                       {catalogLanguages.map((lang) => (

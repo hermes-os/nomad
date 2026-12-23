@@ -12,8 +12,10 @@
 - **About**: Settings has an About page with the version and the debug info to copy into a bug report.
 
 ### Bug Fixes
+- **Install**: The update script stops before pulling images, and says to rerun the installer, when a compose file carried over from an upstream install pulls the updater or disk-collector sidecar as a prebuilt image; Nomad builds both on the host and publishes no such images
 - **Benchmark**: Leaderboard submissions are signed with the key the upstream benchmark API currently accepts, so sharing a result works again
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
+- **Security**: The settings API no longer exposes the Homebox API-key pepper. Upstream 1.35.3 let any client on the network read it or overwrite it, and overwriting it breaks every Homebox API key
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download
 - **Security**: Nomad now refuses changes sent from other websites open in your browser. If you reach Nomad through a reverse proxy and saving fails with a 403 error, set `URL` to the address you use to open Nomad.
 - **Custom Apps**: System folders, the root user's home folder, home folders themselves and the SSH keys, start-up files, other hidden files and bin folder in them, Docker's own data, the system's package database and Nomad's install folder, also under its old upstream name, can no longer be mounted into an app, even with Install anyway. Other folders inside a home folder, Nomad storage you moved into a hidden folder, and data drives still work.
@@ -26,12 +28,12 @@
 - **Custom Apps**: Long "Not allowed" and warning messages wrap inside the form on phones, and the Memory and CPU limit fields have visible labels and keep to the range the server allows (at least 64 MB; 0.1 to 64 CPUs).
 - **Maps**: Base map assets always come from the built-in source. A damaged or unexpected download leaves your current map styles in place.
 - **Maps**: Map files downloaded from a link that carries a query string get a clean file name.
-- **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
+- **Errors**: Error pages no longer include the stack trace or request details, and they still show while the database is down instead of the raw error text. Those details stay in the logs.
 - **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
 - **Settings**: An internet test address saved before localhost and link-local addresses were refused is now ignored, and the default test addresses are used instead.
 - **Settings**: When Nomad refuses a setting, the page now says why instead of showing an error and then a success message.
 - **Storage**: Temporary upload files no longer pile up in the system temp folder.
-- **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one, unless the version you run is no longer on the machine and cannot be downloaded again). It replaces the compose file and helper scripts, so manual edits to the compose file are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
+- **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one, unless the version you run is no longer on the machine and cannot be downloaded again). It replaces the compose file and helper scripts. A relocated storage folder is kept; other manual edits to the compose file, such as changed ports, are lost: re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
 - **Updates**: `docker compose up` no longer pulls a new admin image on its own, so bringing the stack back after a storage move or a recovery works offline. When a release is published, the installer and `update_nomad.sh` pin the admin to it and move it only forward, so a host on an early-access prerelease is not taken back to an older release, unless that prerelease is no longer on the machine and cannot be downloaded again.
 - **Updates**: When an in-app update cannot download the new images (registry unreachable, missing image), Nomad stays on the installed version. Malformed release tags are refused before they reach the host.
 - **Updates**: If the new version does not start, or does not pass its health check within 5 minutes, during an in-app update, Nomad goes back to the version you had and the Update page says the update failed instead of reporting success. An existing installation gets this updater when you re-run the installer.
@@ -68,7 +70,7 @@
 - **AI Chat**: On a phone, Escape with the conversation list open closes only the list, also in the chat window on Home, and Escape in the Knowledge Base or Nomad.md window closes only that window.
 - **AI Chat**: The Remote Connected badge, chat bubbles, reasoning panel and code blocks are readable in dark mode, and opening the chat while the Knowledge Base database is stopped no longer shows a generic error.
 - **Easy Setup**: If the appliance does not accept an install or download, the wizard stays on the review step and shows exactly what was not started. Pressing Complete Setup again retries only those items.
-- **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, and the page no longer scrolls sideways.
+- **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, the page no longer scrolls sideways, and the app cards give their text more room on small phones.
 - **Easy Setup**: You can choose a content tier with the keyboard: Tab reaches the tiers, the arrow keys change the choice, and screen readers say which tier is selected. The auto-index buttons show keyboard focus, and the remote Ollama checkbox is easier to see in the dark theme.
 - **System Update**: A failed update check now says so and keeps your version shown, instead of reporting 'System is up to date'. Start Update explains why it was refused, starting an update again after a failed one shows Starting Update instead of the old failure, and reloading the page during an update shows its progress again.
 - **Benchmark**: Run Full Benchmark and AI Only now correctly require the AI Assistant to be installed.
@@ -89,7 +91,7 @@
 - **Maps**: In the pin form, a selected green colour or custom icon is now marked in the dark theme too.
 - **Maps Manager**: Downloading the base map or the global map and refreshing collections no longer report success after a failure, and an offline Nomad no longer shows an error each time you open the page.
 - **Content Explorer**: A failed content tier download no longer also shows a "Started downloading" message
-- **Content Explorer**: When the online Kiwix library cannot be reached, a notice with Try again replaces the list and the error messages. Refreshing, downloading and managing custom libraries no longer report success after a failure, a refused library says why, and books that are already downloading are no longer offered.
+- **Content Explorer**: When the online Kiwix library cannot be reached, a notice with Try again replaces the list and the error messages. Refreshing, downloading and managing custom libraries no longer report success after a failure, a refused library says why, and books that are already downloading are no longer offered. On small phones the search box and the language list fit the screen.
 - **AI Assistant**: A failed model download or deletion now shows one error message instead of two
 - **AI Assistant**: The AI Assistant settings page fits on phones, and a refused change there says why instead of also reporting success. A switch or list whose change cannot be saved goes back to the value that is really saved, even after several quick changes.
 - **Knowledge Base**: The data for reading text from images and scanned PDFs is kept in Nomad's storage, so it is downloaded once instead of again after every update.
@@ -168,6 +170,7 @@
 - **Docs**: The Supply Depot guide matches the Manage menu: the Update to and Update (pull latest) items, the Auto-update switch and the Save & Recreate button for edits. It also says which folders a custom app cannot be given, and that the app can change the files in a folder you give it.
 - **Docs**: The API Reference guide says that every API address answers in JSON, and which errors Nomad returns when a server it calls for you fails.
 - **Accessibility**: Better contrast on the Legal, Benchmark, Content Explorer and Updates pages, and a Debug Info dialog that is readable in dark mode
+- **Accessibility**: Error messages in the chat, the Knowledge Base, the Drug Reference comparison and the custom URL dialog are readable in light and dark mode
 - **Drug Reference**: Drug detail pages now show the warnings before the dose, in the same order as a Drug Facts label.
 - **AI Assistant**: The assistant now tells you when it is unsure, marks answers that did not come from your Knowledge Base, and names the source it used. For medicines, first aid, water and food safety, electricity, fuel and firearms, it gives the safest well-established advice, lists the warning signs that mean you should get help now, and tells you to check doses against the product label and the reference material on your Nomad. The added instructions are short, so small models still have room for your Knowledge Base passages.
 - **AI Assistant**: When the FDA drug data is installed, the assistant points drug questions to the offline Drug Reference and the product label.

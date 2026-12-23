@@ -397,9 +397,25 @@ pin_admin_image_to_latest_release() {
   echo -e "${GREEN}#${RESET} Admin image set to release ${tag} in ${compose_file}."
 }
 
+# Upstream pulls the updater and disk-collector sidecars as prebuilt images; Nomad
+# builds them on the host from ./sidecar-updater and ./sidecar-disk-collector, and publishes no
+# sidecar images. A compose file carried over from an upstream install names those images (the
+# legacy migration rewrites them to ghcr.io/hermes-os/nomad-*, which does not exist), so the pull
+# below would fail. This script cannot download the sidecar build files; the installer can.
+ensure_sidecars_build_on_host() {
+  local compose_file="$1"
+
+  if grep -Eq '^[[:space:]]*image:[[:space:]]*ghcr\.io/(hermes-os/nomad|crosstalk-solutions/project-nomad)-(sidecar-updater|disk-collector)([:@[:space:]]|$)' "$compose_file"; then
+    echo -e "${RED}#${RESET} ${compose_file} pulls the updater or disk-collector sidecar as a prebuilt image, which Nomad does not publish."
+    echo -e "${YELLOW}#${RESET} Stop Nomad with ${NOMAD_DIR}/stop_nomad.sh, then rerun the Nomad installer: it downloads the sidecar build files and refreshes the compose file, keeping the database and generated credentials."
+    return 1
+  fi
+}
+
 force_recreate() {
   migrate_legacy_compose_file "${NOMAD_DIR}/compose.yml"
   add_dozzle_privacy_settings "${NOMAD_DIR}/compose.yml"
+  ensure_sidecars_build_on_host "${NOMAD_DIR}/compose.yml" || exit 1
   pin_admin_image_to_latest_release "${NOMAD_DIR}/compose.yml"
 
   echo -e "${YELLOW}#${RESET} Pulling the latest Docker images..."
@@ -427,7 +443,7 @@ get_local_ip() {
 
 success_message() {
   echo -e "${GREEN}#${RESET} Nomad update completed successfully!\\n"
-  echo -e "${GREEN}#${RESET} Installation files are located at /opt/nomad\\n\n"
+  echo -e "${GREEN}#${RESET} Installation files are located at ${NOMAD_DIR}\\n\n"
   echo -e "${GREEN}#${RESET} Nomad should automatically start whenever your device reboots. However, if you need to start it manually, you can always do so by running: ${WHITE_R}${NOMAD_DIR}/start_nomad.sh${RESET}\\n"
   echo -e "${GREEN}#${RESET} You can now access the management interface at http://localhost:8080 or http://${local_ip_address}:8080\\n"
   echo -e "${GREEN}#${RESET} Thank you for supporting Nomad!\\n"
