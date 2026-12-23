@@ -156,4 +156,14 @@ test.group('Map pins: a saved pin is a button', () => {
     assert.include(pin, 'pinInView(')
     assert.include(source, 'makeMarkerDecorative(')
   })
+
+  test("Escape closes a pin's popup from inside it", async ({ assert }) => {
+    // The popup took focus on its Close button but ignored Escape, which closes the pin form.
+    // Checked in a browser too: Escape closes it and the pin has focus again.
+    const popup = await read('inertia/components/maps/ViewMapMarkerPopup.tsx')
+    assert.match(
+      popup,
+      /onKeyDown=\{\(e\) => \{\s*if \(e\.key !== 'Escape'\) return\s*e\.stopPropagation\(\)\s*onClose\(\)/
+    )
+  })
 })

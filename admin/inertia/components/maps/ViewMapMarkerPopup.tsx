@@ -33,6 +33,13 @@ export default function ViewMapMarkerPopup({
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
+        // Escape closes the popup from any of its buttons or links, as it does the pin form, and
+        // the pin takes focus back (MapComponent).
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          e.stopPropagation()
+          onClose()
+        }}
       >
         <div className="text-sm font-medium break-words">{marker.name}</div>
 
