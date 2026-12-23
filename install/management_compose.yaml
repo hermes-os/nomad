@@ -60,6 +60,11 @@ services:
       - HOST=0.0.0.0
       # URL should be set to the URL you will access the admin interface at (e.g. http://localhost:8080 or http://192.168.1.x:8080)
       - URL=replaceme
+      # Nomad answers only to these host names: its IP addresses, localhost, single-label
+      # names (http://nomad:8080), names ending in .local, .lan or .home.arpa, and the host in URL.
+      # To open it under any other DNS name, such as a reverse proxy's or a Tailscale MagicDNS name,
+      # list that name here, comma-separated (e.g. NOMAD_ALLOWED_HOSTS=nomad.example.com,nomad.tail1234.ts.net).
+      - NOMAD_ALLOWED_HOSTS=
       - DB_HOST=mysql
       # If you change the MySQL port, make sure to update this accordingly
       - DB_PORT=3306
@@ -72,6 +77,8 @@ services:
       - REDIS_HOST=redis
       # If you change the Redis port, make sure to update this accordingly
       - REDIS_PORT=6379
+      # Needs to match REDIS_PASSWORD in the redis service!
+      - REDIS_PASSWORD=
       - DISABLE_COMPRESSION=false # Most reverse proxies (Nginx, Caddy, etc.) will skip compression if the response is already compressed so this is usally a win all around, but if this causes issues with your setup you can set it to "true" to disable gzip in the admin server
     depends_on:
       mysql:
@@ -121,10 +128,24 @@ services:
     container_name: nomad_redis
     logging: *default-logging
     restart: unless-stopped
+    environment:
+      # Needs to match REDIS_PASSWORD in the admin service! Letters and digits only; empty means no password.
+      - REDIS_PASSWORD=
+    # Redis reads the password from its standard input rather than from --requirepass, so it never
+    # shows in the host's process list. docker-entrypoint.sh still runs Redis as its own user.
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh redis-server - <<EOF
+        requirepass "$$REDIS_PASSWORD"
+        EOF
     volumes:
       - /opt/nomad/redis:/data # Persist Redis data on the host. This path can be changed if needed, just make sure it's writable by the container. Host persistence is important for Redis to ensure your data isn't lost when the container is removed or updated.
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # REDISCLI_AUTH rather than redis-cli -a, for the same reason. redis-cli exits 0 on a NOAUTH
+      # error too, so only a PONG counts.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 30s
       timeout: 10s
       retries: 3

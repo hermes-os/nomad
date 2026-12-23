@@ -486,15 +486,25 @@ migrate_legacy_container_networks() {
 
   local container
   local container_networks
+  local target_network
   local migration_failed='false'
   while read -r container; do
     case "$container" in
       nomad_admin|nomad_dozzle|nomad_mysql|nomad_redis|nomad_updater) continue ;;
     esac
-    docker network connect nomad_default "$container" 2>/dev/null || true
+    # A custom app goes to its own network, as the admin puts it (#102), so it cannot reach the
+    # admin API, MySQL, Redis or the curated apps by container name. The admin has started by now
+    # and may create the network at the same moment, so a failed create is checked below.
+    target_network=nomad_default
+    if [[ "$container" == nomad_custom_* ]]; then
+      target_network=nomad_custom_apps
+      docker network inspect nomad_custom_apps &>/dev/null ||
+        docker network create --driver bridge --label io.nomad.managed=true nomad_custom_apps >/dev/null 2>&1 || true
+    fi
+    docker network connect "$target_network" "$container" 2>/dev/null || true
     if ! container_networks=$(docker inspect --format '{{range $network, $_ := .NetworkSettings.Networks}}{{println $network}}{{end}}' "$container") ||
-      ! grep -Fxq nomad_default <<< "$container_networks"; then
-      echo "Failed to connect ${container} to nomad_default. It remains on the legacy network; resolve the Docker network error and rerun the installer." >&2
+      ! grep -Fxq "$target_network" <<< "$container_networks"; then
+      echo "Failed to connect ${container} to ${target_network}. It remains on the legacy network; resolve the Docker network error and rerun the installer." >&2
       migration_failed='true'
       continue
     fi
@@ -530,6 +540,8 @@ download_management_compose_file() {
   local existing_db_password=''
   local existing_db_root_password=''
   local existing_mysql_password=''
+  local existing_redis_password=''
+  local existing_allowed_hosts=''
   local existing_storage_path=''
 
   if [[ -f "$compose_file_path" ]]; then
@@ -538,6 +550,8 @@ download_management_compose_file() {
     existing_db_password=$(sed -n 's/^[[:space:]]*- DB_PASSWORD=//p' "$compose_file_path" | head -n1)
     existing_db_root_password=$(sed -n 's/^[[:space:]]*- MYSQL_ROOT_PASSWORD=//p' "$compose_file_path" | head -n1)
     existing_mysql_password=$(sed -n 's/^[[:space:]]*- MYSQL_PASSWORD=//p' "$compose_file_path" | head -n1)
+    existing_redis_password=$(sed -n 's/^[[:space:]]*- REDIS_PASSWORD=//p' "$compose_file_path" | head -n1)
+    existing_allowed_hosts=$(sed -n 's/^[[:space:]]*- NOMAD_ALLOWED_HOSTS=//p' "$compose_file_path" | head -n1)
     existing_storage_path=$(sed -n 's|^[[:space:]]*-[[:space:]]*\([^:]*\):/app/storage\([[:space:]].*\)\{0,1\}$|\1|p' "$compose_file_path" | head -n1)
   fi
 
@@ -546,6 +560,18 @@ download_management_compose_file() {
   [[ "$existing_db_password" == 'replaceme' ]] && existing_db_password=''
   [[ "$existing_db_root_password" == 'replaceme' ]] && existing_db_root_password=''
   [[ "$existing_mysql_password" == 'replaceme' ]] && existing_mysql_password=''
+  [[ "$existing_redis_password" == 'replaceme' ]] && existing_redis_password=''
+  # The extra host names the admin answers to (see the comment above NOMAD_ALLOWED_HOSTS in the
+  # template) are carried over, without a trailing comment or spaces, so a re-run does not shut
+  # out a reverse proxy's or a MagicDNS name. Only host-name characters, and those of the URL and
+  # quoted forms the admin also reads, may reach sed below; none of them is special to it.
+  existing_allowed_hosts="${existing_allowed_hosts%%[[:space:]]#*}"
+  existing_allowed_hosts="${existing_allowed_hosts%"${existing_allowed_hosts##*[![:space:]]}"}"
+  local host_names="^[][A-Za-z0-9._:,/*\"' -]*\$"
+  if [[ ! "$existing_allowed_hosts" =~ $host_names ]]; then
+    echo -e "${YELLOW}#${RESET} Could not carry over NOMAD_ALLOWED_HOSTS from ${compose_file_path}: it holds characters a host name cannot have. The new compose file leaves it empty; list your extra host names there again.\\n"
+    existing_allowed_hosts=''
+  fi
 
   if ! compose_temp_path=$(mktemp "${compose_file_path}.tmp.XXXXXX"); then
     echo -e "${RED}#${RESET} Failed to create a temporary docker compose file."
@@ -571,6 +597,29 @@ download_management_compose_file() {
   local app_key="${existing_app_key:-$(generateRandomPass)}"
   local db_root_password="${existing_db_root_password:-$(generateRandomPass)}"
   local db_user_password="${existing_db_password:-${existing_mysql_password:-$(generateRandomPass)}}"
+  # Redis keeps no password in its data, so a new one would work too; reusing it leaves the admin
+  # and redis services unchanged on a re-run. An admin image that does not read REDIS_PASSWORD
+  # would meet a Redis that wants one with NOAUTH and restart forever, so with such an image, or
+  # when the check fails, both services get an empty value: Redis then runs without a password,
+  # and update_nomad.sh or a later run of this installer fills one in once the admin image reads it.
+  local redis_password=''
+  local admin_image="${ADMIN_IMAGE_REPO}:${admin_image_tag:-latest}"
+  local probe_status=0
+  image_reads_redis_password "$admin_image" || probe_status=$?
+  case "$probe_status" in
+    0)
+      # Redis reads the password from a double-quoted config line, where a backslash or a quote is
+      # not taken as written, and sed below treats & and \ in it as its own. Generated passwords
+      # are letters and digits, so a kept one with anything else is replaced by a new one.
+      if [[ -n "$existing_redis_password" && ! "$existing_redis_password" =~ ^[A-Za-z0-9]+$ ]]; then
+        echo -e "${YELLOW}#${RESET} The Redis password in ${compose_file_path} holds characters other than letters and digits, which Redis or this installer may not keep as written, so Redis gets a new generated one.\\n"
+        existing_redis_password=''
+      fi
+      redis_password="${existing_redis_password:-$(generateRandomPass)}"
+      ;;
+    1) echo -e "${YELLOW}#${RESET} ${admin_image} does not read REDIS_PASSWORD, so Redis runs without a password for now. Run sudo bash ${NOMAD_DIR}/update_nomad.sh once a newer Nomad release is out to give it one.\\n" ;;
+    *) echo -e "${YELLOW}#${RESET} Could not check whether ${admin_image} reads REDIS_PASSWORD, so Redis runs without a password for now. Run sudo bash ${NOMAD_DIR}/update_nomad.sh later to give it one.\\n" ;;
+  esac
   local application_url="${existing_url:-http://${local_ip_address}:8080}"
 
   # MySQL reads MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD only when it initializes an empty data
@@ -594,20 +643,31 @@ download_management_compose_file() {
   fi
 
   # Inject dynamic env values into the compose file. The admin image tag was resolved by
-  # resolve_admin_image_tag (a validated release tag, the installed one, or `latest`).
+  # resolve_admin_image_tag (a validated release tag, the installed one, or `latest`). The
+  # expressions carry the credentials, so they go to sed in a file only root can read, written
+  # by the printf builtin: on sed's command line they would show in the process list.
   echo -e "${YELLOW}#${RESET} Configuring docker-compose file env variables...\\n"
-  if ! sed -i \
-    -e "s|URL=replaceme|URL=${application_url}|g" \
-    -e "s|APP_KEY=replaceme|APP_KEY=${app_key}|g" \
-    -e "s|DB_PASSWORD=replaceme|DB_PASSWORD=${db_user_password}|g" \
-    -e "s|MYSQL_ROOT_PASSWORD=replaceme|MYSQL_ROOT_PASSWORD=${db_root_password}|g" \
-    -e "s|MYSQL_PASSWORD=replaceme|MYSQL_PASSWORD=${db_user_password}|g" \
-    -e "s|^\([[:space:]]*image: ghcr\.io/hermes-os/nomad\):.*|\1:${admin_image_tag:-latest}|" \
-    "$compose_temp_path"; then
+  local fill_script
+  if ! fill_script=$(mktemp "${compose_file_path}.sed.XXXXXX"); then
     rm -f "$compose_temp_path"
     echo -e "${RED}#${RESET} Failed to configure the docker compose file."
     exit 1
   fi
+  if ! printf '%s\n' \
+    "s|URL=replaceme|URL=${application_url}|g" \
+    "s|APP_KEY=replaceme|APP_KEY=${app_key}|g" \
+    "s|DB_PASSWORD=replaceme|DB_PASSWORD=${db_user_password}|g" \
+    "s|MYSQL_ROOT_PASSWORD=replaceme|MYSQL_ROOT_PASSWORD=${db_root_password}|g" \
+    "s|MYSQL_PASSWORD=replaceme|MYSQL_PASSWORD=${db_user_password}|g" \
+    "s|^\([[:space:]]*- REDIS_PASSWORD=\)$|\1${redis_password}|" \
+    "s|^\([[:space:]]*- NOMAD_ALLOWED_HOSTS=\)$|\1${existing_allowed_hosts}|" \
+    "s|^\([[:space:]]*image: ghcr\.io/hermes-os/nomad\):.*|\1:${admin_image_tag:-latest}|" \
+    > "$fill_script" || ! sed -i -f "$fill_script" "$compose_temp_path"; then
+    rm -f "$fill_script" "$compose_temp_path"
+    echo -e "${RED}#${RESET} Failed to configure the docker compose file."
+    exit 1
+  fi
+  rm -f "$fill_script"
 
   # A relocated storage folder (the host side of the admin's /app/storage volume) is carried
   # over into the three places the template names it. Without this, a re-run would point the
@@ -630,7 +690,7 @@ download_management_compose_file() {
     fi
   fi
 
-  if grep -Eq '^[[:space:]]*-[[:space:]]*(URL|APP_KEY|DB_PASSWORD|MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD)=replaceme$' "$compose_temp_path"; then
+  if grep -Eq '^[[:space:]]*-[[:space:]]*(URL|APP_KEY|DB_PASSWORD|MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD)=replaceme$' "$compose_temp_path"; then
     rm -f "$compose_temp_path"
     echo -e "${RED}#${RESET} The downloaded docker compose file contains unresolved credentials."
     exit 1
@@ -643,6 +703,15 @@ download_management_compose_file() {
   fi
 
   echo -e "${GREEN}#${RESET} Docker compose file configured successfully.\\n"
+}
+
+# Asks admin image $1 whether it reads REDIS_PASSWORD, with grep's status: 0 when it does, 1 when
+# it does not, anything else when the check itself failed (Docker, or no env schema in the image).
+# Admin images published before the Redis password do not read it, and `latest` or a kept
+# installed tag can still be one. The image's env schema, /app/start/env.js, names every setting
+# the admin reads. resolve_admin_image_tag has put the image on disk, and the check needs no network.
+image_reads_redis_password() {
+  sudo docker run --rm --network none --entrypoint grep "$1" -q REDIS_PASSWORD /app/start/env.js > /dev/null 2>&1
 }
 
 # Picks the admin image tag that compose.yml will name. A re-run starts from the release tag

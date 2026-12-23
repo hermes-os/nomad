@@ -147,6 +147,54 @@ test('installer fails safely when the replacement network connection is unavaila
   assert.doesNotMatch(calls, /^network rm project-nomad_default$/m)
 })
 
+for (const scriptPath of ['install/install_nomad.sh', 'install/update_nomad.sh']) {
+  test(`${scriptPath} moves legacy custom apps to their own network, not the admin's`, () => {
+    const fixtureRoot = mkdtempSync(join(tmpdir(), 'nomad-custom-network-'))
+    const callsPath = join(fixtureRoot, 'docker-calls')
+    const script = sourceableScript(scriptPath, 'Main Script')
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        [
+          'source "$1"',
+          'CALLS_PATH="$2"',
+          'LEGACY_MIGRATION_PERFORMED=true',
+          'declare -A nets=([nomad_kiwix]=project-nomad_default [nomad_custom_wiki]=project-nomad_default)',
+          'created=',
+          'docker() {',
+          '  printf "%s\\n" "$*" >> "$CALLS_PATH"',
+          '  case "$1 $2" in',
+          '    "ps -a") printf "nomad_kiwix\\nnomad_custom_wiki\\n" ;;',
+          '    "network inspect") [[ "$3" != nomad_custom_apps || -n "$created" ]] ;;',
+          '    "network create") created=1 ;;',
+          '    "network connect") nets[$4]+=$\'\\n\'"$3" ;;',
+          '    inspect*) printf "%s\\n" "${nets[$4]}" ;;',
+          '  esac',
+          '}',
+          'migrate_legacy_container_networks',
+        ].join('\n'),
+        'bash',
+        script,
+        callsPath,
+      ],
+      { encoding: 'utf8' }
+    )
+
+    assert.equal(result.status, 0, result.stderr)
+    const calls = readFileSync(callsPath, 'utf8')
+    assert.match(
+      calls,
+      /^network create --driver bridge --label io\.nomad\.managed=true nomad_custom_apps$/m
+    )
+    assert.match(calls, /^network connect nomad_custom_apps nomad_custom_wiki$/m)
+    assert.doesNotMatch(calls, /^network connect nomad_default nomad_custom_wiki$/m)
+    assert.match(calls, /^network disconnect project-nomad_default nomad_custom_wiki$/m)
+    assert.match(calls, /^network connect nomad_default nomad_kiwix$/m)
+    assert.doesNotMatch(calls, /^network connect nomad_custom_apps nomad_kiwix$/m)
+  })
+}
+
 test('update migration rewrites owned identifiers and preserves generated credentials', () => {
   const fixtureRoot = mkdtempSync(join(tmpdir(), 'nomad-compose-'))
   const composePath = join(fixtureRoot, 'compose.yml')
@@ -407,6 +455,9 @@ test('installer refreshes compose configuration without rotating existing creden
         'TEMPLATE="$3"',
         'local_ip_address="198.51.100.20"',
         'curl() { cp "$TEMPLATE" "$4"; }',
+        'sudo() { "$@"; }',
+        // The installer asks the admin image whether it reads REDIS_PASSWORD; it does here.
+        'docker() { return 0; }',
         'generateRandomPass() { printf "new-random-value"; }',
         'download_management_compose_file',
       ].join('; '),
@@ -449,6 +500,8 @@ test('installer keeps the credential-bearing compose file when refresh download 
         'source "$1"',
         'NOMAD_DIR="$2"',
         'curl() { printf "services:\\n" > "$4"; return 1; }',
+        'sudo() { "$@"; }',
+        'docker() { return 0; }',
         'download_management_compose_file',
       ].join('; '),
       'bash',
@@ -475,6 +528,7 @@ function runComposeDownload(fixtureRoot, templatePath) {
         'local_ip_address="198.51.100.20"',
         'curl() { cp "$TEMPLATE" "$4"; }',
         'sudo() { "$@"; }',
+        'docker() { return 0; }',
         'generateRandomPass() { printf "new-random-value"; }',
         'download_management_compose_file',
       ].join('; '),

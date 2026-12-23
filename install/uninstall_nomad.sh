@@ -32,6 +32,8 @@ NOMAD_DIR="${NOMAD_DIR:-/opt/nomad}"
 LEGACY_NOMAD_DIR="${LEGACY_NOMAD_DIR:-/opt/project-nomad}"
 COMPOSE_PROJECT_NAME="nomad"
 COMPOSE_NETWORK_NAME="nomad_default"
+# The admin creates this network for custom apps, apart from the management services.
+CUSTOM_APPS_NETWORK_NAME="nomad_custom_apps"
 COMPOSE_UPDATE_VOLUME_NAME="nomad_nomad-update-shared"
 MANAGEMENT_COMPOSE_FILE="${NOMAD_DIR}/compose.yml"
 
@@ -159,6 +161,8 @@ uninstall_nomad() {
     # Remove the shared Docker network (may still exist if app containers were using it during compose down)
     echo "Removing ${COMPOSE_NETWORK_NAME} network if it exists..."
     docker network rm "$COMPOSE_NETWORK_NAME" 2>/dev/null && echo "Network removed." || echo "Network already removed or not found."
+    echo "Removing ${CUSTOM_APPS_NETWORK_NAME} network if it exists..."
+    docker network rm "$CUSTOM_APPS_NETWORK_NAME" 2>/dev/null && echo "Network removed." || echo "Network already removed or not found."
 
     # Remove the shared update volume
     echo "Removing ${COMPOSE_UPDATE_VOLUME_NAME} volume if it exists..."
