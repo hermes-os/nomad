@@ -50,4 +50,14 @@ test.group('Input | aria-describedby', (group) => {
     assert.equal(describedBy(render({ 'aria-describedby': 'url-preview' })), 'url-preview')
     assert.isUndefined(describedBy(render({})))
   })
+
+  test('the help text is named once when the caller lists it too', ({ assert }) => {
+    // The Advanced settings page passed "url-help url-error", which came out as
+    // "url-help url-help url-error", so a screen reader read the help text twice.
+    const html = render({
+      'helpText': 'Where the app lives',
+      'aria-describedby': 'url-help  url-error',
+    })
+    assert.equal(describedBy(html), 'url-help url-error')
+  })
 })

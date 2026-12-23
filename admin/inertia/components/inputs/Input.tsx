@@ -29,8 +29,11 @@ const Input: React.FC<InputProps> = ({
   ...props
 }) => {
   const helpId = helpText ? `${name}-help` : undefined;
-  // A caller's own description (an error, a preview) is added to the help text, not put in its place.
-  const describedBy = [helpId, props["aria-describedby"]].filter(Boolean).join(" ") || undefined;
+  // A caller's own description (an error, a preview) is added to the help text, not put in its
+  // place. Each id is named once, also when the caller lists the help text's id itself.
+  const describedBy =
+    [...new Set([helpId, ...(props["aria-describedby"] ?? "").split(/\s+/)].filter(Boolean))].join(" ") ||
+    undefined;
 
   return (
     <div className={classNames(className)}>

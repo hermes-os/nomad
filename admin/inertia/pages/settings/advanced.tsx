@@ -164,11 +164,7 @@ export default function AdvancedPage(props: {
                   value={internetStatusTestUrl}
                   disabled={internetStatusTestUrlEnvOverride}
                   error={Boolean(testUrlError)}
-                  aria-describedby={
-                    testUrlError
-                      ? 'internetStatusTestUrl-help internetStatusTestUrl-error'
-                      : 'internetStatusTestUrl-help'
-                  }
+                  aria-describedby={testUrlError ? 'internetStatusTestUrl-error' : undefined}
                   onChange={(e) => {
                     setInternetStatusTestUrl(e.target.value)
                     setTestUrlError(null)
@@ -212,11 +208,7 @@ export default function AdvancedPage(props: {
                   placeholder="https://logs.example.com"
                   value={serviceLogsUrl}
                   error={Boolean(serviceLogsUrlError)}
-                  aria-describedby={
-                    serviceLogsUrlError
-                      ? 'serviceLogsUrl-help serviceLogsUrl-error'
-                      : 'serviceLogsUrl-help'
-                  }
+                  aria-describedby={serviceLogsUrlError ? 'serviceLogsUrl-error' : undefined}
                   onChange={(e) => {
                     setServiceLogsUrl(e.target.value)
                     setServiceLogsUrlError(null)
