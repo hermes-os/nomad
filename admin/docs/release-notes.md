@@ -44,6 +44,7 @@
 - **System**: The core count is shown once, and the memory gauge and the Memory Allocation line show the same percentage.
 - **Reliability**: The admin waits for the database to be ready before running migrations, so restarts and updates no longer log spurious migration failures.
 - **Downloads and background jobs**: If the background worker crashes, it now starts again by itself. Before, downloads, embeddings and automatic updates stopped until the admin container restarted.
+- **Updates**: Nomad's admin app stops at once when it is restarted or updated, instead of after a 10-second wait.
 - **Apps**: A Docker restart no longer makes installed apps vanish from the dashboard or show as not installed, and installing an app refuses to replace a container that already exists.
 - **Apps**: After an upgrade the app catalog shows current names, descriptions and versions, and apps you have not installed yet install the version the catalog pins.
 - **Apps**: Two installs, updates, reinstalls or edits of the same app can no longer run at once; the second is refused. An app no longer stays stuck as installing when its install cannot start, or when Nomad restarts during an install, update or reinstall.

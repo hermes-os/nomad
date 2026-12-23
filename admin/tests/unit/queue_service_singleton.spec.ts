@@ -1,5 +1,7 @@
 import { test } from '@japa/runner'
 import app from '@adonisjs/core/services/app'
+import { readFile } from 'node:fs/promises'
+import { closeQueues } from '#providers/queue_provider'
 import { DownloadService } from '#services/download_service'
 import { QueueService } from '#services/queue_service'
 
@@ -25,5 +27,46 @@ test.group('QueueService container binding', () => {
 
     assert.strictEqual(firstQueue, secondQueue)
     assert.strictEqual(firstQueue, QueueService.getInstance())
+  })
+})
+
+test.group('QueueProvider shutdown', () => {
+  // BullMQ leaves the shared connection open, and that socket kept the server alive after
+  // SIGTERM. Checked live too: the built admin now exits on SIGTERM.
+  test('closes the queues, then the shared Redis connection', async ({ assert }) => {
+    const calls: string[] = []
+    await closeQueues(
+      { close: async () => void calls.push('queues') },
+      { disconnect: () => void calls.push('connection') }
+    )
+    assert.deepEqual(calls, ['queues', 'connection'])
+  })
+
+  test('disconnects even when a queue fails to close', async ({ assert }) => {
+    let disconnected = false
+    await assert.rejects(() =>
+      closeQueues(
+        {
+          close: async () => {
+            throw new Error('queue close failed')
+          },
+        },
+        { disconnect: () => void (disconnected = true) }
+      )
+    )
+    assert.isTrue(disconnected)
+  })
+
+  test('the provider shuts down through closeQueues and the shared connection', async ({
+    assert,
+  }) => {
+    const source = await readFile(
+      new URL('../../providers/queue_provider.ts', import.meta.url),
+      'utf8'
+    )
+    assert.match(
+      source,
+      /async shutdown\(\) \{\s*await closeQueues\(QueueService\.getInstance\(\), queueConfig\.connection\)/
+    )
   })
 })

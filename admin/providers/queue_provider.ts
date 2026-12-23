@@ -1,5 +1,22 @@
 import type { ApplicationService } from '@adonisjs/core/types'
+import queueConfig from '#config/queue'
 import { QueueService } from '#services/queue_service'
+
+/**
+ * Closes the queues, then the Redis connection they share. BullMQ leaves open a connection it
+ * was handed, and that one socket kept the server running after SIGTERM, so `docker stop` and
+ * every update that recreates the admin waited out Docker's stop timeout and killed it.
+ */
+export async function closeQueues(
+  service: Pick<QueueService, 'close'>,
+  connection: { disconnect(): void }
+) {
+  try {
+    await service.close()
+  } finally {
+    connection.disconnect()
+  }
+}
 
 /**
  * Binds QueueService to its process-wide singleton so `@inject()`ed consumers
@@ -20,5 +37,9 @@ export default class QueueProvider {
     this.app.container.singleton(QueueService as unknown as new () => QueueService, () =>
       QueueService.getInstance()
     )
+  }
+
+  async shutdown() {
+    await closeQueues(QueueService.getInstance(), queueConfig.connection)
   }
 }
