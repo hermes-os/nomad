@@ -41,6 +41,12 @@ As you fill it in, Nomad runs a live pre-flight check and warns you about things
 
 Once installed, a custom app behaves like any other: it gets the same **Manage** menu, without Docs and with **Delete** in place of Uninstall, and shows its version on the card. Automatic app updates cover catalog apps only: to update a custom app, choose **Update (pull latest)** in its **Manage** menu, which pulls its image again. Nomad refuses bind mounts of system folders and of its own install folder, and shows logs and stats only for the containers it manages. A folder you do bind is mounted read-write, so give a custom app only the folders it needs.
 
+**Custom apps get their own network:** Nomad's own services and the catalog apps share one Docker network, where they find each other by container name. A custom app joins a separate network, `nomad_custom_apps`, which Nomad creates the first time it needs it. From there it cannot reach Nomad's admin app, its MySQL database, its Redis or the catalog apps by container name: names such as `nomad_admin`, `nomad_mysql` and `nomad_ollama` do not resolve inside a custom app. Custom apps on that network can still reach each other. A custom app installed with an older version of Nomad is moved onto `nomad_custom_apps` the next time Nomad starts; if a move fails, Nomad logs it and tries again at the next start.
+
+To let a custom app use another app, point it at your Nomad's LAN address and the port that app is published on, the same address another device on your network would use. The other app's **Manage › Edit** dialog lists its port mappings; the host port is the one to use. (Qdrant, which the AI Assistant uses, has no Edit dialog; its host port is 6333.) For example, a custom app that talks to the AI Assistant's Ollama uses `http://192.168.1.36:11434` (your Nomad's address and Ollama's host port) instead of `http://nomad_ollama:11434`. Nomad itself is reachable the same way, at its LAN address, as it is from any device on your network.
+
+The same goes the other way: a Nomad setting that names a custom app by its container name, such as the AI Assistant's remote Ollama URL set to `http://nomad_custom_llamacpp:8080`, stops working once that app is on `nomad_custom_apps`. Use your Nomad's LAN address and the app's host port instead, such as `http://192.168.1.36:8080`.
+
 > A custom app is exactly that — yours. Nomad runs it and gets out of the way; it doesn't provide setup docs or support for software outside the curated catalog. Check the project's own documentation for how to use it.
 
 ---

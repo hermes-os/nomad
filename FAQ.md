@@ -63,6 +63,11 @@ Yes, you can safely run Nomad on a machine that already has existing Docker cont
 
 All of Nomad's containers are prefixed with `nomad_` in their names, so they can be easily identified and managed separately from any other containers you may have running. Just make sure to review the ports that Nomad's core services (the admin app, MySQL, Redis) use during installation and adjust them if necessary to avoid conflicts with your existing containers.
 
+Nomad's own services and catalog apps share the `nomad_default` Docker network, and custom apps you add in the Supply Depot get one of their own, `nomad_custom_apps`, so they cannot reach the admin app, MySQL, Redis or the catalog apps by container name. Your other containers stay on their own networks too. A container outside `nomad_default` that needs a Nomad app reaches it at the host's LAN address and the app's published port, as any device on your network does. The same goes the other way: a Nomad setting that names a custom app, such as the AI Assistant's remote Ollama URL, needs the host's LAN address and that app's host port, not its container name.
+
+## Why does Nomad show "Unknown host name"?
+Nomad answers only to its IP addresses, `localhost`, names without dots, names ending in `.local`, `.lan` or `.home.arpa`, and the host in the `URL` setting. Any other name, such as a reverse proxy's or a Tailscale MagicDNS name, gets an "Unknown host name" page (HTTP 421) until you list it in `NOMAD_ALLOWED_HOSTS` in `/opt/nomad/compose.yml` and recreate the admin. See [About Security](README.md#about-security) in the README for the steps.
+
 ## Why does Nomad require access to the Docker socket?
 
 See [What technologies is Nomad built with?](#what-technologies-is-nomad-built-with)

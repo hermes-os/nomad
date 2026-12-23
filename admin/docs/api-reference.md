@@ -22,6 +22,7 @@ from the implementation. Prefer it over any hand-written endpoint list.
 **Base URL:** `http://<your-server>:8080/api` (8080 is the port the installer sets up)
 
 **Requests:**
+- Every request, whatever its method, is answered 421 with a JSON `message` when its `Host` header, or its `X-Forwarded-Host` header when it has one, names a host Nomad does not answer to. Nomad always answers to its IP addresses, `localhost`, names without dots, names ending in `.local`, `.lan` or `.home.arpa`, and the host in the `URL` setting; list any other name in `NOMAD_ALLOWED_HOSTS` (see the FAQ). A script that calls Nomad by such a name needs the same entry.
 - Send request bodies as JSON with a `Content-Type: application/json` header, and file uploads as `multipart/form-data`. A form-encoded body is ignored, and that is what `curl -d` sends unless you add `-H 'Content-Type: application/json'`.
 - A POST, PUT, PATCH or DELETE request is refused with 403 when its `Origin` or `Sec-Fetch-Site` header shows that a page at another address sent it, including a page on another port of the same server, such as another app. curl and scripts, which send neither header, are not affected.
 

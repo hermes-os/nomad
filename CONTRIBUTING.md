@@ -18,6 +18,7 @@ Nomad is an independently maintained fork of [Project NOMAD](https://github.com/
 - [Commit Messages](#commit-messages)
 - [Release Notes](#release-notes)
 - [Versioning](#versioning)
+- [Publishing a release](#publishing-a-release)
 - [Delivery](#delivery)
 - [Feedback & Community](#feedback--community)
 
@@ -96,11 +97,13 @@ Because Nomad relies heavily on Docker, we actually recommend against installing
    npm run check:branding
    npm --prefix admin ci        # first run in a fresh checkout only
    npm --prefix admin test
-   npm --prefix admin run lint
+   npm --prefix admin run lint:changed
    npm --prefix admin run typecheck
    npm --prefix admin run build
    ```
    `npm test` also runs the translate sidecar's Python tests in `install/nomad-translate/`, and skips them when `python3` is not installed. `npm --prefix admin test` runs `node ace test` and then the scripts in `admin/tests/standalone/`; export the values in `admin/.env.example` first, and have Redis and MySQL running on those ports with the `nomad` database migrated. To run one spec, use `npm --prefix admin run test:ace -- unit --files tests/unit/NAME.spec.ts`.
+
+   `npm --prefix admin run lint:changed` is the lint check. It lints the `.ts` and `.tsx` files under `admin/` that your change adds, changes or renames, untracked files included, and compares each with its copy at the merge-base of `HEAD` and `origin/main` (set `LINT_BASE` to a commit to compare with another one). It fails when a file has more errors of any one rule than it had there. Warnings do not count, and a new file has to be fully clean. Prettier errors count only in files that were prettier-clean at the base: much of the code from upstream is formatted differently, and this fork keeps upstream's formatting so that changes can flow back, so do not reformat a file you only touch. The full `npm --prefix admin run lint` still lints everything and fails on upstream's own errors, so it is not part of the checks.
 
    `install/` scripts run as root and manage host services. Never execute them on a development machine; test them only in an isolated Debian environment. The tests in `install/tests/`, which `npm test` runs, are safe: each works in a temp directory and replaces every command that would change the host, such as `docker`, `sudo` and `curl`, with a stub.
 
@@ -192,13 +195,23 @@ Use the format `- **Area**: Description` to stay consistent with existing entrie
 - **AI Chat**: Fixed document upload failing on filenames with special characters
 ```
 
-> When a release is triggered, CI automatically stamps the version and date, commits the update, and publishes the content to the GitHub release. You do not need to do this manually.
+> When a release is published, the `## Unreleased` sections get the version and date (see [Publishing a release](#publishing-a-release)). You do not need to do this manually.
 
 ---
 
 ## Versioning
 
 This project uses [Semantic Versioning](https://semver.org/). Versions are managed in the root `package.json` and updated automatically by `semantic-release`. The `nomad` Docker image uses this version. The `admin/package.json` version stays at `0.0.0` and should not be changed manually.
+
+---
+
+## Publishing a release
+
+Releases are published by Foreman, not as part of a change. The update check on the Updates page, automatic updates, the in-app updater, `install_nomad.sh` and `update_nomad.sh` all rely on this contract, so a release for version `X.Y.Z` has all of these parts:
+
+1. **Release headings.** semantic-release sets `X.Y.Z` in the root `package.json`. Its `@semantic-release/github` plugin (`.releaserc.json`) also pushes the tag and publishes the GitHub release of part 3, so learn the version first with `npx semantic-release --dry-run --no-ci`, build and push the image of part 2, and only then run semantic-release. The `## Unreleased` entries in `admin/docs/release-notes.md` move under `## Version X.Y.Z - Month D, YYYY` (the heading `.github/scripts/finalize-release-notes.sh` writes), and the ones in `CHANGELOG.md` under the same heading.
+2. **The admin image.** Build the root `Dockerfile` with the build argument `VERSION=X.Y.Z`, without a `v`. The image writes it to `/app/version.json`, and that is the version the admin reports and compares with the newest release. Push the image to `ghcr.io/hermes-os/nomad` as `X.Y.Z`, `vX.Y.Z` and `latest`. The install scripts, the in-app updater and automatic updates pull the `vX.Y.Z` tag; a new install that finds no release starts from `latest`, so `latest` must work with the compose template on `main`. The image keeps the compiled env schema at `/app/start/env.js`: `install_nomad.sh` and `update_nomad.sh` look in it for `REDIS_PASSWORD` to decide whether Redis gets a password, so new installs get one once `latest` is a release that reads it, and `tests/admin_image_contract.test.mjs` checks that the `Dockerfile` keeps the file there. A prerelease such as `X.Y.Z-rc.1` gets `X.Y.Z-rc.1` and `vX.Y.Z-rc.1`, never `latest`. `.github/workflows/build-primary-image.yml` builds these tags, with `tag_latest` on for a final release only, but GitHub Actions does not run on this repository, so the same build is run by hand.
+3. **The tag and GitHub release.** The git tag `vX.Y.Z` and the GitHub release for it on `hermes-os/nomad`, which semantic-release creates, come after the image is pushed, so that nothing finds a release whose image is missing. The Updates page reads `/releases/latest`, or with Early Access the newest entry of the release list, and drops the `v` from its tag. The install scripts follow the `/releases/latest` redirect and accept only a tag of exactly the form `vX.Y.Z`. Automatic updates skip drafts and prereleases, wait out the cool-off from the release's publish time, and stay within the running major version. Publish a release candidate as a GitHub prerelease, so that only Early Access offers it.
 
 ---
 

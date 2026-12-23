@@ -241,6 +241,35 @@ If you can't open Nomad at all:
 3. Try accessing directly via the server's IP address
 4. Check server logs if you have console access
 
+### "Unknown host name" (error 421)
+
+Nomad answers only to names that belong to it. These always work, with or without a port:
+- its IP addresses, such as `http://192.168.1.36:8080` (an IPv6 address goes in brackets, such as `http://[fd00::5]:8080`)
+- `localhost`
+- a name without dots, such as `http://nomad:8080`
+- a name ending in `.local`, `.lan` or `.home.arpa`, such as `http://nomad.local:8080`
+- the host in the `URL` setting the installer wrote to `/opt/nomad/compose.yml`
+
+Opened under any other name, Nomad shows a short "Unknown host name" page that names the refused name, and API calls get the same message as JSON, both with HTTP status 421. This stops a website you visit from using your browser to read and change Nomad by pointing its own name at Nomad's address (DNS rebinding).
+
+To open Nomad under another name, such as your reverse proxy's name or a Tailscale MagicDNS name, list it in `NOMAD_ALLOWED_HOSTS` in the admin service of `/opt/nomad/compose.yml`, right below `URL`. Separate names with commas; capitals and ports do not matter, and a URL such as `https://nomad.example.com` counts by its name:
+
+```yaml
+      - NOMAD_ALLOWED_HOSTS=nomad.example.com,nomad.tail1234.ts.net
+```
+
+An entry Nomad cannot read as a name, such as a wildcard, is ignored, and the admin's log names it. Then recreate the admin so it reads the change:
+
+```bash
+sudo docker compose -p nomad -f /opt/nomad/compose.yml up -d admin
+```
+
+A reverse proxy that sends its own name in `X-Forwarded-Host` needs that name listed too. If your `compose.yml` has no `NOMAD_ALLOWED_HOSTS` line, add it yourself, or let the update script add an empty one: fetch the current script first, because the copy in `/opt/nomad` is the one your installer saved (`sudo curl -fsSL https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/update_nomad.sh -o /opt/nomad/update_nomad.sh`), then run `sudo bash /opt/nomad/update_nomad.sh`. Listing a name does not make Nomad safe to put on the internet: it still has no login, so keep it on a network you trust.
+
+### A custom app can't reach another app
+
+Custom apps run on their own Docker network, `nomad_custom_apps`, so container names such as `nomad_ollama` or `nomad_mysql` do not resolve inside them. Point the custom app at your Nomad's LAN address and the other app's host port instead, such as `http://192.168.1.36:11434` for Ollama. The same goes the other way: a Nomad setting that names a custom app by its container name, such as the AI Assistant's remote Ollama URL set to `http://nomad_custom_llamacpp:8080`, needs your Nomad's LAN address and that app's host port instead (`http://192.168.1.36:8080`). The [Supply Depot Apps](/docs/supply-depot-apps) guide explains this under "Bringing your own app".
+
 ### I forgot my Kolibri password
 
 Kolibri passwords are managed separately:
@@ -302,6 +331,8 @@ sudo bash /opt/nomad/update_nomad.sh
 ```
 *Note: This updates Nomad's admin app and the containers that support it, such as its database, not individual apps. Update apps through the web interface.*
 
+New installations give Redis, the admin app's job queue, a random password, as they do for the database, once the admin version they install can use it; until then Redis runs without one, and the installer says so. On an installation whose `compose.yml` has none, or leaves `REDIS_PASSWORD` empty in both services, this script adds one, but only once the admin version it runs can use it; until then, or when it cannot check the admin version, it says so, and Redis keeps running without a password. The copy of this script in `/opt/nomad` is the one your installer saved, so fetch the current one before you run it: `sudo curl -fsSL https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/update_nomad.sh -o /opt/nomad/update_nomad.sh`. The in-app update does not add one. If your `compose.yml` has its own Redis settings, the script leaves them alone and says how to get a password: stop Nomad and run the installer again, which also replaces any other manual edits to that file.
+
 **Uninstall Nomad:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/uninstall_nomad.sh -o uninstall_nomad.sh
@@ -318,6 +349,8 @@ Yes. Nomad runs on your own hardware, and Nomad itself has no analytics or track
 
 ### Can others access my server?
 By default, Nomad is accessible on your local network. It has no login, so anyone on the same network can use every page, including Settings. Run it only on a network you trust: Nomad is not designed to be exposed directly to the internet.
+
+Nomad also answers only to its IP addresses and to names that belong on a local network (see "Unknown host name" (error 421) under Troubleshooting above). That stops a trick by which a website you visit could use your browser to read and change Nomad (DNS rebinding), but it is not a login and does not make Nomad safe to expose to the internet.
 
 ### Does the AI send data anywhere?
 No. The AI runs locally and your conversations are not sent to any external service. The one exception is your own choice: if you point the AI Assistant at another host in its settings, your chats go to that host. The AI chat is built into Nomad, so there's no separate service to configure.

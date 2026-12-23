@@ -64,8 +64,9 @@ repository.
 
 ## Secrets in this Repository
 
-The installer generates every database password and application key locally at
-install time. The `replaceme` values in `install/management_compose.yaml` are
-placeholders, not credentials. If you believe a real credential has been
-committed, report it privately as above so it can be rotated before it is
-advertised.
+The installer generates every database password and the application key locally
+at install time, and the installer or `update_nomad.sh` generates the Redis
+password locally once the admin version can use one. The `replaceme` values in
+`install/management_compose.yaml` are placeholders, not credentials. If you
+believe a real credential has been committed, report it privately as above so it
+can be rotated before it is advertised.
