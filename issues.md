@@ -268,9 +268,10 @@ What happens:
 - `admin/inertia/components/InfoTooltip.tsx:79-84`: the trigger is 20px (`p-0.5` around a 16px icon), under the 24px target size, next to the Knowledge Base switch.
 - `admin/inertia/pages/supply-depot.tsx`: the menu item icons have no `shrink-0` (`DropdownItem`, 1121-1145), so the clock icon (1069, 1078) shrinks on the two-line auto-update item; and a custom app shows both its category badge, "Custom", and a second "custom" badge (934-942).
 - `admin/inertia/components/MarkdownEditor.tsx`: the One Dark theme's comment colour #7d8799 (about 3.9:1) and #e06c75 (about 4.1 to 4.4:1) fall under 4.5:1 in the Nomad.md editor's dark theme.
+- `admin/inertia/components/StyledTable.tsx` (the `overflow-x-auto` container): the scroll box takes no keyboard focus, so a table wider than the phone with no focusable cell, such as Content Explorer's empty list ("No records found") at 320px, cannot be scrolled from the keyboard (axe `scrollable-region-focusable`). Lists with a Download button in each row can. A `tabIndex={0}` with a label on the container would fix it, at the cost of one more Tab stop per table.
 - `admin/inertia/lib/api.ts:1177` (`getKnowledgeCollections` inside `catchInternal`): when Qdrant is down, `/api/rag/collections` answers 500 and the chat panel shows the generic internal-error toast.
 Upstream: the menu icons, the One Dark colours, the 20px tooltip trigger and the Qdrant toast are the same upstream.
-How found: the close-out QA (axe, keyboard walks and screenshots in Playwright) and the polish round's review, 2026-12-23.
+How found: the close-out QA (axe, keyboard walks and screenshots in Playwright) and the polish round's review, 2026-12-23; the table item in the bring-home's axe run at 320px, 2026-12-23.
 
 # Upstream
 
