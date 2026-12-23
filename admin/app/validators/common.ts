@@ -117,8 +117,9 @@ export function assertNotCloudMetadataUrl(urlString: string): void {
  * the raw URL string keeps query strings and fragments out of the name, so a presigned mirror
  * link (`.../wikipedia.zim?X-Amz-Signature=...`) is stored as `wikipedia.zim`, and a URL cannot
  * name a file the app treats specially (`x.zim?/kiwix-library.xml`, `x.zim#/other.zim.tmp`).
- * Returns null when there is no usable final segment, or it ends in `.tmp` (the download
- * staging suffix, which would corrupt the resume of a real download of that name).
+ * Returns null when there is no usable final segment (a path that ends in `/` names a
+ * directory, not a file), or it ends in `.tmp` (the download staging suffix, which would
+ * corrupt the resume of a real download of that name). zimFilenameFromUrl wraps this.
  */
 export function filenameFromUrl(urlString: string): string | null {
   let pathname: string
@@ -127,7 +128,7 @@ export function filenameFromUrl(urlString: string): string | null {
   } catch {
     return null
   }
-  const lastSegment = pathname.split('/').filter(Boolean).pop() ?? ''
+  const lastSegment = pathname.split('/').pop() ?? ''
   let decoded = lastSegment
   try {
     decoded = decodeURIComponent(lastSegment)
@@ -161,16 +162,6 @@ export const remoteDownloadWithMetadataValidator = vine.compile(
         author: vine.string().trim().optional(),
         size_bytes: vine.number().optional(),
       })
-      .optional(),
-  })
-)
-
-export const remoteDownloadValidatorOptional = vine.compile(
-  vine.object({
-    url: vine
-      .string()
-      .url({ require_tld: false }) // Allow LAN URLs
-      .trim()
       .optional(),
   })
 )

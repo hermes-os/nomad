@@ -168,6 +168,68 @@ export function diffAmdOllamaConfig(
 }
 
 /**
+ * The env entries DockerService._createContainer adds to nomad_ollama at install. The row's
+ * stored container_config does not hold them. Keep the two lists in step.
+ */
+export const OLLAMA_INSTALL_ENV_KEYS = [
+  'OLLAMA_NO_CLOUD',
+  'OLLAMA_FLASH_ATTENTION',
+  'OLLAMA_KV_CACHE_TYPE',
+  'OLLAMA_CONTEXT_LENGTH',
+  'HSA_OVERRIDE_GFX_VERSION',
+  'OLLAMA_IGPU_ENABLE',
+]
+
+export type OllamaRuntime = { image: string; hostConfig: Record<string, any>; env: string[] }
+
+/**
+ * What an edit of the AI Assistant takes over from the nomad_ollama container it replaces. The
+ * edit builds the new container from the row's stored config, and the install added three things
+ * the row does not store: GPU access (an nvidia DeviceRequest, or the AMD /dev/kfd and /dev/dri
+ * devices), the ROCm image, and the env in OLLAMA_INSTALL_ENV_KEYS, OLLAMA_NO_CLOUD=1 among them.
+ * Without them the model falls back to the CPU and Ollama's cloud features come back on.
+ *
+ * What the stored config sets wins: its own device settings, and every env entry it has (the
+ * edit form's values). Only the listed keys are taken, so an entry removed in the form does not
+ * come back, and neither does the image's own env. The ROCm image replaces a tag of the same
+ * repository only; the row keeps its version tag, as an update does.
+ */
+export function carryOllamaRuntime(
+  previous: OllamaContainerSnapshot,
+  stored: OllamaRuntime
+): OllamaRuntime {
+  const hostConfig = { ...stored.hostConfig }
+  for (const key of ['DeviceRequests', 'Devices'] as const) {
+    const carried = previous.HostConfig?.[key]
+    if (carried?.length && !hostConfig[key]?.length) hostConfig[key] = carried
+  }
+
+  const envKey = (entry: string) => entry.split('=')[0]
+  const storedKeys = new Set(stored.env.map(envKey))
+  const carriedEnv = (previous.Config?.Env ?? []).filter(
+    (entry) => OLLAMA_INSTALL_ENV_KEYS.includes(envKey(entry)) && !storedKeys.has(envKey(entry))
+  )
+
+  const previousImage = previous.Config?.Image ?? ''
+  const keepsRocm =
+    isRocmImage(previousImage) &&
+    !isRocmImage(stored.image) &&
+    imageRepository(previousImage) === imageRepository(stored.image)
+
+  return {
+    image: keepsRocm ? previousImage : stored.image,
+    hostConfig,
+    env: [...stored.env, ...carriedEnv],
+  }
+}
+
+/** An image reference without its tag. A colon before the last slash is a registry port. */
+function imageRepository(ref: string): string {
+  const colon = ref.lastIndexOf(':')
+  return colon > ref.lastIndexOf('/') ? ref.slice(0, colon) : ref
+}
+
+/**
  * The gfx target Ollama named when it rejected an AMD GPU, e.g. 'gfx1103' from
  *   msg="amdgpu is not supported (supported types:[gfx1030 ...])" gpu_type=gfx1103 ...
  * Best-effort: the exact wording varies across Ollama releases, so callers treat

@@ -99,8 +99,9 @@ test.group('custom app bind options', () => {
     assert.deepEqual(guarded(), { blocked: [], warnings: [] })
 
     // After the operator moves storage, the seeder writes the new prefix into a curated app nobody
-    // edited, so it still saves cleanly. One edited before the move keeps the old prefix, and an
-    // edit recreates the container with the binds as stored: it saves, with a warning per bind.
+    // edited, so it still saves cleanly. One edited before the move keeps the old prefix: it saves,
+    // with a warning per bind that names the new path. The recreated container mounts the moved
+    // data either way (DockerService rewrites the prefix).
     const previous = env.get('NOMAD_STORAGE_PATH')
     env.set('NOMAD_STORAGE_PATH', '/mnt/pool/nomad')
     try {

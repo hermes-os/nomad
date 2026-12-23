@@ -325,6 +325,9 @@ export default class OllamaController {
       return { ...result, sources }
     } catch (error) {
       if (reqData.stream) {
+        // Answered on the stream, not rethrown (the headers are sent), so the exception handler
+        // never logs it. The client only gets { error: true }, so the cause is logged here.
+        logger.error({ err: error }, '[OllamaController] Streaming chat failed')
         const streamError =
           unknownVisionUpstreamRejected
             ? {

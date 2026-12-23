@@ -32,15 +32,6 @@ export default class SettingsController {
     })
   }
 
-  async apps({ inertia }: HttpContext) {
-    const services = await this.systemService.getServices({ installedOnly: false })
-    return inertia.render('settings/apps', {
-      system: {
-        services,
-      },
-    })
-  }
-
   async legal({ inertia }: HttpContext) {
     return inertia.render('settings/legal')
   }

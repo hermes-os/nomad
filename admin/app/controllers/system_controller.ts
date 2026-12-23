@@ -406,6 +406,15 @@ export default class SystemController {
                 message: `A custom app named "${payload.friendly_name}" already exists. Choose a different name.`,
             })
         }
+        // A container can outlive its row (a delete or a failed install that could not remove
+        // it). The install would refuse it only after this row exists, and the next status sync
+        // would then show the new app as installed on the old container.
+        if (await this.dockerService._checkIfServiceContainerExists(serviceName)) {
+            return response.status(409).send({
+                success: false,
+                message: `A container named ${serviceName} is left over from an earlier app. Remove that container on the host, or choose a different name.`,
+            })
+        }
 
         // Reject duplicate host ports within the request — Docker would otherwise fail at
         // start time with an opaque "port is already allocated" error.
@@ -472,6 +481,14 @@ export default class SystemController {
         if (result.success) {
             return response.send({ success: true, message: result.message, service_name: serviceName })
         }
+        // Nothing was started for the row just created: drop it rather than leave a card with no
+        // container, which the next status sync could also tie to a container of the same name.
+        // A row another request has since claimed for its install stays.
+        await Service.query()
+            .where('service_name', serviceName)
+            .where('installed', false)
+            .whereNot('installation_status', 'installing')
+            .delete()
         return response.status(400).send({ success: false, message: result.message })
     }
 
@@ -487,7 +504,18 @@ export default class SystemController {
             return response.status(403).send({ error: 'Only custom apps can be deleted.' })
         }
 
-        await this.dockerService.removeCustomAppContainer(payload.service_name, payload.remove_image ?? false)
+        const removal = await this.dockerService.removeCustomAppContainer(
+            payload.service_name,
+            payload.remove_image ?? false
+        )
+        if (!removal.success) {
+            // Keep the row: without it the container would run on with no card to manage it, and
+            // its name would block a new app of the same name.
+            return response.status(500).send({
+                success: false,
+                message: `Could not remove the container of ${payload.service_name}, so the app was kept. Check the server logs for details.`,
+            })
+        }
         await service.delete()
 
         return response.send({ success: true, message: `Custom app ${payload.service_name} deleted` })
@@ -751,6 +779,14 @@ export default class SystemController {
         if (service.is_dependency_service) {
             return response.status(403).send({ success: false, message: 'This service cannot be edited.' })
         }
+        // Checked before the new config is saved: the recreate below would refuse to run beside an
+        // install or update, and the config it was given would then sit unused.
+        if (service.installation_status === 'installing') {
+            return response.status(409).send({
+                success: false,
+                message: `${service.friendly_name} is being installed or updated. Try again when that has finished.`,
+            })
+        }
 
         // Reject duplicate host ports within the request.
         const hostPorts = (payload.ports ?? []).map((p) => p.host)
@@ -786,9 +822,10 @@ export default class SystemController {
             }
         }
 
-        // Merge the form fields into the app's existing config rather than rebuilding from scratch,
-        // so advanced settings a curated app ships with (GPU device requests, special env, etc.) are
-        // preserved across an edit.
+        // Merge the form fields into the app's stored config rather than rebuilding from scratch, so
+        // settings the form does not show are kept. What _createContainer adds at install time (the AI
+        // Assistant's GPU access and OLLAMA_* env) is not stored; the recreate takes it from the
+        // container it replaces.
         // Preserve an explicit scheme (e.g. ui_location "https:8480") across an edit — otherwise a
         // TLS-serving app's Open link would silently revert to http after any reconfigure.
         const prevScheme = (service.ui_location || '').match(/^(https?):\d+$/)?.[1]

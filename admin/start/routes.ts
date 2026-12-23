@@ -12,7 +12,6 @@ import { documented } from '#start/openapi/documented'
 import {
   remoteDownloadValidator,
   remoteDownloadWithMetadataValidator,
-  remoteDownloadValidatorOptional,
   filenameParamValidator,
   downloadCollectionValidator,
   downloadCategoryTierValidator,
@@ -64,7 +63,7 @@ import {
 } from '#validators/chat'
 import { downloadJobsByFiletypeSchema, modelNameSchema } from '#validators/download'
 import { runBenchmarkValidator, submitBenchmarkValidator } from '#validators/benchmark'
-import { healthResponse, errorResponse } from '#validators/responses/common'
+import { healthResponse, errorResponse, successMessageResponse } from '#validators/responses/common'
 import {
   chatSessionResponse,
   chatSessionListResponse,
@@ -184,7 +183,6 @@ router
     documented(router.post('/download-base-assets', [MapsController, 'downloadBaseAssets']), {
       summary: 'Download base map assets',
       tags: ['maps'],
-      request: remoteDownloadValidatorOptional,
     })
     documented(router.post('/setup-world-basemap', [MapsController, 'setupWorldBasemap']), {
       summary: 'Provision the world base map',
@@ -373,13 +371,17 @@ router
       request: createSessionSchema,
       responses: {
         201: { description: 'The created session', schema: chatSessionResponse },
+        422: { description: 'Validation failed (the body lists each invalid field)' },
         500: errorResponse,
       },
     })
     documented(router.delete('/all', [ChatsController, 'destroyAll']), {
       summary: 'Delete all chat sessions',
       tags: ['chat'],
-      responses: { 204: { description: 'All sessions deleted' } },
+      responses: {
+        200: { description: 'All sessions deleted', schema: successMessageResponse },
+        500: errorResponse,
+      },
     })
     documented(router.get('/:id', [ChatsController, 'show']), {
       summary: 'Get a chat session',
@@ -393,12 +395,21 @@ router
       summary: 'Update a chat session',
       tags: ['chat'],
       request: updateSessionSchema,
-      responses: { 200: chatSessionResponse, 500: errorResponse },
+      responses: {
+        200: chatSessionResponse,
+        404: { description: 'Session not found', schema: errorResponse },
+        422: { description: 'Validation failed (the body lists each invalid field)' },
+        500: errorResponse,
+      },
     })
     documented(router.delete('/:id', [ChatsController, 'destroy']), {
       summary: 'Delete a chat session',
       tags: ['chat'],
-      responses: { 204: { description: 'Session deleted' } },
+      responses: {
+        204: { description: 'Session deleted' },
+        404: { description: 'Session not found', schema: errorResponse },
+        500: errorResponse,
+      },
     })
     documented(router.post('/:id/messages', [ChatsController, 'addMessage']), {
       summary: 'Add a message to a chat session',
@@ -406,6 +417,8 @@ router
       request: addMessageSchema,
       responses: {
         201: { description: 'The created message', schema: chatMessageResponse },
+        404: { description: 'Session not found', schema: errorResponse },
+        422: { description: 'Validation failed (the body lists each invalid field)' },
         500: errorResponse,
       },
     })

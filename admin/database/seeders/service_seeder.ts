@@ -45,6 +45,10 @@ export type ServiceSeedRecord = Omit<
  * link_color. On an installed row container_image is left alone too: it is what the
  * running container was created from, and the per-app update flow owns it. A
  * not-installed row never moves to an older version of its image (see imageTagAhead).
+ * The one exception: when a not-installed row moves to a new pin, its available_update_*
+ * pair is cleared. Uninstalling keeps it, and it was measured against the old image, so
+ * after a reinstall at the new pin it could offer an older version as an update. The
+ * nightly check measures it again once the app is installed.
  */
 export function catalogSyncUpdate(
   catalog: ServiceSeedRecord,
@@ -84,6 +88,10 @@ export function catalogSyncUpdate(
   }
   if (!existing.installed && !imageTagAhead(existing.container_image, catalog.container_image)) {
     update.container_image = catalog.container_image
+    if (catalog.container_image !== existing.container_image) {
+      update.available_update_version = null
+      update.available_update_first_seen_at = null
+    }
   }
   return update
 }
@@ -123,6 +131,20 @@ function splitImageReference(ref: string): [repository: string, tag: string] {
 function numericTagCore(tag: string): string | null {
   const core = tag.replace(/^v/, '').split('-')[0]
   return /^\d+(\.\d+)*$/.test(core) ? core : null
+}
+
+/**
+ * Give back the claims a restart cut short. An install, update, reinstall or edit claims its row
+ * by setting installation_status to 'installing' and gives it back when it ends. A restart in
+ * between leaves the claim, and the app then refuses every later install, update, reinstall and
+ * edit. Nothing can be installing while this runs: the entrypoint seeds before it starts the queue
+ * worker and the web server (install/tests/entrypoint_test.sh checks that order). An app left at
+ * 'error' by a failed install keeps it.
+ */
+export async function releaseInterruptedClaims(): Promise<void> {
+  await Service.query()
+    .where('installation_status', 'installing')
+    .update({ installation_status: 'idle' })
 }
 
 export default class ServiceSeeder extends BaseSeeder {
@@ -687,6 +709,8 @@ export default class ServiceSeeder extends BaseSeeder {
   ]
 
   async run() {
+    await releaseInterruptedClaims()
+
     const existingServices = await Service.query().select([
       'service_name',
       'is_custom',

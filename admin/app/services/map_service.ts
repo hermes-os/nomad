@@ -56,6 +56,10 @@ const DRY_RUN_MAX_BUFFER = 256 * 1024
 // Real extract of z0-5 world tiles; generous to tolerate slow/metered links
 // since a failure leaves the map grey for uncovered regions.
 const WORLD_BASEMAP_EXTRACT_TIMEOUT_MS = 5 * 60_000
+// The preflight's HEAD request returns headers only, so it gets the same 15 s as the other
+// catalog calls. Axios sets no limit by default, so a host that accepted the connection and
+// never answered held the preflight open.
+const PREFLIGHT_HEAD_TIMEOUT_MS = 15_000
 
 const PROTOMAPS_BUILDS_METADATA_URL = 'https://build-metadata.protomaps.dev/builds.json'
 const PROTOMAPS_BUILD_BASE_URL = 'https://build.protomaps.com'
@@ -303,8 +307,14 @@ export class MapService implements IMapService {
         continue
       }
 
-      downloadFilenames.push(filename)
       const filepath = join(process.cwd(), this.mapStoragePath, 'pmtiles', filename)
+      // The same file from another link (a pasted mirror link) has its own job id; both jobs
+      // would write one .tmp file.
+      if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+        logger.warn(`[MapService] ${filename} is already being downloaded, skipping.`)
+        continue
+      }
+      downloadFilenames.push(filename)
 
       await RunDownloadJob.dispatch({
         url: resource.url,
@@ -408,7 +418,11 @@ export class MapService implements IMapService {
     }
 
     const filepath = join(process.cwd(), this.mapStoragePath, 'pmtiles', filename)
-
+    // Another link to the same file (a fresh presigned link) has its own job id; both jobs
+    // would write one .tmp file.
+    if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+      throw new Error(`Download already in progress for ${filename}`)
+    }
 
     // First, ensure base assets are present - regions depend on them
     const baseAssetsExist = await this.ensureBaseAssets()
@@ -464,7 +478,7 @@ export class MapService implements IMapService {
 
       // Perform a HEAD request to get the content length
       const { default: axios } = await import('axios')
-      const response = await axios.head(url)
+      const response = await axios.head(url, { timeout: PREFLIGHT_HEAD_TIMEOUT_MS })
 
       if (response.status !== 200) {
         throw new Error(`Failed to fetch file info: ${response.status} ${response.statusText}`)
@@ -583,11 +597,21 @@ export class MapService implements IMapService {
     return this.worldBasemapInFlight
   }
 
-  /** Download the style/sprite/font base assets if missing. Does not touch the world basemap. */
+  /**
+   * Download the style/sprite/font base assets if missing. Does not touch the world basemap.
+   * A failed download (usually no internet) answers false, so the maps pages render their
+   * missing-assets alert instead of a 500. The explicit download endpoint calls
+   * downloadBaseAssets() itself, so it still reports the failure.
+   */
   private async ensureBaseAssetFiles(): Promise<boolean> {
     const exists = await this.checkBaseAssetsExist()
     if (exists) return true
-    return this.downloadBaseAssets()
+    try {
+      return await this.downloadBaseAssets()
+    } catch (err) {
+      logger.warn(`[MapService] Base map assets are missing and could not be downloaded: ${err}`)
+      return false
+    }
   }
 
   private async _setupWorldBasemap(): Promise<void> {
@@ -791,7 +815,9 @@ export class MapService implements IMapService {
   async downloadGlobalMap(): Promise<{ filename: string; jobId?: string }> {
     const info = await this.getGlobalMapInfo()
 
-    const existing = await RunDownloadJob.getByUrl(info.url)
+    // Active jobs only: a download that failed for good stays in the queue, and would otherwise
+    // refuse every retry as in progress.
+    const existing = await RunDownloadJob.getActiveByUrl(info.url)
     if (existing) {
       throw new Error(`Download already in progress for URL ${info.url}`)
     }
@@ -802,6 +828,10 @@ export class MapService implements IMapService {
     // Prevent path traversal — resolved path must stay within the storage directory
     if (!filepath.startsWith(basePath + sep)) {
       throw new Error('Invalid filename')
+    }
+    // The same build file from a pasted link has its own job id; both jobs would write one .tmp.
+    if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+      throw new Error(`Download already in progress for ${info.key}`)
     }
 
     // First, ensure base assets are present - the global map depends on them

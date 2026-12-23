@@ -262,7 +262,7 @@ export class RunDownloadJob {
                     const outcome = await ragService.reconcileReplacedContentFile({
                       oldFilePath: oldFilePath!,
                       newFilePath: filepath,
-                      fileName: url.split('/').pop() || '',
+                      fileName: basename(filepath),
                     })
                     console.log(
                       `[RunDownloadJob] KB reconciliation for replaced ${filepath}: ${outcome}`
@@ -303,7 +303,7 @@ export class RunDownloadJob {
                   } else {
                     try {
                       await EmbedFileJob.dispatch({
-                        fileName: url.split('/').pop() || '',
+                        fileName: basename(filepath),
                         filePath: filepath,
                       })
                     } catch (error) {
@@ -393,6 +393,22 @@ export class RunDownloadJob {
       // May already be gone
     }
     return undefined
+  }
+
+  /**
+   * A download in an active state (active, waiting, delayed) that writes `filepath`, whatever
+   * its URL. Job ids hash the URL, so another link to the same file (a fresh presigned link,
+   * another mirror) passes getActiveByUrl, and two jobs would then append to the same `.tmp`
+   * file at once and leave a corrupt download.
+   */
+  static async getActiveByFilepath(filepath: string): Promise<Job | undefined> {
+    const queue = QueueService.getInstance().getQueue(this.queue)
+    const target = resolve(filepath)
+    const jobs = await queue.getJobs(['active', 'waiting', 'delayed'])
+    // getJobs can hand back an empty slot for a job removed while it was listing.
+    return jobs.find(
+      (job) => typeof job?.data?.filepath === 'string' && resolve(job.data.filepath) === target
+    )
   }
 
   static async dispatch(params: RunDownloadJobParams) {

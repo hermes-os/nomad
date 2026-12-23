@@ -126,15 +126,44 @@ test.group('catalogSyncUpdate', () => {
     assert.equal(update.ui_location, '21434')
   })
 
-  test('never writes the columns the user or the machine owns', ({ assert }) => {
-    for (const installed of [true, false]) {
+  test('never writes the columns the user or the machine owns while the image stays', ({
+    assert,
+  }) => {
+    for (const [installed, image] of [
+      // An installed row keeps the image its container runs.
+      [true, 'ollama/ollama:0.15.2'],
+      // A not-installed row already at the pin, or ahead of it.
+      [false, 'ollama/ollama:0.33.3'],
+      [false, 'ollama/ollama:0.40.0'],
+    ] as const) {
       const update = catalogSyncUpdate(catalog, {
         installed,
         container_config: config('11434'),
         ui_location: '/chat',
-        container_image: 'ollama/ollama:0.15.2',
+        container_image: image,
       })
-      for (const column of USER_OWNED) assert.notProperty(update, column)
+      for (const column of USER_OWNED) assert.notProperty(update, column, image)
+    }
+  })
+
+  test('a not-installed row that moves to a new pin drops the update recorded against the old image', ({
+    assert,
+  }) => {
+    // Installed at 0.15.2, the nightly check recorded 0.20.0, then the app was uninstalled, which
+    // keeps both. Once the row moves to 0.33.3, that record would offer "Update to 0.20.0" after
+    // a reinstall: an older image on data 0.33.3 has already migrated.
+    const update = catalogSyncUpdate(catalog, {
+      installed: false,
+      container_config: config('11434'),
+      ui_location: '/chat',
+      container_image: 'ollama/ollama:0.15.2',
+    })
+
+    assert.equal(update.container_image, 'ollama/ollama:0.33.3')
+    assert.isNull(update.available_update_version)
+    assert.isNull(update.available_update_first_seen_at)
+    for (const column of USER_OWNED.filter((c) => !c.startsWith('available_update_'))) {
+      assert.notProperty(update, column)
     }
   })
 

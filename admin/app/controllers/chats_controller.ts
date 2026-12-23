@@ -43,8 +43,9 @@ export default class ChatsController {
 
   /**
    * The session a route param names, or null when the id is not a positive integer or
-   * no such row exists. ChatService swallows E_ROW_NOT_FOUND and rethrows a plain Error,
-   * so the controller resolves the row itself to answer 404 rather than 500.
+   * no such row exists. Resolved before ChatService runs so every route answers 404 for a
+   * missing session; the catch-alls below would answer 500 for the E_ROW_NOT_FOUND that
+   * ChatService passes through.
    */
   private async findSession(id: string): Promise<ChatSession | null> {
     const sessionId = Number(id)

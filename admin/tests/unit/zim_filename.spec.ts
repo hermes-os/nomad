@@ -85,3 +85,15 @@ test('isWikipediaSelectorFile matches selector options across release dates only
   assert.equal(isWikipediaSelectorFile('wikipedia_en_simple_all_nopic_2026-01.zim', options), false)
   assert.equal(isWikipediaSelectorFile('wikipedia_en_all_maxi_2026-05.zim', []), false)
 })
+
+test('isWikipediaSelectorFile reads an option by the name its download saves', async () => {
+  const { isWikipediaSelectorFile } = await import('../../app/utils/zim_filename.js')
+  // A presigned mirror link: the query string is not part of the saved name.
+  const presigned = ['https://mirror.lan/zim/wikipedia_en_all_maxi_2026-01.zim?X-Amz-Signature=abc']
+  assert.equal(isWikipediaSelectorFile('wikipedia_en_all_maxi_2026-05.zim', presigned), true)
+  // A percent-encoded link is saved under its decoded, sanitised name.
+  const encoded = ['https://mirror.lan/zim/my%20wiki_2026-01.zim']
+  assert.equal(isWikipediaSelectorFile('my_wiki_2026-05.zim', encoded), true)
+  // A link that names no file matches nothing, not even an empty name.
+  assert.equal(isWikipediaSelectorFile('', ['https://mirror.lan/zim/']), false)
+})

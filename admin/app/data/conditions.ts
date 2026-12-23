@@ -45,6 +45,7 @@ export const CONDITIONS_FILE: ConditionsFile = {
         "muscle aches",
         "backache",
         "arthritis",
+        "osteoarthritis",
         "joint pain",
         "minor pain of arthritis"
       ]

@@ -451,10 +451,12 @@ export class IngestDrugDataJob {
     // dynamic import — there is NO `parser`/`pick`/`streamArray` named export, so
     // destructuring those silently yielded `undefined`. Calling an undefined
     // "factory" then threw inside the yauzl openReadStream callback (not a
-    // promise), the process-level backstop swallowed the uncaughtException, the
-    // streamIngestPart promise never settled, and the 90s watchdog fired in a
-    // retry loop with zero records. THIS was the real ingest hang. Validate the
-    // imports here so any future interop slip fails loud in the async body.
+    // promise). The worker used to swallow that uncaughtException, so the
+    // streamIngestPart promise never settled and the 90s watchdog fired in a
+    // retry loop with zero records: the real ingest hang. The worker now logs an
+    // uncaught exception and exits (installWorkerCrashHandlers), which stops
+    // every queue until the container restarts. Validate the imports here so any
+    // future interop slip fails loud in the async body, as one failed job.
     if (
       typeof createParser !== 'function' ||
       typeof createPick !== 'function' ||

@@ -357,11 +357,11 @@ You are the assistant on Nomad, an offline appliance that may be used in emergen
 - Format answers in GitHub-flavored markdown for readability: **bold** for emphasis, lists, ## headers for long answers, tables for structured data, and code blocks with a language identifier.
 `,
   /**
-   * Goes after `default`, and only on a Nomad whose FDA drug dataset is
-   * installed (DrugReferenceService.rowCount() > 0). Without the dataset the Home
-   * entry does not exist and the page offers nothing but the 1.7 GB download, so
-   * pointing a user there, possibly offline in an emergency, would send them
-   * nowhere.
+   * RagPipelineService sends this as its own block right after `default`, and
+   * only on a Nomad whose FDA drug dataset is installed
+   * (DrugReferenceService.hasRows()). Without the dataset the Home entry does not
+   * exist and the page offers nothing but the 1.7 GB download, so pointing a user
+   * there, possibly offline in an emergency, would send them nowhere.
    */
   drug_reference: `
 This Nomad has an offline Drug Reference (Home > Drug Reference) built from FDA drug labels, with a guide that matches common situations to over-the-counter options. For drug names, doses, interactions and warnings, point the user there and to the product label.
@@ -377,7 +377,7 @@ KNOWLEDGE BASE PASSAGES>>>
 
 HOW TO ANSWER:
 1. If the passages answer the question, answer from them, directly and specifically, and
-   name the article you used (the title after the passage number, if there is one).
+   name the source you used (the title after the passage number, if there is one).
 2. If they do not, begin with the line "Not in your Knowledge Base; from general knowledge:"
    and give your best general answer. Do not apologize.
 3. Do not quote the bracket labels ("Context 1") or describe the search.

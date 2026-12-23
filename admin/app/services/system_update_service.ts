@@ -3,13 +3,7 @@ import { readFileSync, existsSync } from 'fs'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import KVStore from '#models/kv_store'
-
-interface UpdateStatus {
-  stage: 'idle' | 'starting' | 'pulling' | 'pulled' | 'recreating' | 'complete' | 'error'
-  progress: number
-  message: string
-  timestamp: string
-}
+import type { SystemUpdateStatus } from '../../types/system.js'
 
 /**
  * Tags the sidecar may be asked to install: `latest`, or a release tag such as
@@ -94,7 +88,7 @@ export class SystemUpdateService {
     }
   }
 
-  getUpdateStatus(): UpdateStatus | null {
+  getUpdateStatus(): SystemUpdateStatus | null {
     try {
       if (!existsSync(SystemUpdateService.STATUS_FILE)) {
         return {
@@ -106,7 +100,7 @@ export class SystemUpdateService {
       }
 
       const statusContent = readFileSync(SystemUpdateService.STATUS_FILE, 'utf-8')
-      return JSON.parse(statusContent) as UpdateStatus
+      return JSON.parse(statusContent) as SystemUpdateStatus
     } catch (error) {
       logger.error('[SystemUpdateService]: Failed to read update status:', error)
       return null

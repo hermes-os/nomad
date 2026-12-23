@@ -23,7 +23,6 @@ import {
   getFileStatsIfExists,
   listDirectoryContents,
   resolveWithinDirectory,
-  sanitizeFilename,
   ZIM_STORAGE_PATH,
 } from '../utils/fs.js'
 import { join } from 'path'
@@ -42,7 +41,7 @@ import { RagService } from './rag_service.js'
 import { OllamaService } from './ollama_service.js'
 import type { CategoryWithStatus } from '../../types/collections.js'
 import CustomLibrarySource from '#models/custom_library_source'
-import { assertNotPrivateUrl } from '#validators/common'
+import { assertNotPrivateUrl, filenameFromUrl } from '#validators/common'
 import { resolveZimDownload } from '../utils/zim_download_resolution.js'
 import { getHostedContentHeaders } from '../utils/hosted_content_auth.js'
 import { KIWIX_CATALOG_BASE_URL } from '../../constants/kiwix.js'
@@ -56,32 +55,14 @@ const ZIM_MIME_TYPES = ['application/x-zim', 'application/x-openzim', 'applicati
 const KIWIX_REQUEST_TIMEOUT_MS = 15000
 
 /**
- * The on-disk filename for a remote ZIM URL: the last segment of the URL's *path*,
- * percent-decoded and sanitised, or null when the path does not name a `.zim` file.
- *
- * Derived from the parsed pathname, never from the raw string, so a query string or
- * fragment can never become part of the name. `https://mirror/x.zim?X-Amz-Signature=abc`
- * used to be written as `x.zim?X-Amz-Signature=abc` (which the library then ignored, as
- * it does not end in .zim) and `https://mirror/x.zim#/foo.zim.tmp` as `foo.zim.tmp`,
- * which the download job treats as the resumable partial of `foo.zim`.
+ * The on-disk filename for a remote ZIM URL: filenameFromUrl's name (the last segment of
+ * the URL path, percent-decoded and sanitised, never the query string or fragment), or
+ * null when that does not name a `.zim` file. Only the `.zim` rule is added here, so ZIM
+ * and map downloads name their files the same way.
  */
 export function zimFilenameFromUrl(url: string): string | null {
-  let pathname: string
-  try {
-    pathname = new URL(url).pathname
-  } catch {
-    return null
-  }
-  const last = pathname.split('/').pop() ?? ''
-  let decoded = last
-  try {
-    decoded = decodeURIComponent(last)
-  } catch {
-    // Malformed percent-encoding: keep the raw segment, sanitisation below handles it.
-  }
-  const filename = sanitizeFilename(decoded)
-  if (filename === '.zim' || !filename.endsWith('.zim')) return null
-  return filename
+  const filename = filenameFromUrl(url)
+  return filename && filename !== '.zim' && filename.endsWith('.zim') ? filename : null
 }
 
 /**
@@ -220,8 +201,10 @@ export class ZimService {
 
         // downloadLink['href'] ends with .meta4; strip that to get the actual .zim URL.
         const download_url = downloadLink['href'].substring(0, downloadLink['href'].length - 6)
-        const file_name = download_url.split('/').pop() || `${entry.title}.zim`
-        if (existingKeys.has(file_name)) continue
+        // The name downloadRemote would save it under, so an installed book is recognised
+        // when its link is percent-encoded. A link that names no .zim cannot be downloaded.
+        const file_name = zimFilenameFromUrl(download_url)
+        if (!file_name || existingKeys.has(file_name)) continue
         if (seenIds.has(entry.id)) continue
         seenIds.add(entry.id)
 
@@ -328,6 +311,10 @@ export class ZimService {
     }
 
     const filepath = join(process.cwd(), ZIM_STORAGE_PATH, filename)
+    // Another link to the same file has its own job id; both jobs would write one .tmp file.
+    if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+      throw new Error(`A download of ${filename} is already in progress`)
+    }
 
     // Parse resource metadata for the download job
     const resourceMetadata = resource
@@ -461,8 +448,14 @@ export class ZimService {
       const filename = zimFilenameFromUrl(resolved.url)
       if (!filename) continue
 
-      downloadFilenames.push(filename)
       const filepath = join(process.cwd(), ZIM_STORAGE_PATH, filename)
+      // The same file from another link (the catalog's latest vs. the manifest's, a pasted
+      // mirror link) has its own job id; both jobs would write one .tmp file.
+      if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+        logger.warn(`[ZimService] ${filename} is already being downloaded, skipping.`)
+        continue
+      }
+      downloadFilenames.push(filename)
 
       await RunDownloadJob.dispatch({
         url: resolved.url,
@@ -726,7 +719,7 @@ export class ZimService {
       if (manifest) {
         const spec = manifest.spec_data as { options: Array<{ id: string; url: string | null }> }
         const matchedOption = spec.options.find(
-          (opt) => opt.url && opt.url.split('/').pop() === filename
+          (opt) => !!opt.url && zimFilenameFromUrl(opt.url) === filename
         )
         if (matchedOption && matchedOption.url) {
           const existing = await WikipediaSelection.query().first()
@@ -992,6 +985,10 @@ export class ZimService {
     }
 
     const filepath = join(process.cwd(), ZIM_STORAGE_PATH, filename)
+    // The same file from another link has its own job id; both jobs would write one .tmp file.
+    if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+      return { success: false, message: 'Download already in progress' }
+    }
 
     // Update or create selection record to show downloading status
     let selection: WikipediaSelection

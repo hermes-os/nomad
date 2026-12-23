@@ -1,4 +1,5 @@
 import { ContextWindowService } from '#services/context_window_service'
+import { DrugReferenceService } from '#services/drug_reference_service'
 import { NomadMdService } from '#services/nomad_md_service'
 import { OllamaService } from '#services/ollama_service'
 import { RagService } from '#services/rag_service'
@@ -45,7 +46,8 @@ export class RagPipelineService {
     private nomadMdService: NomadMdService,
     private contextWindowService: ContextWindowService,
     private tokenCalibration: TokenCalibrationService,
-    private relevanceJudge: RelevanceJudgeService
+    private relevanceJudge: RelevanceJudgeService,
+    private drugReference: DrugReferenceService = new DrugReferenceService()
   ) {}
 
   /**
@@ -71,6 +73,12 @@ export class RagPipelineService {
     if (callerSystem.length === 0) {
       logger.debug('[RagPipeline] Injecting system prompt')
       systemBlocks.push({ role: 'system', content: SYSTEM_PROMPTS.default })
+      // Its own block after the default, only where the FDA dataset is installed: without
+      // it there is no Drug Reference to point a user to. planPrompt counts it as fixed.
+      // Evals skip it, as they skip Nomad.md, so a score does not depend on the machine.
+      if (!opts.skipDrugReference && (await this.drugReference.hasRows())) {
+        systemBlocks.push({ role: 'system', content: SYSTEM_PROMPTS.drug_reference })
+      }
     }
 
     // The user-managed Nomad.md goes in front of the formatting prompt so the

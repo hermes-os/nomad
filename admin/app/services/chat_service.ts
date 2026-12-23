@@ -226,6 +226,12 @@ export class ChatService {
     }
   }
 
+  /**
+   * Logs a failure and rethrows the original error, as addMessage and deleteSession do, so
+   * a missing session reaches the caller as E_ROW_NOT_FOUND and the caller decides what it
+   * means (ChatsController answers 404). The log stays because the streaming chat path
+   * saves messages without logging a failure itself.
+   */
   async updateSession(sessionId: number, data: { title?: string; model?: string }) {
     try {
       const session = await ChatSession.findOrFail(sessionId)
@@ -251,7 +257,7 @@ export class ChatService {
           error instanceof Error ? error.message : error
         }`
       )
-      throw new Error('Failed to update chat session')
+      throw error
     }
   }
 
@@ -262,6 +268,10 @@ export class ChatService {
     sources?: ChatSource[]
   ) {
     try {
+      // The session first: for a missing one the insert below would fail on the foreign key,
+      // with an error that does not say the session is missing.
+      const session = await ChatSession.findOrFail(sessionId)
+
       const message = await ChatMessage.create({
         session_id: sessionId,
         role,
@@ -270,7 +280,6 @@ export class ChatService {
       })
 
       // Update session's updated_at timestamp
-      const session = await ChatSession.findOrFail(sessionId)
       session.updated_at = DateTime.now()
       await session.save()
 
@@ -287,7 +296,7 @@ export class ChatService {
           error instanceof Error ? error.message : error
         }`
       )
-      throw new Error('Failed to add message')
+      throw error
     }
   }
 
@@ -302,7 +311,7 @@ export class ChatService {
           error instanceof Error ? error.message : error
         }`
       )
-      throw new Error('Failed to delete chat session')
+      throw error
     }
   }
 

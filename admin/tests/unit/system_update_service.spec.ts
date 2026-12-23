@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import KVStore from '#models/kv_store'
@@ -111,5 +111,27 @@ test.group('SystemUpdateService image tag validation', () => {
 
     assert.isTrue(result.success, result.message)
     assert.equal(JSON.parse(request!).target_tag, 'v1.36.0-rc.1')
+  })
+})
+
+test.group('SystemUpdateService status', () => {
+  test('reports the pruning stage the updater writes after recreating containers', ({ assert }) => {
+    // Typed as what getUpdateStatus returns, so this compiles only while that type knows every
+    // stage the update page does (it is the shared SystemUpdateStatus).
+    const pruning: ReturnType<SystemUpdateService['getUpdateStatus']> = {
+      stage: 'pruning',
+      progress: 97,
+      message: 'Reclaiming disk from old images...',
+      timestamp: '2026-12-23T00:00:00.000Z',
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'nomad-update-shared-'))
+    const restoreDir = useSharedDir(dir)
+    try {
+      writeFileSync(join(dir, 'update-status'), JSON.stringify(pruning))
+      assert.deepEqual(new SystemUpdateService().getUpdateStatus(), pruning)
+    } finally {
+      restoreDir()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

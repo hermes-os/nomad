@@ -21,6 +21,7 @@ import env from '#start/env'
 import KVStore from '#models/kv_store'
 import { KV_STORE_SCHEMA, KVStoreKey } from '../../types/kv_store.js'
 import { isNewerVersion } from '../utils/version.js'
+import { validateSettingValue } from '#validators/settings'
 import {
   classifyGpuVendor,
   findUnacceleratedGpuVendor,
@@ -50,12 +51,18 @@ export type ServiceContainerStatus = { service_name: string; status: string }
  * Link tiles are shortcuts with no container behind them, so reconciliation does not
  * apply to them either; without that exemption they are marked not-installed on the
  * next sync and vanish from the dashboard.
+ *
+ * A row an install, update, reinstall or edit has claimed ('installing') is kept too. Its
+ * container is mid-change: not created yet, or renamed aside to `<name>_old` while the new one
+ * is built. Reconciling it would also write 'idle' over the claim and let a second operation
+ * take the row. The operation sets the row when it finishes.
  */
 export function decideInstalledSync(
-  service: Pick<Service, 'service_name' | 'installed' | 'is_link_tile'>,
+  service: Pick<Service, 'service_name' | 'installed' | 'is_link_tile' | 'installation_status'>,
   statuses: ReadonlyArray<Pick<ServiceContainerStatus, 'service_name'>> | null
 ): 'keep' | 'mark_installed' | 'mark_not_installed' {
   if (statuses === null || service.is_link_tile) return 'keep'
+  if (service.installation_status === 'installing') return 'keep'
   const containerExists = statuses.some((s) => s.service_name === service.service_name)
   if (service.installed && !containerExists) return 'mark_not_installed'
   if (!service.installed && containerExists) return 'mark_installed'
@@ -65,6 +72,8 @@ export function decideInstalledSync(
 @inject()
 export class SystemService {
   private static appVersion: string | null = null
+  // getAppVersion runs on every page render: an unreadable version.json is reported once.
+  private static appVersionErrorLogged = false
   private static diskInfoFile = '/storage/nomad-disk-info.json'
 
   constructor(private dockerService: DockerService) {}
@@ -94,7 +103,21 @@ export class SystemService {
     // connectivity checks at a specific endpoint), then the UI-configurable value
     // stored in KVStore, and finally the built-in defaults.
     const envTestUrl = env.get('INTERNET_STATUS_TEST_URL')?.trim()
-    const kvTestUrl = (await KVStore.getValue('system.internetStatusTestUrl'))?.trim()
+    const storedTestUrl = await KVStore.getValue('system.internetStatusTestUrl')
+    let kvTestUrl = storedTestUrl?.trim()
+    // The server fetches the stored URL itself, so it must still pass the settings rule (http or
+    // https, no loopback or link-local host; LAN hosts are fine): a value saved before that rule
+    // existed is still stored.
+    const kvTestUrlProblem =
+      !envTestUrl && kvTestUrl
+        ? validateSettingValue('system.internetStatusTestUrl', kvTestUrl)
+        : null
+    if (kvTestUrlProblem) {
+      logger.warn(
+        `Ignoring the stored internet status test URL ${kvTestUrl}: ${kvTestUrlProblem} Falling back to default URLs.`
+      )
+      kvTestUrl = undefined
+    }
     const customTestUrl = envTestUrl || kvTestUrl
 
     // If a custom test URL is provided and valid, use it exclusively.
@@ -420,7 +443,10 @@ export class SystemService {
       this.appVersion = version
       return version
     } catch (error) {
-      logger.error('Error getting app version:', error)
+      if (!this.appVersionErrorLogged) {
+        this.appVersionErrorLogged = true
+        logger.error({ err: error }, 'Could not read version.json; reporting version 0.0.0')
+      }
       return '0.0.0'
     }
   }
@@ -787,7 +813,8 @@ export class SystemService {
       return {
         success: false,
         updateAvailable: false,
-        currentVersion: '',
+        // The running version is known even when the release feed is not.
+        currentVersion: SystemService.getAppVersion(),
         latestVersion: '',
         message: `Failed to check latest version: ${error instanceof Error ? error.message : error}`,
       }

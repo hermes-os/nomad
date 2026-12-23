@@ -307,9 +307,10 @@ export class AutoUpdateService {
       logger.warn(`[AutoUpdateService] Could not check active downloads: ${error.message}`)
     }
 
-    // 4. No app (container) install/update in progress.
+    // 4. No app (container) install/update in progress. Only 'installing': a failed install
+    // leaves its app at 'error' until a later install succeeds, and that is nothing in progress.
     try {
-      const installing = await Service.query().whereNot('installation_status', 'idle')
+      const installing = await Service.query().where('installation_status', 'installing')
       if (installing.length > 0) {
         blockers.push({
           reason: `${installing.length} app install/update(s) in progress`,

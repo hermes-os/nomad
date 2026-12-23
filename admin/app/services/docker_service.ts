@@ -28,6 +28,8 @@ import { BROADCAST_CHANNELS } from '../../constants/broadcast.js'
 import { KIWIX_LIBRARY_CMD } from '../../constants/kiwix.js'
 import { DEFAULT_OLLAMA_CONTEXT_LENGTH } from '../../constants/ollama.js'
 import { withLogRotation } from '../utils/log_rotation.js'
+import { isNewerVersion } from '../utils/version.js'
+import { carryOllamaRuntime, type OllamaRuntime } from './ollama_compute.js'
 
 // Written by install_nomad.sh with the host AMD GPU's gfx target.
 const AMD_GFX_MARKER_PATH = '/app/storage/.nomad-amd-gfx'
@@ -317,20 +319,8 @@ export class DockerService {
       }
     }
 
-    // The row says not installed but a container with this name exists (created out of
-    // band, or the row was reset by hand). Creating another would fail on the name
-    // conflict and the failure cleanup would force-remove the existing container, so
-    // refuse here and let the next status sync mark the row installed instead.
-    if (await this._checkIfServiceContainerExists(serviceName)) {
-      this.invalidateServicesStatusCache()
-      return {
-        success: false,
-        message: `A container named ${serviceName} already exists. Reload the page to manage it.`,
-      }
-    }
-
-    // Double-check with in-memory tracking (race condition protection). No await between
-    // this check and the add() below, so the two happen in the same tick.
+    // In-memory tracking only covers this DockerService instance, and each request builds its
+    // own, so it is a fast path, not the guard. The claim below is.
     if (this.activeInstallations.has(serviceName)) {
       return {
         success: false,
@@ -338,12 +328,51 @@ export class DockerService {
       }
     }
 
-    // Mark installation as in progress
-    this.activeInstallations.add(serviceName)
-    service.installation_status = 'installing'
-    await service.save()
-
+    // Parsed before the claim, so a stored config that is not valid JSON leaves nothing to give back.
     const containerConfig = this._parseContainerConfig(service.container_config)
+
+    // Claim the row before any Docker call, so of two requests that both passed the checks above
+    // only one installs. The loser's create would otherwise fail on the name conflict, and its
+    // failure cleanup would remove the winner's container.
+    if (!(await this._claimRow(serviceName, false))) {
+      return {
+        success: false,
+        message: `Service ${serviceName} installation is already in progress`,
+      }
+    }
+
+    try {
+      // The instance still holds the old status; _createContainer saves 'idle' back over the
+      // claim, which Lucid skips as unchanged unless the instance knows about it.
+      await service.refresh()
+
+      // The row says not installed but a container with this name exists (created out of
+      // band, or the row was reset by hand). Creating another would fail on the name
+      // conflict and the failure cleanup would force-remove the existing container, so
+      // refuse here, release the claim, and let the next status sync mark the row installed.
+      if (await this._checkIfServiceContainerExists(serviceName)) {
+        await this._releaseRow(serviceName)
+        this.invalidateServicesStatusCache()
+        return {
+          success: false,
+          message: `A container named ${serviceName} already exists. Reload the page to manage it.`,
+        }
+      }
+    } catch (error: any) {
+      // No install started, so give the claim back. Nothing else would, and the row would refuse
+      // every later install as already in progress.
+      await this._releaseRow(serviceName)
+      logger.error(
+        { err: error },
+        `[DockerService] Could not start the installation of ${serviceName}`
+      )
+      return {
+        success: false,
+        message: `Could not start the installation of ${serviceName}. Check the server logs for details.`,
+      }
+    }
+
+    this.activeInstallations.add(serviceName)
 
     // Execute installation asynchronously and handle cleanup
     this._createContainer(service, containerConfig).catch(async (error) => {
@@ -354,6 +383,38 @@ export class DockerService {
     return {
       success: true,
       message: `Service ${serviceName} installation initiated successfully. You can receive updates via server-sent events.`,
+    }
+  }
+
+  /**
+   * Claim a service row before an install, update, reinstall or edit touches its container: one
+   * conditional UPDATE to 'installing', so of two requests that both read the row as free only one
+   * gets it. Each request builds its own DockerService and the queue worker runs app auto-updates
+   * in another process, so activeInstallations cannot do this. `installed` narrows the claim to
+   * rows in that state. True when this call took the row. A claim that a restart cut short is
+   * given back at the next start (releaseInterruptedClaims in the service seeder).
+   */
+  private async _claimRow(serviceName: string, installed?: boolean): Promise<boolean> {
+    const query = Service.query()
+      .where('service_name', serviceName)
+      .whereNot('installation_status', 'installing')
+    if (installed !== undefined) query.where('installed', installed)
+    const [changed] = await query.update({ installation_status: 'installing' })
+    return Number(changed) === 1
+  }
+
+  /**
+   * Give back a claim that no _createContainer run took over: 'installing' becomes 'idle'. It runs
+   * on the way out of failures, so it logs instead of throwing.
+   */
+  private async _releaseRow(serviceName: string): Promise<void> {
+    try {
+      await Service.query()
+        .where('service_name', serviceName)
+        .where('installation_status', 'installing')
+        .update({ installation_status: 'idle' })
+    } catch (error: any) {
+      logger.error({ err: error }, `[DockerService] Could not release the claim on ${serviceName}`)
     }
   }
 
@@ -384,10 +445,17 @@ export class DockerService {
         }
       }
 
-      // Mark as installing to prevent concurrent operations
+      // Claim the row as an install does, to prevent concurrent operations: this run removes the
+      // container and volumes that an update or edit (another tab, or the queue worker's
+      // auto-update) may be working on. Step 4 saves 'installing' onto the instance, so the
+      // later saves of 'idle' or 'error' are written.
+      if (!(await this._claimRow(serviceName))) {
+        return {
+          success: false,
+          message: `Service ${serviceName} installation is already in progress`,
+        }
+      }
       this.activeInstallations.add(serviceName)
-      service.installation_status = 'installing'
-      await service.save()
 
       this._broadcast(
         serviceName,
@@ -600,30 +668,34 @@ export class DockerService {
    * (rather than only the current env, and short-circuiting when env == root) means
    * the documented "set NOMAD_STORAGE_PATH and relocate the volume" path also fixes
    * those frozen-prefix apps instead of leaving them mounting an empty directory.
-   * Idempotent: binds already under `root` match no other prefix and are left alone.
+   * Idempotent: a bind is matched against `root` and the seeded roots together, and the
+   * longest match wins, so a bind already under `root` is left alone even when `root` sits
+   * below a seeded root (storage moved to /opt/nomad/storage/disk2: a bind under disk2 must
+   * not become .../disk2/disk2/...). A seeded root below `root` (a stale NOMAD_STORAGE_PATH
+   * inside the real root) still wins for the binds under it and is rewritten.
    */
   private async _applyHostStorageRoot(containerConfig: any): Promise<void> {
     const binds: string[] | undefined = containerConfig?.HostConfig?.Binds
     if (!binds?.length) return
     const root = await this._resolveHostStorageRoot()
-    // Known host-side prefixes a seeded/frozen bind might carry. Exclude `root` itself
-    // so binds already pointing at the resolved location are never rewritten.
+    // Known host-side prefixes a seeded/frozen bind might carry.
     const seededRoots = [
       env.get('NOMAD_STORAGE_PATH', DockerService.DEFAULT_HOST_STORAGE_ROOT),
       DockerService.DEFAULT_HOST_STORAGE_ROOT,
     ].filter((r) => r !== root)
     if (!seededRoots.length) return
+    const prefixes = [root, ...seededRoots]
     containerConfig.HostConfig.Binds = binds.map((b) => {
       // bind format: "<hostSrc>:<containerDest>[:opts]" — hostSrc is a Linux abs path.
       const firstColon = b.indexOf(':')
       if (firstColon < 0) return b
       const hostSrc = b.slice(0, firstColon)
       const rest = b.slice(firstColon) // includes leading ':'
-      const seededRoot = seededRoots.find(
-        (r) => hostSrc === r || hostSrc.startsWith(r + '/')
-      )
-      if (seededRoot) {
-        return `${root}${hostSrc.slice(seededRoot.length)}${rest}`
+      const longest = prefixes
+        .filter((r) => hostSrc === r || hostSrc.startsWith(r + '/'))
+        .reduce<string | null>((best, r) => (best && best.length >= r.length ? best : r), null)
+      if (longest && longest !== root) {
+        return `${root}${hostSrc.slice(longest.length)}${rest}`
       }
       return b
     })
@@ -831,6 +903,8 @@ export class DockerService {
         }
       }
 
+      // An edit carries these over from the running container, by the keys in
+      // OLLAMA_INSTALL_ENV_KEYS (ollama_compute.ts): keep that list in step with this one.
       const ollamaEnv: string[] = []
       if (service.service_name === SERVICE_NAMES.OLLAMA) {
         ollamaEnv.push('OLLAMA_NO_CLOUD=1')
@@ -1751,6 +1825,8 @@ export class DockerService {
     serviceName: string,
     targetVersion: string
   ): Promise<{ success: boolean; message: string }> {
+    // Set once this run has marked the row 'installing', so only this run clears it below.
+    let claimed = false
     try {
       const service = await Service.query().where('service_name', serviceName).first()
       if (!service) {
@@ -1759,22 +1835,37 @@ export class DockerService {
       if (!service.installed) {
         return { success: false, message: `Service ${serviceName} is not installed` }
       }
+      // Only forward, by the comparison the update dialog's version list uses. A stored
+      // available_update_version can name an older tag (recorded before an uninstall and a
+      // catalog pin move), and an older image on data a newer one has migrated is not supported
+      // by Jellyfin, Kolibri or Vaultwarden, among others.
+      const image = service.container_image
+      const tagColon = image.lastIndexOf(':')
+      const currentTag = tagColon > image.lastIndexOf('/') ? image.slice(tagColon + 1) : 'latest'
+      if (!isNewerVersion(targetVersion, currentTag)) {
+        return {
+          success: false,
+          message: `Version ${targetVersion} is not newer than the installed ${currentTag}. Updates only move forward.`,
+        }
+      }
       if (this.activeInstallations.has(serviceName)) {
         return { success: false, message: `Service ${serviceName} already has an operation in progress` }
       }
-      // DB-level guard mirrors the install path. Unlike the in-memory Set above, this survives a
-      // page reload and is visible to other clients, so a second Update click (or one from another
-      // tab) is rejected cleanly instead of racing two updateContainer runs into Docker 304/400
-      // errors (stop/rename on a container the first run already moved).
-      if (service.installation_status === 'installing') {
-        return { success: false, message: `Service ${serviceName} already has an update in progress` }
+      // DB-level guard mirrors the install path: the row is claimed with one conditional UPDATE.
+      // Unlike the in-memory Set above, this survives a page reload and holds across requests and
+      // the queue worker's auto-update, so a second Update click (from another tab, or during an
+      // auto-update) is rejected cleanly instead of racing two updateContainer runs into Docker
+      // 304/400 errors (stop/rename on a container the first run already moved). The flag also
+      // lets the Apps page durably disable the Update button while the (often multi-GB,
+      // multi-minute) pull runs. Cleared in the finally below.
+      claimed = await this._claimRow(serviceName, true)
+      if (!claimed) {
+        return {
+          success: false,
+          message: `Service ${serviceName} already has an update in progress`,
+        }
       }
-
       this.activeInstallations.add(serviceName)
-      // Persist the in-progress flag so the Apps page can durably disable the Update button while
-      // the (often multi-GB, multi-minute) pull runs. Cleared in the finally below.
-      service.installation_status = 'installing'
-      await service.save()
 
       // newImage = the semver tag we record in the DB after the update (e.g. ollama/ollama:0.23.2).
       // runtimeImage = the tag we actually pull and run. For AMD-on-Ollama these diverge: we run
@@ -2054,20 +2145,12 @@ export class DockerService {
       logger.error({ err: error }, `[DockerService] Update failed for ${serviceName}`)
       return { success: false, message: 'Update failed. Check server logs for details.' }
     } finally {
-      // Always clear the in-progress flag we set above, on every exit path (success, rollback,
-      // not-found, or thrown error). The success path already persisted the new image/version on
-      // this same in-memory model, so saving again with idle preserves that — it only flips the
-      // status. The existing activeInstallations.delete() calls on each branch handle the
-      // in-memory lock; this just keeps the durable DB flag honest.
-      const svc = await Service.query().where('service_name', serviceName).first()
-      if (svc && svc.installation_status === 'installing') {
-        svc.installation_status = 'idle'
-        try {
-          await svc.save()
-        } catch (saveErr: any) {
-          logger.error({ err: saveErr }, `[DockerService] Failed to reset installation_status for ${serviceName}`)
-        }
-      }
+      // Always give back the claim taken above, on every exit path (success, rollback,
+      // not-found, or thrown error). The existing activeInstallations.delete() calls on each
+      // branch handle the in-memory lock; this just keeps the durable DB flag honest. A run
+      // refused before it took the claim leaves the row alone: that claim belongs to the
+      // operation already running.
+      if (claimed) await this._releaseRow(serviceName)
     }
   }
 
@@ -2368,9 +2451,45 @@ export class DockerService {
     const service = await Service.query().where('service_name', serviceName).first()
     if (!service) return { success: false, message: `Service ${serviceName} not found` }
 
+    // Claimed as an install or update is: both rename and remove this container, and a recreate
+    // running beside one would replace it from under it.
+    if (!(await this._claimRow(serviceName))) {
+      return {
+        success: false,
+        message: `Service ${serviceName} already has an operation in progress`,
+      }
+    }
+    try {
+      return await this._recreateContainer(service, opts)
+    } finally {
+      // Nothing takes this claim over, so it is given back on every exit.
+      await this._releaseRow(serviceName)
+    }
+  }
+
+  private async _recreateContainer(
+    service: Service,
+    opts: { forcePull?: boolean }
+  ): Promise<{ success: boolean; message: string }> {
+    const serviceName = service.service_name
     const containerConfig = this._parseContainerConfig(service.container_config)
+    // The binds are as saved, so after a storage move they can still name the old root. Point them
+    // at the real one, as an install does; the stored config keeps the old path.
+    await this._applyHostStorageRoot(containerConfig)
     const oldInfo = await this._findContainerByName(serviceName)
     const oldName = `${serviceName}_old`
+
+    // The new container is built from the stored config. For the AI Assistant, what its install
+    // added beyond that config (GPU access, the ROCm image, the OLLAMA_* env) is read from the
+    // container being replaced, before it is renamed. See carryOllamaRuntime.
+    let runtime: OllamaRuntime = {
+      image: service.container_image,
+      hostConfig: containerConfig?.HostConfig ?? {},
+      env: containerConfig?.Env ?? [],
+    }
+    if (serviceName === SERVICE_NAMES.OLLAMA && oldInfo) {
+      runtime = carryOllamaRuntime(await this.docker.getContainer(oldInfo.Id).inspect(), runtime)
+    }
 
     // Clear any stale `_old` left behind by a previous recreate that died mid-flight. Without this,
     // the rename below would fail (name in use) and the rollback path would then destroy the live
@@ -2380,23 +2499,27 @@ export class DockerService {
       await this.docker.getContainer(staleOld.Id).remove({ force: true }).catch(() => {})
     }
 
+    // Set once the original is out of the way under `<name>_old`. Until then the container under
+    // the name is the original, and the rollback below must not remove it.
+    let renamedAside = false
     try {
       // Stop + rename the existing container aside as a rollback safety net.
       if (oldInfo) {
         const oldContainer = this.docker.getContainer(oldInfo.Id)
         if (oldInfo.State === 'running') await oldContainer.stop({ t: 10 }).catch(() => {})
         await oldContainer.rename({ name: oldName })
+        renamedAside = true
       }
 
       // Pull the image if it's missing locally, or always when forcePull (e.g. :latest updates).
-      if (opts.forcePull || !(await this._checkImageExists(service.container_image))) {
-        await this.pullImage(service.container_image)
+      if (opts.forcePull || !(await this._checkImageExists(runtime.image))) {
+        await this.pullImage(runtime.image)
       }
 
       // Runtime-injected secrets (e.g. Homebox's API-key pepper, #1043) live in the KV store, not
       // in container_config. This path rebuilds Env from container_config alone, so re-inject them
       // here — otherwise an Edit or in-place recreate drops the pepper and Homebox crash-loops again.
-      let recreateEnv: string[] = containerConfig?.Env ?? []
+      let recreateEnv: string[] = runtime.env
       if (
         serviceName === SERVICE_NAMES.HOMEBOX &&
         !recreateEnv.some((e: string) => e.startsWith('HBOX_AUTH_API_KEY_PEPPER='))
@@ -2405,7 +2528,7 @@ export class DockerService {
       }
 
       const newContainer = await this.docker.createContainer({
-        Image: service.container_image,
+        Image: runtime.image,
         name: serviceName,
         Labels: {
           ...(containerConfig?.Labels ?? {}),
@@ -2413,7 +2536,8 @@ export class DockerService {
           'io.nomad.managed': 'true',
         },
         ...(containerConfig?.User && { User: containerConfig.User }),
-        HostConfig: containerConfig?.HostConfig ?? {},
+        // The same log size cap an install applies (#1412), or an edit would drop it.
+        HostConfig: await this._withLogRotation(runtime.hostConfig),
         ...(containerConfig?.ExposedPorts && { ExposedPorts: containerConfig.ExposedPorts }),
         ...(recreateEnv.length ? { Env: recreateEnv } : {}),
         ...(service.container_command ? { Cmd: service.container_command.split(' ') } : {}),
@@ -2440,17 +2564,28 @@ export class DockerService {
       logger.error({ err: error }, `[DockerService] recreateCustomAppContainer failed for ${serviceName}`)
       // Roll back: discard the failed new container and restore the renamed original.
       try {
-        const failedNew = await this._findContainerByName(serviceName)
-        if (failedNew) {
-          const c = this.docker.getContainer(failedNew.Id)
-          await c.stop({ t: 5 }).catch(() => {})
-          await c.remove({ force: true }).catch(() => {})
-        }
-        const renamed = await this._findContainerByName(oldName)
-        if (renamed) {
-          const c = this.docker.getContainer(renamed.Id)
-          await c.rename({ name: serviceName })
-          await c.start().catch(() => {})
+        if (oldInfo && !renamedAside) {
+          // The rename failed (a stale `_old` that could not be removed holds the name), so the
+          // container under the name is still the original: start it again, remove nothing.
+          if (oldInfo.State === 'running') {
+            await this.docker
+              .getContainer(oldInfo.Id)
+              .start()
+              .catch(() => {})
+          }
+        } else {
+          const failedNew = await this._findContainerByName(serviceName)
+          if (failedNew) {
+            const c = this.docker.getContainer(failedNew.Id)
+            await c.stop({ t: 5 }).catch(() => {})
+            await c.remove({ force: true }).catch(() => {})
+          }
+          const renamed = await this._findContainerByName(oldName)
+          if (renamed) {
+            const c = this.docker.getContainer(renamed.Id)
+            await c.rename({ name: serviceName })
+            await c.start().catch(() => {})
+          }
         }
       } catch (rollbackError: any) {
         logger.error({ err: rollbackError }, `[DockerService] rollback failed for ${serviceName}`)

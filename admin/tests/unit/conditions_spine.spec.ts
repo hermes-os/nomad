@@ -61,6 +61,19 @@ const COLD_SORE_ANALGESIC =
   'Temporarily relieves pain and itching associated with cold sores and fever blisters.'
 // "relief of fever" would catch this one, so it is no Fever search term.
 const COLD_SORE_RELIEF = 'For the temporary relief of fever blisters and cold sores.'
+// Rx wordings where "gas" sits inside a longer word, and an OTC one where "minor burn" does.
+const OMEPRAZOLE_RX =
+  'Indicated for the short-term treatment of active benign gastric ulcer and for the treatment of heartburn and other symptoms associated with gastroesophageal reflux disease (GERD).'
+const METOCLOPRAMIDE_RX =
+  'Indicated for the treatment of symptomatic, documented gastroesophageal reflux and for the relief of symptoms associated with acute and recurrent diabetic gastroparesis.'
+const MISOPROSTOL_RX =
+  'Indicated for reducing the risk of NSAID-induced gastric ulcers in patients at high risk of complications from gastric ulcer.'
+const MINOR_BURNING = 'For temporary relief of minor burning and irritation of the eye.'
+// True matches the whole-word rule must keep: a bare "gas" and a plural "burns".
+const STOMACH_RELIEVER =
+  'Relieves heartburn, indigestion, upset stomach, nausea, gas, belching and fullness.'
+const BURN_GEL =
+  'For temporary relief of pain and itching associated with minor burns, sunburn and scalds.'
 
 test.group('condition spine: the reported false matches no longer occur', () => {
   test('a hay-fever antihistamine is not filed under Fever', ({ assert }) => {
@@ -92,6 +105,18 @@ test.group('condition spine: the reported false matches no longer occur', () => 
   test('a colorectal-cancer label is not filed under Hemorrhoids', ({ assert }) => {
     assert.notInclude(matches(COLORECTAL_RX), 'hemorrhoids')
   })
+
+  test('ulcer and reflux labels ("gastric", "gastroesophageal") are not filed under Gas & bloating', ({
+    assert,
+  }) => {
+    for (const label of [OMEPRAZOLE_RX, METOCLOPRAMIDE_RX, MISOPROSTOL_RX]) {
+      assert.notInclude(matches(label), 'gas', label)
+    }
+  })
+
+  test('a label for "minor burning" is not filed under Burns', ({ assert }) => {
+    assert.notInclude(matches(MINOR_BURNING), 'burns')
+  })
 })
 
 test.group('condition spine: the true matches still hold', () => {
@@ -103,6 +128,13 @@ test.group('condition spine: the true matches still hold', () => {
     assert.include(slugs, 'pain')
     assert.include(slugs, 'headache')
     assert.include(slugs, 'common-cold')
+  })
+
+  test('a whole "gas" and a plural "burns" still match', ({ assert }) => {
+    assert.include(matches(STOMACH_RELIEVER), 'gas')
+    assert.include(matches(BURN_GEL), 'burns')
+    // The ulcer label still names heartburn, as a word of its own.
+    assert.include(matches(OMEPRAZOLE_RX), 'heartburn')
   })
 
   test('an antiflatulent still matches Gas & bloating', ({ assert }) => {

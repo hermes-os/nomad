@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  carryOllamaRuntime,
   classifyOllamaComputeBackend,
   diagnoseAmdCpuFallback,
   diffAmdOllamaConfig,
@@ -245,4 +246,85 @@ test('diagnoseAmdCpuFallback on the #1377 box: keeps the hand-set override, flag
     currentHsaOverride: '11.0.0',
     suggestedHsaOverride: '11.0.0',
   })
+})
+
+// ── What an edit carries over ────────────────────────────────────────────────
+
+const INSTALL_ENV = [
+  'OLLAMA_NO_CLOUD=1',
+  'OLLAMA_FLASH_ATTENTION=1',
+  'OLLAMA_KV_CACHE_TYPE=q8_0',
+  'OLLAMA_CONTEXT_LENGTH=8192',
+]
+// What the image itself sets: never carried, the new container gets it from the image.
+const IMAGE_ENV = ['PATH=/usr/local/bin:/usr/bin:/bin', 'OLLAMA_HOST=0.0.0.0:11434']
+const STORED = {
+  image: 'ollama/ollama:0.24.0',
+  hostConfig: { RestartPolicy: { Name: 'unless-stopped' } },
+  env: [] as string[],
+}
+
+test('carryOllamaRuntime keeps an NVIDIA container on the GPU and on its version tag', () => {
+  const nvidia = [{ Driver: 'nvidia', Count: -1, Capabilities: [['gpu']] }]
+  const runtime = carryOllamaRuntime(
+    {
+      Config: { Image: 'ollama/ollama:0.23.2', Env: [...IMAGE_ENV, ...INSTALL_ENV] },
+      HostConfig: { DeviceRequests: nvidia },
+    },
+    STORED
+  )
+  assert.deepEqual(runtime, {
+    image: 'ollama/ollama:0.24.0',
+    hostConfig: { RestartPolicy: { Name: 'unless-stopped' }, DeviceRequests: nvidia },
+    env: INSTALL_ENV,
+  })
+})
+
+test('carryOllamaRuntime keeps an AMD container on ROCm with its devices and override', () => {
+  const devices = [{ PathOnHost: '/dev/kfd' }, { PathOnHost: '/dev/dri' }]
+  const env = [...INSTALL_ENV, 'HSA_OVERRIDE_GFX_VERSION=11.0.0', 'OLLAMA_IGPU_ENABLE=1']
+  const runtime = carryOllamaRuntime(
+    {
+      Config: { Image: 'ollama/ollama:rocm', Env: [...IMAGE_ENV, ...env] },
+      HostConfig: { Devices: devices },
+    },
+    STORED
+  )
+  assert.equal(runtime.image, 'ollama/ollama:rocm')
+  assert.deepEqual(runtime.hostConfig.Devices, devices)
+  assert.deepEqual(runtime.env, env)
+})
+
+test('carryOllamaRuntime lets the stored config win and brings back nothing the form removed', () => {
+  const runtime = carryOllamaRuntime(
+    {
+      Config: {
+        Image: 'ollama/ollama:rocm',
+        Env: [...INSTALL_ENV, 'OLLAMA_KEEP_ALIVE=24h'],
+      },
+      HostConfig: { Devices: [{ PathOnHost: '/dev/kfd' }] },
+    },
+    {
+      // Another repository, its own devices and a context length set in the edit form.
+      image: 'ghcr.io/example/ollama:1.0',
+      hostConfig: { Devices: [{ PathOnHost: '/dev/dri' }] },
+      env: ['OLLAMA_CONTEXT_LENGTH=16384'],
+    }
+  )
+  assert.equal(runtime.image, 'ghcr.io/example/ollama:1.0')
+  assert.deepEqual(runtime.hostConfig.Devices, [{ PathOnHost: '/dev/dri' }])
+  assert.deepEqual(runtime.env, [
+    'OLLAMA_CONTEXT_LENGTH=16384',
+    'OLLAMA_NO_CLOUD=1',
+    'OLLAMA_FLASH_ATTENTION=1',
+    'OLLAMA_KV_CACHE_TYPE=q8_0',
+  ])
+})
+
+test('carryOllamaRuntime takes only the env from a CPU-only container', () => {
+  const runtime = carryOllamaRuntime(
+    { Config: { Image: 'ollama/ollama:0.24.0', Env: INSTALL_ENV }, HostConfig: {} },
+    STORED
+  )
+  assert.deepEqual(runtime, { ...STORED, env: INSTALL_ENV })
 })

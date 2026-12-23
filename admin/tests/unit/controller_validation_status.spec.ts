@@ -1,7 +1,12 @@
 import { test } from '@japa/runner'
+import { errors as lucidErrors } from '@adonisjs/lucid'
+import { DateTime } from 'luxon'
 import ChatsController from '#controllers/chats_controller'
 import DrugReferenceController from '#controllers/drug_reference_controller'
 import ConditionsController from '#controllers/conditions_controller'
+import ChatMessage from '#models/chat_message'
+import ChatSession from '#models/chat_session'
+import { ChatService } from '#services/chat_service'
 
 /**
  * Validation and lookup failures are client errors. These handlers used to wrap
@@ -97,6 +102,50 @@ test.group('ChatsController status codes', () => {
     await controller.destroy(c)
     assert.equal(sent.status, 404)
   })
+})
+
+/**
+ * ChatService used to catch E_ROW_NOT_FOUND and rethrow a plain Error, so no caller could
+ * tell a missing session from a database fault. The models are stubbed: no table is touched.
+ */
+test.group('ChatService passes a missing session through to the caller', (group) => {
+  group.each.teardown(() => {
+    delete (ChatSession as any).findOrFail
+    delete (ChatMessage as any).create
+  })
+
+  test('{$self} rejects with the E_ROW_NOT_FOUND error itself')
+    .with(['updateSession', 'deleteSession', 'addMessage'] as const)
+    .run(async ({ assert }, method) => {
+      const missing = new lucidErrors.E_ROW_NOT_FOUND()
+      ;(ChatSession as any).findOrFail = async () => {
+        throw missing
+      }
+      // chat_messages.session_id is a foreign key, so for a missing session the real insert
+      // fails first, with the database's error. This stub succeeds, as the schema never would,
+      // so only the insert count shows that addMessage looks the session up first.
+      let inserts = 0
+      ;(ChatMessage as any).create = async (attributes: Record<string, unknown>) => {
+        inserts++
+        return { id: 1, ...attributes, created_at: DateTime.now() }
+      }
+      const service = new ChatService(neverCalled as any)
+      const run = {
+        updateSession: () => service.updateSession(7, { title: 'renamed' }),
+        deleteSession: () => service.deleteSession(7),
+        addMessage: () => service.addMessage(7, 'user', 'hello'),
+      }[method]
+
+      try {
+        await run()
+      } catch (error: any) {
+        assert.strictEqual(error, missing)
+        assert.equal(error.code, 'E_ROW_NOT_FOUND')
+        assert.equal(inserts, 0, 'no message is inserted for a missing session')
+        return
+      }
+      assert.fail(`${method} should reject when the session does not exist`)
+    })
 })
 
 test.group('DrugReferenceController status codes', () => {

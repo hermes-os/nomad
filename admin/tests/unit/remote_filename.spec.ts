@@ -40,3 +40,17 @@ test('returns null for no final segment, a staging .tmp name, or an unparsable U
   assert.equal(filenameFromUrl('https://mirror.example/wikipedia.zim.tmp'), null)
   assert.equal(filenameFromUrl('not a url'), null)
 })
+
+test('a path that ends in a slash names a directory, not the segment before it', () => {
+  // zimFilenameFromUrl already refused these; the shared rule now does too, so a ZIM and
+  // a map URL are named the same way.
+  assert.equal(filenameFromUrl('https://mirror.example/wikipedia.zim/'), null)
+  assert.equal(filenameFromUrl('https://mirror.example/maps/?token=1'), null)
+})
+
+test('a presigned link to a percent-encoded name is decoded and loses its query', () => {
+  assert.equal(
+    filenameFromUrl('https://mirror.example/my%20wiki_2024-01.zim?X-Amz-Signature=a%2Fb'),
+    'my_wiki_2024-01.zim'
+  )
+})

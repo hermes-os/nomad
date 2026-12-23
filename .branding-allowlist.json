@@ -120,6 +120,16 @@
     "reason": "The focused migration test proves that persisted legacy bind paths are rewritten."
   },
   {
+    "path": "admin/app/services/custom_app_guard.ts",
+    "text": "/opt/project-nomad",
+    "reason": "The bind-mount guard blocks the legacy installation path, which migrated installs keep as a symlink."
+  },
+  {
+    "path": "admin/tests/unit/custom_app_guard.spec.ts",
+    "text": "/opt/project-nomad",
+    "reason": "The guard test proves that the legacy installation path, which migrated installs keep as a symlink, is blocked."
+  },
+  {
     "path": "CHANGELOG.md",
     "text": "Crosstalk-Solutions/project-nomad",
     "reason": "Guidance names the upstream repository that upstream-bound changes are proposed to."

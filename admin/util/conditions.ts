@@ -123,13 +123,23 @@ export function toConditionSummary(condition: Condition): ConditionSummary {
 // ─── Reverse link: indications text → curated situations ──────────────────────
 
 /**
+ * A search term as a whole word or phrase, case-insensitive, with an optional plural (-s, -es):
+ * "gas" finds "gas" and "gases" but not "gastric", and "minor burn" finds "minor burns" but not
+ * "minor burning". A letter or digit of any script on either side means another word.
+ */
+function wholeTermPattern(term: string): RegExp {
+  const literal = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?:e?s)?(?![\\p{L}\\p{N}])`, 'iu')
+}
+
+/**
  * The other direction of the symbiotic relationship: given a single drug's
  * indications-and-usage text, find which curated situations it treats.
  *
- * A condition matches when ANY of its searchTerms appears as a case-insensitive
- * substring of the indications text. Substring (not word-boundary or FULLTEXT)
- * matching mirrors the FULLTEXT/LIKE intent of the forward search closely enough
- * for a "Commonly used for" affordance, while staying a pure string operation
+ * A condition matches when ANY of its searchTerms appears in the indications
+ * text as a whole word or phrase (wholeTermPattern). Whole words, like the
+ * forward search's FULLTEXT, so "gas" does not file ulcer and reflux labels
+ * ("gastric", "gastroesophageal") under Gas & bloating. A pure string operation
  * with no DB. Curated order is preserved and results are deduped by slug.
  *
  * Blank/empty input → [] (a label with no indications treats nothing here).
@@ -139,16 +149,15 @@ export function situationsForIndications(
   conditions: Condition[]
 ): ConditionSummary[] {
   if (typeof indicationsText !== 'string') return []
-  const haystack = indicationsText.toLowerCase()
-  if (haystack.trim().length === 0) return []
+  if (indicationsText.trim().length === 0) return []
 
   const matched: ConditionSummary[] = []
   const seen = new Set<string>()
   for (const condition of conditions) {
     if (seen.has(condition.slug)) continue
     const hit = condition.searchTerms.some((term) => {
-      const needle = term.trim().toLowerCase()
-      return needle.length > 0 && haystack.includes(needle)
+      const needle = term.trim()
+      return needle.length > 0 && wholeTermPattern(needle).test(indicationsText)
     })
     if (hit) {
       seen.add(condition.slug)

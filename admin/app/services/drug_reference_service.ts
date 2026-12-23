@@ -35,6 +35,13 @@ import type {
 } from '../../types/drug_reference.js'
 
 /**
+ * How long hasRows() trusts its last answer. The count changes only when the FDA dataset is
+ * installed or removed, while the chat pipeline asks on every message.
+ */
+const HAS_ROWS_TTL_MS = 60_000
+let hasRowsMemo: { value: boolean; at: number } | null = null
+
+/**
  * Drug Reference v1 — service layer.
  *
  * Exposes search (collapsed by brand+generic), detail fetch, ingest trigger,
@@ -399,6 +406,30 @@ export class DrugReferenceService {
   }
 
   /**
+   * Whether the Drug Reference has anything to search, remembered for a minute.
+   * RagPipelineService asks on every chat message, because the system prompt mentions the
+   * Drug Reference only when it is installed. One row answers that, so this reads one
+   * (anyRow) rather than counting the label table. A clock that stepped back counts as expired.
+   */
+  async hasRows(now: number = Date.now()): Promise<boolean> {
+    const age = hasRowsMemo ? now - hasRowsMemo.at : -1
+    if (hasRowsMemo && age >= 0 && age < HAS_ROWS_TTL_MS) return hasRowsMemo.value
+    const value = await this.anyRow()
+    hasRowsMemo = { value, at: now }
+    return value
+  }
+
+  /** Whether drug_labels holds at least one row; false, like rowCount, when it cannot be read. */
+  async anyRow(): Promise<boolean> {
+    try {
+      const result = await db.rawQuery('SELECT 1 FROM drug_labels LIMIT 1')
+      return (result[0] as unknown[]).length > 0
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * Dispatch the download phase (idempotent — deduped by deterministic jobId).
    * Auto-chains the ingest phase on completion. Returns "already running" if the
    * download job is active/waiting.
@@ -711,6 +742,8 @@ export class DrugReferenceService {
       errors.push(`install-row: ${msg}`)
     }
 
+    // So the chat prompt stops pointing at the Drug Reference now, not a minute from now.
+    hasRowsMemo = null
     const rowsDropped = rowsBefore - (await this.rowCount())
     const success = errors.length === 0
     return {

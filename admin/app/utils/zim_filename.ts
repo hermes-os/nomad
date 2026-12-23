@@ -1,3 +1,5 @@
+import { filenameFromUrl } from '#validators/common'
+
 /**
  * Strip the trailing `_YYYY-MM(-DD).zim` date suffix from a Kiwix-style ZIM
  * filename so different release dates of the same variant share a stem
@@ -30,8 +32,14 @@ export function findReplacedWikipediaFiles(
  * as opposed to another corpus that merely shares the `wikipedia_en_` prefix — e.g. the curated
  * Medicine tier's `wikipedia_en_medicine_maxi_*.zim`, which must never be treated as "the"
  * Wikipedia (it would take over the selection and be deleted when the selection changes).
+ * An option's file name is the one its download saves (filenameFromUrl), so an option link that
+ * is presigned or percent-encoded still matches its file; an option that names no file matches
+ * nothing.
  */
 export function isWikipediaSelectorFile(filename: string, optionUrls: Array<string | null>): boolean {
   const stem = zimFilenameStem(filename)
-  return optionUrls.some((url) => !!url && zimFilenameStem(url.split('/').pop() ?? '') === stem)
+  return optionUrls.some((url) => {
+    const optionFile = url ? filenameFromUrl(url) : null
+    return !!optionFile && zimFilenameStem(optionFile) === stem
+  })
 }

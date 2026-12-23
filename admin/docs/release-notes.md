@@ -16,13 +16,16 @@
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download
 - **Security**: Nomad now refuses changes sent from other websites open in your browser. If you reach Nomad through a reverse proxy and saving fails with a 403 error, set `URL` to the address you use to open Nomad.
-- **Custom Apps**: System folders, `/root`, home folders and their SSH keys, Docker's own data, the system's package database and Nomad's install folder can no longer be mounted into an app, even with Install anyway. Folders inside a home folder and on data drives still work.
+- **Custom Apps**: System folders, the root user's home folder, home folders themselves and the SSH keys, start-up files, other hidden files and bin folder in them, Docker's own data, the system's package database and Nomad's install folder, also under its old upstream name, can no longer be mounted into an app, even with Install anyway. Other folders inside a home folder, Nomad storage you moved into a hidden folder, and data drives still work.
 - **Custom Apps**: If you moved Nomad's storage, saving an app that still points at the old storage folder shows a warning with the new folder to use.
+- **Custom Apps**: If you moved Nomad's storage, editing an app or updating its image now mounts its folders from the new location, as installing it does, and no folder gets a doubled path when the new location is inside the old storage folder.
+- **Custom Apps**: Adding an app whose name a leftover container still uses is refused with a message that names the container, and adding one whose install cannot start no longer leaves a card behind. Deleting an app whose container cannot be removed keeps the app instead of hiding a container that still runs. If saving an edit fails because an old copy of the container is in the way, the app is started again instead of being removed.
 - **Custom Apps**: Apps with a read-only folder, such as MeshCore Web, can be edited and saved again.
 - **Maps**: Base map assets always come from the built-in source. A damaged or unexpected download leaves your current map styles in place.
 - **Maps**: Map files downloaded from a link that carries a query string get a clean file name.
 - **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
 - **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
+- **Settings**: An internet test address saved before localhost and link-local addresses were refused is now ignored, and the default test addresses are used instead.
 - **Storage**: Temporary upload files no longer pile up in the system temp folder.
 - **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one). It replaces the compose file and helper scripts, so manual edits to the compose file are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
 - **Updates**: `docker compose up` no longer pulls a new admin image on its own, so bringing the stack back after a storage move or a recovery works offline. When a release is published, the installer and `update_nomad.sh` pin the admin to it and only ever move it forward, so a host on an early-access prerelease is not taken back to an older release.
@@ -31,8 +34,14 @@
 - **Reliability**: The admin waits for the database to be ready before running migrations, so restarts and updates no longer log spurious migration failures.
 - **Apps**: A Docker restart no longer makes installed apps vanish from the dashboard or show as not installed, and installing an app refuses to replace a container that already exists.
 - **Apps**: After an upgrade the app catalog shows current names, descriptions and versions, and apps you have not installed yet install the version the catalog pins.
+- **Apps**: Two installs, updates, reinstalls or edits of the same app can no longer run at once; the second is refused. An app no longer stays stuck as installing when its install cannot start, or when Nomad restarts during an install, update or reinstall.
+- **Apps**: An app is never updated to an older version, and an app reinstalled after a catalog change no longer offers its old version as an update.
+- **AI Assistant**: Saving an edit to the AI Assistant in the Supply Depot keeps its GPU access and the settings Nomad installed it with, instead of moving the model to the CPU and turning Ollama's cloud features back on. If you edited it before this release, Force Reinstall restores them; your models are kept.
+- **Updates**: An app whose install failed no longer holds back automatic Nomad updates.
 - **Content Updates**: Being offline during a check, or getting a block page instead of the catalog, no longer wipes a pending content update or restarts its cool-off (72 hours by default). The update check now tells you when the catalog could not be reached instead of reporting everything up to date.
 - **Content**: ZIM files downloaded from presigned or percent-encoded mirror links are saved under their real filename, show up in the library, and are listed once.
+- **Content**: Content Explorer no longer offers a book you already have when its library link is percent-encoded, content update checks find newer versions of such books, and a book downloaded from a presigned link shows its real file name while the Knowledge Base processes it.
+- **Downloads**: A file that is already downloading is no longer downloaded a second time from another link, which left a damaged file, and a failed global map download can be started again.
 - **Reliability**: Update checks, catalog browsing and the FDA manifest fetch time out instead of hanging on a stalled connection. Curated manifests are served from cache for an hour after each refresh. When a refresh fails, the saved copy is used for 15 minutes before trying again, so an offline box no longer waits on GitHub every time a settings page opens.
 - **Reliability**: The downloads page no longer makes the admin app's memory use grow over time.
 - **Manual**: A mistyped manual link shows the not-found page instead of a server error.
@@ -52,14 +61,19 @@
 - **Content Manager**: When a ZIM upload is refused, for example because a file with that name already exists, the uploader now shows the reason instead of a network or firewall error. It also no longer uploads the whole file three more times first
 - **Content Manager**: If the list of downloaded ZIM files cannot be loaded, the Content Manager and Content Explorer now show one error message instead of four
 - **Maps**: A failed map collection download, custom map download or map file deletion no longer also shows a success message, and a failed deletion keeps its dialog open
+- **Maps**: The map pages open on an offline Nomad whose base map files are missing, with a notice to download them, instead of an error page, and the check before a map download gives up after 15 seconds on a server that never answers.
 - **Content Explorer**: A failed content tier download no longer also shows a "Started downloading" message
 - **AI Assistant**: A failed model download or deletion now shows one error message instead of two
+- **Knowledge Base**: The data for reading text from images and scanned PDFs is kept in Nomad's storage, so it is downloaded once instead of again after every update.
+- **Knowledge Base**: When its database is missing or stopped, the error now says how to fix it (Start Qdrant in the Knowledge Base panel, or reinstall the AI Assistant from the Supply Depot) instead of pointing to Settings.
 - **UI**: The Knowledge Base View button, and the Maps Manager's Choose Countries button and country download notice, show their icons again
 - **Drug Reference**: Searching by situation no longer lists allergy medicines or cold-sore creams under Fever, decongestants or blood pressure medicines under Gas & bloating, or colorectal labels under Hemorrhoids, and lists far fewer cold-sore creams under Common cold. Fever reducers and cold-and-flu medicines are still listed where they belong.
+- **Drug Reference**: A drug's Commonly used for list now matches whole words, so ulcer and reflux medicines no longer show Gas & bloating there.
 
 ### Improvements
 - **Install**: The updater and disk-collector sidecars are built on the host from this repository's files instead of pulled from the upstream registry, so in-app updates target this fork's image and install directory
 - **Security**: Updating rewrites `DOZZLE_ENABLE_SHELL=true` to `false` in an already deployed compose file on hosts whose updater scripts include this change; older installs keep the shell route until the installer is re-run
+- **Privacy**: The API Reference page no longer loads anything from other websites: its web fonts, Ask AI, Generate MCP and developer toolbar are turned off.
 - **Branding**: Renamed the product and its repository-owned install, package, container, service, and image identifiers to Nomad while preserving existing installation data, bind mounts, and generated credentials during migration
 - **Readability**: A single warm palette in both themes: page, cards and help text now match, and small grey text is readable on every surface (WCAG AA).
 - **Dark theme**: The dark theme follows your device's dark-mode setting until you choose one, and switches without flashing. Status panels inside the Knowledge Base and chat follow the toggle rather than the device.
@@ -86,7 +100,8 @@
 - **Docs**: Documentation pages match the rest of the app, with smaller headings, readable links, light tables and code blocks you can scroll with the keyboard
 - **Accessibility**: Better contrast on the Legal, Benchmark, Content Explorer and Updates pages, and a Debug Info dialog that is readable in dark mode
 - **Drug Reference**: Drug detail pages now show the warnings before the dose, in the same order as a Drug Facts label.
-- **AI Assistant**: The assistant now tells you when it is unsure, marks answers that did not come from your Knowledge Base, and names the article it used. For medicines, first aid, water and food safety, electricity, fuel and firearms, it gives the safest well-established advice, lists the warning signs that mean you should get help now, and tells you to check doses against the product label and the reference material on your Nomad. The added instructions are short, so small models still have room for your Knowledge Base passages.
+- **AI Assistant**: The assistant now tells you when it is unsure, marks answers that did not come from your Knowledge Base, and names the source it used. For medicines, first aid, water and food safety, electricity, fuel and firearms, it gives the safest well-established advice, lists the warning signs that mean you should get help now, and tells you to check doses against the product label and the reference material on your Nomad. The added instructions are short, so small models still have room for your Knowledge Base passages.
+- **AI Assistant**: When the FDA drug data is installed, the assistant points drug questions to the offline Drug Reference and the product label.
 - **Legal**: The Privacy Statement in Settings > Legal Notices now lists every network connection Nomad makes, when it happens and what is sent. That includes the usage beacon of the bundled log viewer, Dozzle, and how to turn it off. The list fits phone, tablet and laptop screens without scrolling sideways.
 
 ## Version 1.35.3 - December 8, 2026

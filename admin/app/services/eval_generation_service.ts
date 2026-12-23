@@ -296,6 +296,8 @@ export class EvalGenerationService {
       skipQueryRewrite: options.skipQueryRewrite || isMock,
       // A developer's personal Nomad.md would silently skew every score.
       skipNomadMd: true,
+      // So would the Drug Reference block, sent only where the FDA dataset is installed.
+      skipDrugReference: true,
       // Pinned off rather than read from `rag.relevanceCheck`, for the same
       // reason as minFinalScore. eval:retrieval --judge-model measures it.
       relevanceCheckModel: null,

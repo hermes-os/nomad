@@ -57,6 +57,26 @@ test('evaluateBindMounts hard-blocks host binaries, root persistence paths and D
   }
 })
 
+test('evaluateBindMounts hard-blocks what runs as a user at their next login or shell', () => {
+  // The same outcome as authorized_keys: code running as the operator, who usually has sudo.
+  // Every hidden entry directly in a home folder, and bin, which Debian's .profile puts on PATH.
+  for (const dir of [
+    '/home/alice/.sshkeys',
+    '/home/alice/.bashrc',
+    '/home/alice/.profile',
+    '/home/alice/.config',
+    '/home/alice/.config/autostart',
+    '/home/alice/.local/bin',
+    '/home/alice/bin',
+    '/home/alice/bin/',
+  ]) {
+    const { blocked, warnings } = evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+    assert.equal(blocked.length, 1, `${dir} should be blocked`)
+    assert.ok(blocked[0].includes("a user's SSH keys, shell start-up files or ~/bin"), blocked[0])
+    assert.equal(warnings.length, 0, dir)
+  }
+})
+
 test('evaluateBindMounts hard-blocks the directories above a blocked path', () => {
   // A mount of the parent hands the container the blocked child as well.
   const parents = [
@@ -130,9 +150,9 @@ test('evaluateBindMounts still guards the install tree when storage was relocate
 
 test('evaluateBindMounts allows binds under the default storage root after a move, with a warning', () => {
   // Custom apps and edited curated apps keep the /opt/nomad/storage prefix they were saved with.
-  // That is not Nomad's install tree, so an edited Kiwix or MeshCore Web still saves. But an edit
-  // recreates the container with the binds as stored, which mounts the old location, so each one
-  // is warned about, with the path to use under the new storage root.
+  // That is not Nomad's install tree, so an edited Kiwix or MeshCore Web still saves. DockerService
+  // mounts such a bind at the new storage root, but the stored config keeps the old path, so each
+  // one is warned about, with the path to use under the new storage root.
   withStorageAt('/mnt/pool/nomad', () => {
     const cases: [BindMountInput, string][] = [
       [{ host_path: '/opt/nomad/storage/zim', container_path: '/data' }, '/mnt/pool/nomad/zim'],
@@ -159,6 +179,38 @@ test('evaluateBindMounts allows binds under the default storage root after a mov
   })
 })
 
+test('evaluateBindMounts allows binds inside a storage root kept in a hidden folder', () => {
+  // The hidden entries of a home folder are blocked as a whole, but the storage root the operator
+  // put in one is still where the apps' data lives. The rest of that home folder stays blocked.
+  const check = (dir: string) => evaluateBindMounts([{ host_path: dir, container_path: '/data' }])
+  for (const root of ['/home/alice/.local/share/nomad', '/home/alice/.nomad']) {
+    withStorageAt(root, () => {
+      assert.deepEqual(check(`${root}/zim`), { blocked: [], warnings: [] }, root)
+      assert.deepEqual(check(root), { blocked: [], warnings: [] }, root)
+      for (const dir of ['/home/alice/.local/bin', '/home/alice/.ssh', '/home/alice/bin']) {
+        assert.equal(
+          check(dir).blocked.length,
+          1,
+          `${dir} should be blocked with storage at ${root}`
+        )
+      }
+    })
+  }
+  // A storage root that is a home folder, or /home, holds those files itself.
+  for (const root of ['/home/alice', '/home']) {
+    withStorageAt(root, () => {
+      for (const dir of ['/home/alice/.ssh', '/home/alice/.bashrc', '/home/alice/bin']) {
+        assert.equal(
+          check(dir).blocked.length,
+          1,
+          `${dir} should be blocked with storage at ${root}`
+        )
+      }
+      assert.deepEqual(check('/home/alice/zim'), { blocked: [], warnings: [] }, root)
+    })
+  }
+})
+
 test('evaluateBindMounts hard-blocks the install tree beside the storage root', () => {
   // compose.yml holds APP_KEY and the database passwords and the updater runs `compose up` on it.
   for (const dir of [
@@ -173,10 +225,38 @@ test('evaluateBindMounts hard-blocks the install tree beside the storage root', 
   }
 })
 
+test('evaluateBindMounts hard-blocks the old upstream install path, a link to the install tree', () => {
+  // Migrated hosts keep /opt/project-nomad as a symlink to /opt/nomad, and Docker follows it.
+  const legacy = [
+    '/opt/project-nomad',
+    '/opt/project-nomad/',
+    '/opt/project-nomad/compose.yml',
+    '/opt/project-nomad/mysql',
+    '/opt/project-nomad/./redis',
+    '/opt/project-nomad/storage/zim',
+    '/opt/project-nomad/storage/../compose.yml',
+  ]
+  const blockedCount = (dir: string) =>
+    evaluateBindMounts([{ host_path: dir, container_path: '/data' }]).blocked.length
+  for (const dir of legacy) assert.equal(blockedCount(dir), 1, `${dir} should be blocked`)
+  withStorageAt('/mnt/pool/nomad', () => {
+    for (const dir of legacy) assert.equal(blockedCount(dir), 1, `${dir} should be blocked`)
+  })
+  // Only a storage root that is itself configured there is mountable, as inside /opt/nomad.
+  withStorageAt('/opt/project-nomad/storage', () => {
+    const zim = evaluateBindMounts([
+      { host_path: '/opt/project-nomad/storage/zim', container_path: '/data' },
+    ])
+    assert.deepEqual(zim, { blocked: [], warnings: [] })
+    assert.equal(blockedCount('/opt/project-nomad/compose.yml'), 1)
+  })
+})
+
 test('evaluateBindMounts still only warns on ordinary data paths outside the storage root', () => {
   for (const dir of [
     '/home/alice/data',
-    '/home/alice/.sshkeys',
+    '/home/alice/data/.cache',
+    '/home/alice/binaries',
     '/var/lib/postgresql',
     '/mnt/pool/media',
     '/srv/media',

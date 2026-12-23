@@ -23,8 +23,14 @@ function getScalarBundle(): string {
 }
 
 /**
- * The reference page mounts Scalar against our locally served bundle and spec.
- * Scalar auto-detects the `#api-reference` element and reads `data-url`.
+ * The reference page mounts Scalar against our locally served bundle and spec,
+ * and keeps the browser on this server. Scalar's defaults reach its own
+ * services even with telemetry off: `withDefaultFonts` loads Inter and
+ * JetBrains Mono from fonts.scalar.com, and when the page is opened on
+ * localhost the Ask AI agent queries api.scalar.com's API registry as the page
+ * loads, while Generate MCP and the developer toolbar's Share and Deploy upload
+ * the API document to Scalar when clicked. All of them are off; the page falls
+ * back to the theme's system fonts.
  */
 const REFERENCE_HTML = `<!doctype html>
 <html lang="en">
@@ -42,6 +48,10 @@ const REFERENCE_HTML = `<!doctype html>
         hideClientButton: true,
         telemetry: false,
         theme: 'saturn',
+        withDefaultFonts: false,
+        agent: { disabled: true },
+        mcp: { disabled: true },
+        showDeveloperTools: 'never',
       })
     </script>
   </body>

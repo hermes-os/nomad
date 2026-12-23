@@ -5,6 +5,7 @@ import logger from '@adonisjs/core/services/logger'
 import InstalledResource from '#models/installed_resource'
 import { isRawListRemoteZimFilesResponse } from '../../util/zim.js'
 import { KIWIX_CATALOG_BASE_URL } from '../../constants/kiwix.js'
+import { filenameFromUrl } from '#validators/common'
 
 /**
  * Local, in-process freshness check for installed content (Kiwix ZIM files +
@@ -309,7 +310,9 @@ export class KiwixCatalogService {
       // The OPDS href ends with `.meta4`; strip it to get the real .zim URL.
       const href: string = downloadLink.href
       const download_url = href.endsWith('.meta4') ? href.slice(0, -'.meta4'.length) : href
-      const file_name = download_url.split('/').pop() || ''
+      // The name the download would be saved under (pickNewestZim's pattern adds the .zim
+      // rule), so the version is read from the same name the installed file carries.
+      const file_name = filenameFromUrl(download_url)
       if (!file_name) continue
 
       const size_bytes = Number.parseInt(downloadLink.length, 10) || 0

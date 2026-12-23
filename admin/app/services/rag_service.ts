@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import {
   deleteFileIfExists,
   determineFileType,
+  ensureDirectoryExists,
   getFile,
   getFileStatsIfExists,
   listDirectoryContentsRecursive,
@@ -77,6 +78,10 @@ export class RagService {
   // every embed call — ~45% of per-document Qdrant time on large ingestions (#1129)
   private ensuredCollections = new Set<string>()
   public static UPLOADS_STORAGE_PATH = 'storage/kb_uploads'
+  // Where tesseract.js caches its OCR language data (eng.traineddata, fetched from its CDN
+  // on first use). Its default is the working directory, /app in the container, which every
+  // update recreates, so the file used to be downloaded again after each update.
+  public static OCR_CACHE_STORAGE_PATH = 'storage/ocr'
   public static CONTENT_COLLECTION_NAME = 'nomad_knowledge_base'
   public static EMBEDDING_DIMENSION = 768 // Nomic Embed Text v1.5 dimension is 768
   // Upper bound on distinct sources returned by Qdrant's facet API. Real
@@ -109,8 +114,10 @@ export class RagService {
       this.qdrantInitPromise = (async () => {
         const qdrantUrl = await this.dockerService.getServiceURL(SERVICE_NAMES.QDRANT)
         if (!qdrantUrl) {
+          // getServiceURL answers null only when Qdrant is not installed. It is the AI
+          // Assistant's dependency, so reinstalling the Assistant installs it again.
           throw new Error(
-            'Qdrant vector database is offline. Restart the AI Assistant service in Settings to restore the Knowledge Base.'
+            'Qdrant vector database is not installed. Reinstall the AI Assistant from the Supply Depot to restore the Knowledge Base.'
           )
         }
         this.qdrant = new QdrantClient({ url: qdrantUrl })
@@ -136,7 +143,7 @@ export class RagService {
       return {
         online: false,
         message:
-          'Qdrant vector database is offline. Restart the AI Assistant service in Settings to restore the Knowledge Base.',
+          'Qdrant vector database is offline. Start it from the Knowledge Base panel, or reinstall the AI Assistant from the Supply Depot, to restore the Knowledge Base.',
       }
     }
   }
@@ -563,8 +570,17 @@ export class RagService {
     return filebuffer.toString('utf-8')
   }
 
+  /** tesseract.js worker options: the language data cache on the storage volume. */
+  public static ocrWorkerOptions(): { cachePath: string } {
+    return { cachePath: join(process.cwd(), RagService.OCR_CACHE_STORAGE_PATH) }
+  }
+
   private async extractImageText(filebuffer: Buffer): Promise<string> {
-    const worker = await createWorker('eng')
+    const options = RagService.ocrWorkerOptions()
+    // tesseract.js writes the cache with a plain writeFile and ignores a failure, so a
+    // missing folder would quietly mean a fresh download on every OCR run.
+    await ensureDirectoryExists(options.cachePath)
+    const worker = await createWorker('eng', undefined, options)
     const result = await worker.recognize(filebuffer)
     await worker.terminate()
     return result.data.text

@@ -114,6 +114,10 @@ export type PipelineOptions = {
   /** Ignore the user's Nomad.md. Off in production; on in evals, where a
    *  developer's personal instructions would silently skew every result. */
   skipNomadMd?: boolean
+  /** Leave out the Drug Reference block, which production sends only where the
+   *  FDA dataset is installed. On in evals, so a score does not depend on
+   *  whether that machine has the dataset. */
+  skipDrugReference?: boolean
   /** Skip the entire retrieval pipeline — the hasDocuments check, the
    *  query-rewrite LLM call and the Qdrant search — leaving the prompt with
    *  system prompts only. Set from the `rag.enabled` KV setting. Opt-out by

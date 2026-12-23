@@ -16,7 +16,8 @@ import { buildContextBlock } from '../../app/utils/rag_prompt.js'
 
 const prompt = SYSTEM_PROMPTS.default
 const drugLine = SYSTEM_PROMPTS.drug_reference
-const passage = '[Context 1 — Water - Boiling]\nBoil for one minute.'
+// Labelled as buildContextBlock labels a ZIM passage: by its archive's title, not the article's.
+const passage = '[Context 1 — Wikipedia (2026-01)]\nBoil for one minute.'
 const ragBlock = SYSTEM_PROMPTS.rag_context(passage)
 
 /** Prose of `tokens` estimated tokens, built a word at a time so it barely overshoots. */
@@ -41,7 +42,7 @@ function keepsPassage(systemBlocks: string[], tokens: number, contextWindow: num
       role: 'user',
       content: 'How long do I need to boil water before it is safe to drink?',
     },
-    ragChunks: [{ text: passageOf(tokens), metadata: { archive_title: 'Water - Boiling' } }],
+    ragChunks: [{ text: passageOf(tokens), metadata: { archive_title: 'Wikipedia' } }],
     renderRagBlock: (chunks) => SYSTEM_PROMPTS.rag_context(buildContextBlock(chunks)),
     contextWindow,
   })
@@ -143,9 +144,12 @@ test.group('SYSTEM_PROMPTS.rag_context', () => {
   })
 
   test('asks for a cited answer when the passages cover the question', ({ assert }) => {
-    assert.match(ragBlock, /name the article you used/i)
-    // An untitled passage is labelled only "[Context N]", which rule 3 forbids
-    // quoting, so the article name is asked for only when there is one.
+    // The label carries the archive's title (a ZIM chunk's archive_title comes first in
+    // buildContextBlock, as in the Sources list), not the article's, so the rule asks for the
+    // source. An untitled passage (an uploaded file) is labelled only "[Context N]", which rule 3
+    // forbids quoting, so the name is asked for only when there is one.
+    assert.match(ragBlock, /name the source you used/i)
+    assert.notMatch(ragBlock, /\barticle\b/i)
     assert.match(ragBlock, /the title after the passage number, if there is one/i)
   })
 

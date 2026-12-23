@@ -43,11 +43,16 @@ const SYSTEM_BLOCK_PREFIXES = [
 ]
 
 /**
- * `~/.ssh` of any user (authorized_keys is the classic persistence path), and the directories
- * above it: mounting `/home` or `/home/<user>` hands the container that `.ssh` as well. Folders
- * inside a home directory stay mountable.
+ * The places in a home directory that run code as its user, who on an appliance usually has
+ * sudo: every hidden entry directly in it (`.ssh/authorized_keys`, `.bashrc`, `.profile`,
+ * `.config/autostart`, `.local/bin`) and `bin`, which Debian's `.profile` puts on PATH once it
+ * exists. Also the directories above them: mounting `/home` or `/home/<user>` hands the container
+ * all of it. Other folders inside a home directory stay mountable.
  */
-const USER_SSH_DIR_PATTERN = /^\/home(\/[^/]+)?$|^\/home\/[^/]+\/\.ssh(\/|$)/
+const USER_HOME_PRIVATE_PATTERN = /^\/home(\/[^/]+)?$|^\/home\/[^/]+\/(\.[^/]+|bin)(\/|$)/
+
+/** `/home` and the home directories in it. */
+const HOME_DIR_PATTERN = /^\/home(\/[^/]+)?$/
 
 /**
  * Where the installer puts Nomad itself: compose.yml (APP_KEY and the database passwords; the
@@ -58,12 +63,20 @@ const USER_SSH_DIR_PATTERN = /^\/home(\/[^/]+)?$|^\/home\/[^/]+\/\.ssh(\/|$)/
 const NOMAD_INSTALL_DIR = '/opt/nomad'
 
 /**
+ * Upstream's install path. The installer and the updater move an install found there to
+ * NOMAD_INSTALL_DIR and leave this path behind as a symlink to it, so on a migrated host it is the
+ * install tree under another name, which checks that read paths as text would not see. On a host
+ * without it, Docker would create it for a bind, and both scripts then refuse to run.
+ */
+const LEGACY_INSTALL_DIR = '/opt/project-nomad'
+
+/**
  * The default storage root, the same path as DockerService.DEFAULT_HOST_STORAGE_ROOT. Custom apps
  * and edited curated apps keep their binds as saved, so after an operator relocates storage they
- * can still name this prefix. DockerService rewrites it to the real root only when it installs a
- * container: an edit or an image update recreates the container with the binds as stored, which
- * mounts the old location. Such a bind is not Nomad's install tree, so it is not blocked, but it is
- * outside storage and gets a warning that names the new location.
+ * can still name this prefix. DockerService rewrites it to the real root whenever it creates a
+ * container from a stored config (install, edit, image update), so the container mounts the moved
+ * data. Such a bind is not Nomad's install tree, so it is not blocked, but it is outside storage
+ * and gets a warning that names the new location, so the stored bind can be corrected.
  */
 const DEFAULT_STORAGE_ROOT = '/opt/nomad/storage'
 
@@ -111,9 +124,10 @@ function isWithin(child: string, ancestor: string): boolean {
 
 /**
  * Evaluate user-supplied bind mounts. Hard-blocks the Docker socket, core system directories,
- * host binaries, root's home, cron spools, Docker's and dpkg's state, users' ~/.ssh, any directory
- * above one of those, and nomad's own install tree apart from the storage root. Warns on any host
- * path outside the managed storage root.
+ * host binaries, root's home, cron spools, Docker's and dpkg's state, the hidden entries and bin
+ * folder of users' home directories (a storage root inside one stays mountable), any directory
+ * above one of those, nomad's own install tree apart from the storage root, and upstream's old
+ * install path. Warns on any host path outside the managed storage root.
  */
 export function evaluateBindMounts(volumes: BindMountInput[]): GuardEvaluation {
   const blocked: string[] = []
@@ -165,9 +179,13 @@ export function evaluateBindMounts(volumes: BindMountInput[]): GuardEvaluation {
       blocked.push(`Mounting system directory "${hostPath}" is not allowed.`)
       continue
     }
-    if (USER_SSH_DIR_PATTERN.test(host)) {
+    // Storage the operator put in a hidden folder (~/.local/share/nomad, ~/.nomad) is still
+    // storage, so the binds inside it pass. Not when the root is /home or a home directory, which
+    // holds the .ssh and start-up files themselves.
+    const inStorage = isWithin(host, storageRoot) && !HOME_DIR_PATTERN.test(storageRoot)
+    if (USER_HOME_PRIVATE_PATTERN.test(host) && !inStorage) {
       blocked.push(
-        `Mounting "${hostPath}" would expose SSH keys (~/.ssh) and is not allowed. Mount a folder inside the home directory instead.`
+        `Mounting "${hostPath}" would expose a user's SSH keys, shell start-up files or ~/bin and is not allowed. Mount another folder inside the home directory instead.`
       )
       continue
     }
@@ -184,7 +202,17 @@ export function evaluateBindMounts(volumes: BindMountInput[]): GuardEvaluation {
         !isWithin(host, DEFAULT_STORAGE_ROOT))
     ) {
       blocked.push(
-        `Mounting "${hostPath}" would expose nomad's own files and is not allowed.`
+        `Mounting "${hostPath}" would expose Nomad's own files and is not allowed.`
+      )
+      continue
+    }
+
+    // Upstream's install path (see LEGACY_INSTALL_DIR), its storage/ too unless NOMAD_STORAGE_PATH
+    // points there: a migration rewrote the stored binds to the new path. The directories above it
+    // are blocked by the check before.
+    if (isWithin(host, LEGACY_INSTALL_DIR) && !isWithin(host, storageRoot)) {
+      blocked.push(
+        `Mounting "${hostPath}" is not allowed: ${LEGACY_INSTALL_DIR} is Nomad's old install path, which links to ${NOMAD_INSTALL_DIR} on migrated hosts. Use a path under ${storageRoot} instead.`
       )
       continue
     }
@@ -227,7 +255,7 @@ export function evaluateImageReference(image: string): GuardEvaluation {
 
   if (!TRUSTED_REGISTRIES.includes(registry)) {
     warnings.push(
-      `Image is from "${registry}", which is outside nomad's trusted registries. Only install images you trust.`
+      `Image is from "${registry}", which is outside Nomad's trusted registries. Only install images you trust.`
     )
   }
 
