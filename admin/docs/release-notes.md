@@ -23,7 +23,7 @@
 - **Custom Apps**: Apps with a read-only folder, such as MeshCore Web, can be edited and saved again.
 - **Maps**: Base map assets always come from the built-in source. A damaged or unexpected download leaves your current map styles in place.
 - **Maps**: Map files downloaded from a link that carries a query string get a clean file name.
-- **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
+- **Errors**: Error pages no longer include the stack trace or request details, and they still show while the database is down instead of the raw error text. Those details stay in the logs.
 - **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
 - **Storage**: Temporary upload files no longer pile up in the system temp folder.
 - **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one). It replaces the compose file and helper scripts. A relocated storage folder is kept; other manual edits to the compose file, such as changed ports, are lost: re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
