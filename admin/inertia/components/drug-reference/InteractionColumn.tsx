@@ -26,9 +26,7 @@ export default function InteractionColumn({ entry, onRemove }: Props) {
         <div className="flex w-full items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-              <span className="font-medium text-sm text-ink break-words">
-                {displayName}
-              </span>
+              <span className="font-medium text-sm text-ink break-words">{displayName}</span>
               {isRx && (
                 <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-warning-solid text-on-accent flex-shrink-0">
                   Rx
@@ -60,9 +58,7 @@ export default function InteractionColumn({ entry, onRemove }: Props) {
         {entry.drug_interactions ? (
           <LabelBlocks text={entry.drug_interactions} />
         ) : (
-          <p className="text-sm text-ink-3 italic">
-            No labeled interaction text on this label.
-          </p>
+          <p className="text-sm text-ink-3 italic">No labeled interaction text on this label.</p>
         )}
       </div>
     </div>

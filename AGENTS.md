@@ -27,7 +27,9 @@ npm --prefix admin test          # test:ace (node ace test), then tests/standalo
                                  # for one spec: npm --prefix admin run test:ace -- unit --files tests/unit/NAME.spec.ts
                                  # export admin/.env.example values first; never commit admin/.env
                                  # needs Redis and MySQL on the .env.example ports, with the nomad database migrated
-npm --prefix admin run lint
+npm --prefix admin run lint:changed # fails on new errors in the files a change touches, against the
+                                    # merge-base with origin/main or LINT_BASE; the full lint fails on
+                                    # upstream's own formatting
 npm --prefix admin run typecheck # server, then the React client in inertia/ (typecheck:client)
 npm --prefix admin run build
 ```

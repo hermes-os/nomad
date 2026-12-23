@@ -150,7 +150,12 @@ export function listPosition(
         width: rect.width,
         maxHeight: Math.min(LIST_MAX_HEIGHT, rect.top - 2 * LIST_GAP),
       }
-    : { left: rect.left, top: rect.bottom + LIST_GAP, width: rect.width, maxHeight: LIST_MAX_HEIGHT }
+    : {
+        left: rect.left,
+        top: rect.bottom + LIST_GAP,
+        width: rect.width,
+        maxHeight: LIST_MAX_HEIGHT,
+      }
 }
 
 /**
@@ -190,7 +195,7 @@ export default function CollectionCombobox({
 
   const rows = collectionOptions(options, query, userTyped, allowUncategorized)
   const expanded = isOpen && !disabled && rows.length > 0
-  const optionId = (index: number) => `${listId}-option-${index}`
+  const optionId = useCallback((index: number) => `${listId}-option-${index}`, [listId])
 
   const open = () => {
     if (disabled) return
@@ -240,9 +245,7 @@ export default function CollectionCombobox({
     if (expanded && active !== -1) {
       document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' })
     }
-    // optionId only depends on listId.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expanded, active])
+  }, [expanded, active, optionId])
 
   // The active row, while the list shows one.
   const activeRow = expanded ? rows[active] : undefined

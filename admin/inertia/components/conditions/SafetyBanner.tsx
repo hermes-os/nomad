@@ -18,7 +18,9 @@ export default function SafetyBanner() {
           aria-hidden="true"
         />
         <div className="text-sm text-ink">
-          <p className="font-bold mb-1 text-warning-fg">Informational reference only — not medical advice.</p>
+          <p className="font-bold mb-1 text-warning-fg">
+            Informational reference only — not medical advice.
+          </p>
           <ul className="list-disc pl-5 space-y-0.5">
             <li>
               These results match FDA drug-label indications to a situation. They are{' '}

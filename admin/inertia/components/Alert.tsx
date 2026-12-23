@@ -104,9 +104,7 @@ export default function Alert({
 
         <div className="min-w-0 grow basis-48">
           {/* A paragraph, not a heading: an alert's title heads no section of the page. */}
-          <p className={classNames('text-base font-semibold leading-tight', textColor)}>
-            {title}
-          </p>
+          <p className={classNames('text-base font-semibold leading-tight', textColor)}>{title}</p>
           {message && (
             <div className={classNames('mt-2 text-sm leading-relaxed', textColor)}>
               <p>{message}</p>
