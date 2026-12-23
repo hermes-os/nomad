@@ -381,7 +381,7 @@ setup_nvidia_container_toolkit() {
 
 get_install_confirmation(){
   echo -e "${YELLOW}#${RESET} This script will install Nomad and its dependencies on your machine."
-  echo -e "${YELLOW}#${RESET} If Nomad is already installed here, re-running this script replaces ${NOMAD_DIR}/compose.yml and the helper scripts with the current versions, keeps the existing credentials, database and storage, and moves the admin to the latest Nomad release when one can be reached (never to an older one). Any manual edits to compose.yml are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. ${NOMAD_DIR}/update_nomad.sh is the usual way to update."
+  echo -e "${YELLOW}#${RESET} If Nomad is already installed here, re-running this script replaces ${NOMAD_DIR}/compose.yml and the helper scripts with the current versions, keeps the existing credentials, database and storage, and moves the admin to the latest Nomad release when one can be reached (never to an older one). A relocated storage path is kept; any other manual edits to compose.yml, such as changed ports, are lost: re-apply them after the installer finishes. ${NOMAD_DIR}/update_nomad.sh is the usual way to update."
   echo -e "${YELLOW}#${RESET} Back up anything important before proceeding."
   read -p "Are you sure you want to continue? (y/N): " choice
   case "$choice" in
@@ -530,6 +530,7 @@ download_management_compose_file() {
   local existing_db_password=''
   local existing_db_root_password=''
   local existing_mysql_password=''
+  local existing_storage_path=''
 
   if [[ -f "$compose_file_path" ]]; then
     existing_url=$(sed -n 's/^[[:space:]]*- URL=//p' "$compose_file_path" | head -n1)
@@ -537,6 +538,7 @@ download_management_compose_file() {
     existing_db_password=$(sed -n 's/^[[:space:]]*- DB_PASSWORD=//p' "$compose_file_path" | head -n1)
     existing_db_root_password=$(sed -n 's/^[[:space:]]*- MYSQL_ROOT_PASSWORD=//p' "$compose_file_path" | head -n1)
     existing_mysql_password=$(sed -n 's/^[[:space:]]*- MYSQL_PASSWORD=//p' "$compose_file_path" | head -n1)
+    existing_storage_path=$(sed -n 's|^[[:space:]]*-[[:space:]]*\([^:]*\):/app/storage\([[:space:]].*\)\{0,1\}$|\1|p' "$compose_file_path" | head -n1)
   fi
 
   [[ "$existing_url" == 'replaceme' ]] && existing_url=''
@@ -605,6 +607,27 @@ download_management_compose_file() {
     rm -f "$compose_temp_path"
     echo -e "${RED}#${RESET} Failed to configure the docker compose file."
     exit 1
+  fi
+
+  # A relocated storage folder (the host side of the admin's /app/storage volume) is carried
+  # over into the three places the template names it. Without this, a re-run would point the
+  # admin at the empty default folder and the library would look lost.
+  if [[ -n "$existing_storage_path" && "$existing_storage_path" != '/opt/nomad/storage' ]]; then
+    local sed_unsafe='[|&\\]'
+    if [[ "$existing_storage_path" == /* && ! "$existing_storage_path" =~ $sed_unsafe ]]; then
+      if ! sed -i \
+        -e "s|^\([[:space:]]*- \)/opt/nomad/storage:/app/storage|\1${existing_storage_path}:/app/storage|" \
+        -e "s|^\([[:space:]]*- NOMAD_STORAGE_PATH=\)/opt/nomad/storage[[:space:]]*$|\1${existing_storage_path}|" \
+        -e "s|^\([[:space:]]*- \)/opt/nomad/storage:/storage|\1${existing_storage_path}:/storage|" \
+        "$compose_temp_path"; then
+        rm -f "$compose_temp_path"
+        echo -e "${RED}#${RESET} Failed to carry the storage path over into the docker compose file."
+        exit 1
+      fi
+      echo -e "${GREEN}#${RESET} Kept the relocated storage path ${existing_storage_path}.\\n"
+    else
+      echo -e "${YELLOW}#${RESET} Could not carry over the storage path '${existing_storage_path}' from ${compose_file_path}; the new compose file uses /opt/nomad/storage. Set your storage path again as described in that file.\\n"
+    fi
   fi
 
   if grep -Eq '^[[:space:]]*-[[:space:]]*(URL|APP_KEY|DB_PASSWORD|MYSQL_ROOT_PASSWORD|MYSQL_PASSWORD)=replaceme$' "$compose_temp_path"; then
