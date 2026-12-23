@@ -23,6 +23,13 @@
 - **Updates**: When an in-app update cannot pull the new admin image (registry unreachable, missing image), the compose file stays on the installed version. When pulling the other images or starting the new admin fails, the updater puts the previous compose file back from `compose.yml.pre-update`. Malformed release tags are refused before they reach the host.
 - **System**: Drives and network shares whose name or mount point contains a space (for example a USB drive labelled "My Passport") now appear in disk usage instead of being left out or blanking the whole panel, and a network share that stops responding no longer holds up the disk figures.
 - **Reliability**: The admin waits for the database to be ready before running migrations, so restarts and updates no longer log spurious migration failures.
+- **Apps**: A Docker restart no longer makes installed apps vanish from the dashboard or show as not installed, and installing an app refuses to replace a container that already exists.
+- **Apps**: After an upgrade the app catalog shows current names, descriptions and versions, and apps you have not installed yet install the version the catalog pins.
+- **Content Updates**: Being offline during a check, or getting a block page instead of the catalog, no longer wipes a pending content update or restarts its cool-off (72 hours by default). The update check now tells you when the catalog could not be reached instead of reporting everything up to date.
+- **Content**: ZIM files downloaded from presigned or percent-encoded mirror links are saved under their real filename, show up in the library, and are listed once.
+- **Reliability**: Update checks, catalog browsing and the FDA manifest fetch time out instead of hanging on a stalled connection. Curated manifests are served from cache for an hour after each refresh. When a refresh fails, the saved copy is used for 15 minutes before trying again, so an offline box no longer waits on GitHub every time a settings page opens.
+- **Reliability**: The downloads page no longer makes the admin app's memory use grow over time.
+- **Manual**: A mistyped manual link shows the not-found page instead of a server error.
 
 ### Improvements
 - **Install**: The updater and disk-collector sidecars are built on the host from this repository's files instead of pulled from the upstream registry, so in-app updates target this fork's image and install directory

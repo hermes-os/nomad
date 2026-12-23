@@ -21,8 +21,9 @@ import { KIWIX_CATALOG_BASE_URL } from '../../constants/kiwix.js'
  * Robustness over the old API: ZIM lookups use the OPDS exact `name=` filter
  * (no lossy keyword stripping) and every returned link is still validated
  * against the authoritative `^<id>_YYYY-MM\.zim$` filename regex, so a substring
- * match in the catalog can never resolve to the wrong book. Parsing is fully
- * defensive — a malformed entry is skipped, never thrown.
+ * match in the catalog can never resolve to the wrong book. A malformed entry is
+ * skipped; a response that is not a catalog at all throws, so the lookup counts as
+ * failed rather than as "nothing newer".
  */
 
 const GITHUB_PMTILES_URL =
@@ -37,6 +38,34 @@ export interface CatalogResult {
   version: string
   download_url: string
   size_bytes: number
+}
+
+/**
+ * One catalog round. `latest` holds the newest version per `"<type>:<id>"` key for every
+ * resource the catalog answered for; a resource that is current (or withdrawn) is simply
+ * absent. `failed` names the keys whose lookup did not complete: the request failed, or
+ * the answer was not a catalog (a block or anti-crawler page served with a 200). Callers
+ * must treat those as "no information", not as "nothing newer": clearing a pending
+ * update on a failed lookup erased the cool-off anchor every night the box was offline,
+ * so an intermittently connected appliance could never reach eligibility.
+ */
+export interface CatalogLookup {
+  latest: Map<string, CatalogResult>
+  failed: Set<string>
+}
+
+/**
+ * Drop the ZIMs Nomad hosts itself (gated resources) from a catalog-check batch. Their
+ * versions come from the curated manifest, not the Kiwix catalog, and excluding them
+ * means a resource-id collision can never let a third-party mirror present itself as a
+ * newer version and overwrite hosted content. Shared by the manual check and the
+ * unattended one so neither path can forget it.
+ */
+export function excludeGatedZims<T extends { resource_id: string; resource_type: string }>(
+  rows: T[],
+  gatedIds: ReadonlySet<string>
+): T[] {
+  return rows.filter((r) => !(r.resource_type === 'zim' && gatedIds.has(r.resource_id)))
 }
 
 interface CatalogZimEntry {
@@ -65,24 +94,28 @@ export class KiwixCatalogService {
 
   /**
    * Resolve the newest available version for a batch of installed resources.
-   * Returns a map keyed by `"<resource_type>:<resource_id>"`; resources with no
-   * available newer version (or a failed lookup) are simply absent.
+   * `latest` is keyed by `"<resource_type>:<resource_id>"`; resources with no
+   * available newer version are absent from it, and resources whose lookup failed
+   * are named in `failed` so callers can leave their recorded state alone.
    *
    * ZIMs are checked one OPDS request each (bounded concurrency). All maps are
-   * resolved from a single GitHub directory listing.
+   * resolved from a single GitHub directory listing, so one failure there fails
+   * every map.
    */
   async getLatestForResources(
     resources: Array<{ resource_id: string; resource_type: 'zim' | 'map' }>
-  ): Promise<Map<string, CatalogResult>> {
-    const result = new Map<string, CatalogResult>()
+  ): Promise<CatalogLookup> {
+    const latest = new Map<string, CatalogResult>()
+    const failed = new Set<string>()
     const zims = resources.filter((r) => r.resource_type === 'zim')
     const maps = resources.filter((r) => r.resource_type === 'map')
 
     await this.forEachWithConcurrency(zims, ZIM_CHECK_CONCURRENCY, async (r) => {
       try {
-        const latest = await this.getLatestZim(r.resource_id)
-        if (latest) result.set(`zim:${r.resource_id}`, latest)
+        const found = await this.getLatestZim(r.resource_id)
+        if (found) latest.set(`zim:${r.resource_id}`, found)
       } catch (error) {
+        failed.add(`zim:${r.resource_id}`)
         logger.warn(
           `[KiwixCatalogService] ZIM check failed for ${r.resource_id}: ${error instanceof Error ? error.message : error}`
         )
@@ -93,17 +126,52 @@ export class KiwixCatalogService {
       try {
         const listing = await this.fetchMapListing()
         for (const r of maps) {
-          const latest = this.pickNewestMap(listing, r.resource_id)
-          if (latest) result.set(`map:${r.resource_id}`, latest)
+          const found = this.pickNewestMap(listing, r.resource_id)
+          if (found) latest.set(`map:${r.resource_id}`, found)
         }
       } catch (error) {
+        for (const r of maps) failed.add(`map:${r.resource_id}`)
         logger.warn(
           `[KiwixCatalogService] Map listing fetch failed: ${error instanceof Error ? error.message : error}`
         )
       }
     }
 
-    return result
+    return { latest, failed }
+  }
+
+  /**
+   * One update-check round over installed rows, shared by the manual check and the
+   * unattended updater so the two cannot drift apart. ZIMs Nomad hosts itself are dropped
+   * first (see excludeGatedZims), the rest are looked up, and each answer is paired with
+   * its row. A row whose lookup failed is left out of `answered`, so nobody reconciles it
+   * and its recorded update state (with the cool-off anchor) survives an offline round.
+   * `allFailed` is true when rows were checked and none was answered.
+   */
+  async checkInstalled<T extends { resource_id: string; resource_type: string }>(
+    rows: T[],
+    gatedIds: ReadonlySet<string>
+  ): Promise<{
+    checked: T[]
+    answered: Array<{ resource: T; latest: CatalogResult | null }>
+    failed: Set<string>
+    allFailed: boolean
+  }> {
+    const checked = excludeGatedZims(rows, gatedIds)
+    const { latest, failed } = await this.getLatestForResources(
+      // Callers query ZIM and map rows only (`dataset` rows have their own freshness path).
+      checked.map((r) => ({
+        resource_id: r.resource_id,
+        resource_type: r.resource_type as 'zim' | 'map',
+      }))
+    )
+    const answered: Array<{ resource: T; latest: CatalogResult | null }> = []
+    for (const resource of checked) {
+      const key = `${resource.resource_type}:${resource.resource_id}`
+      if (failed.has(key)) continue
+      answered.push({ resource, latest: latest.get(key) ?? null })
+    }
+    return { checked, answered, failed, allFailed: checked.length > 0 && answered.length === 0 }
   }
 
   /** Newest catalog version of a single ZIM book, or null if none/older. */
@@ -204,14 +272,17 @@ export class KiwixCatalogService {
   }
 
   private parseZimEntries(xml: string): { entries: CatalogZimEntry[]; totalResults: number } {
+    // An answer that is not an OPDS feed (an anti-crawler page, a filtering proxy's block
+    // page) throws: read as an empty feed it meant "nothing newer" and cleared the pending
+    // update. A real feed with no entries is still an empty list.
     let parsed: any
     try {
       parsed = this.parser.parse(xml)
     } catch {
-      return { entries: [], totalResults: 0 }
+      throw new Error('Kiwix catalog returned an unparsable response')
     }
     if (!isRawListRemoteZimFilesResponse(parsed)) {
-      return { entries: [], totalResults: 0 }
+      throw new Error('Kiwix catalog returned a response that is not an OPDS feed')
     }
 
     const feed = parsed.feed
@@ -260,7 +331,12 @@ export class KiwixCatalogService {
       headers: { Accept: 'application/vnd.github+json' },
       timeout: CATALOG_TIMEOUT_MS,
     })
-    return Array.isArray(res.data) ? res.data : []
+    // A directory listing is an array; anything else (a block page served with a 200)
+    // fails every map's lookup instead of reading as "no newer maps".
+    if (!Array.isArray(res.data)) {
+      throw new Error('GitHub returned a response that is not a directory listing')
+    }
+    return res.data
   }
 
   private pickNewestMap(listing: GithubContentEntry[], resourceId: string): CatalogResult | null {

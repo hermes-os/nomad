@@ -4,6 +4,7 @@ import KVStore from '#models/kv_store'
 import InstalledResource from '#models/installed_resource'
 import { DownloadService } from '#services/download_service'
 import { CollectionUpdateService } from '#services/collection_update_service'
+import { CollectionManifestService } from '#services/collection_manifest_service'
 import { DrugReferenceService } from '#services/drug_reference_service'
 import {
   KiwixCatalogService,
@@ -275,21 +276,32 @@ export class ContentAutoUpdateService {
       // download/ingest chain) don't fit the catalog-version model. They refresh
       // via `attemptDrugDataset()`, which the same content-update job runs under
       // the same master switch + window.
-      const installed = await InstalledResource.query().whereNot('resource_type', 'dataset')
-      const latestByKey = await this.catalog.getLatestForResources(
-        // `dataset` rows are filtered out above, so the type narrows to ZIM/map.
-        installed.map((r) => ({
-          resource_id: r.resource_id,
-          resource_type: r.resource_type as 'zim' | 'map',
-        }))
-      )
-      for (const resource of installed) {
-        const latest = latestByKey.get(`${resource.resource_type}:${resource.resource_id}`) ?? null
+      const allInstalled = await InstalledResource.query().whereNot('resource_type', 'dataset')
+      // Content we host ourselves is versioned by the manifest, not the Kiwix catalog.
+      // checkInstalled drops it on this path exactly as on the manual check: the
+      // unattended path must not accept a catalog collision the attended one refuses.
+      const gatedIds = await new CollectionManifestService().getGatedZimResourceIds()
+      const round = await this.catalog.checkInstalled(allInstalled, gatedIds)
+      // A row whose lookup did not complete is not in `answered`: its recorded
+      // available-update state (and its cool-off anchor) is kept as it is.
+      for (const { resource, latest } of round.answered) {
         await reconcileResourceUpdateState(resource, latest, now)
       }
 
-      const eligible = installed.filter(
-        (r) => this.resourceEligibility(r, config.cooloffHours, now).eligible
+      if (round.allFailed) {
+        // Nothing answered: an offline night, which the docs promise is harmless. Skip
+        // the round without touching the feature-level backoff either way.
+        const reason = 'Content catalog unreachable; skipped this round'
+        await this.recordRun(reason)
+        return { started: 0, reason }
+      }
+
+      // A resource whose lookup failed this round has no fresh download URL, so it is
+      // not a candidate tonight; its recorded state keeps it eligible for the next round.
+      const eligible = round.answered.filter(
+        (a): a is { resource: InstalledResource; latest: CatalogResult } =>
+          a.latest !== null &&
+          this.resourceEligibility(a.resource, config.cooloffHours, now).eligible
       )
       if (eligible.length === 0) {
         await this.recordFeatureSuccess()
@@ -306,16 +318,13 @@ export class ContentAutoUpdateService {
         return { started: 0, reason }
       }
 
-      const candidates: ContentCandidate[] = eligible.map((r) => {
-        const latest = latestByKey.get(`${r.resource_type}:${r.resource_id}`) as CatalogResult
-        return {
-          resource: r,
-          version: latest.version,
-          download_url: latest.download_url,
-          size_bytes: r.available_update_size_bytes ?? latest.size_bytes ?? 0,
-          installed_at: r.installed_at,
-        }
-      })
+      const candidates: ContentCandidate[] = eligible.map(({ resource, latest }) => ({
+        resource,
+        version: latest.version,
+        download_url: latest.download_url,
+        size_bytes: resource.available_update_size_bytes ?? latest.size_bytes ?? 0,
+        installed_at: resource.installed_at,
+      }))
 
       const usedBytes = await this.getWindowBytesUsed()
       const { selected, skippedOversize, deferred } = this.selectUnderCap(

@@ -14,6 +14,18 @@ import type {
 /** Where all part zips are staged on the bind-mounted storage volume. */
 export const STORAGE_BASE = '/app/storage/drug-data'
 const MANIFEST_URL = 'https://api.fda.gov/download.json'
+/**
+ * How long openFDA gets to start answering the manifest request (response headers) before
+ * the box is treated as offline. Without it a stalled connection parked the caller for
+ * undici's 300 s default.
+ */
+export const MANIFEST_RESPONSE_TIMEOUT_MS = 15_000
+/**
+ * Budget for the whole manifest, body included. download.json lists every openFDA
+ * dataset's partitions (several hundred KB), so a slow but working link can need far
+ * longer than the response timeout to deliver it.
+ */
+export const MANIFEST_TOTAL_TIMEOUT_MS = 120_000
 
 /**
  * Phase A — Download (network-only failure domain).
@@ -304,17 +316,39 @@ export class DownloadDrugDataJob {
    * attemptAutoUpdate) reuses it so there is exactly one place that knows the URL and the
    * offline-error translation.
    */
-  static async fetchManifest(): Promise<DrugLabelManifest> {
+  static async fetchManifest(
+    responseTimeoutMs = MANIFEST_RESPONSE_TIMEOUT_MS,
+    totalTimeoutMs = MANIFEST_TOTAL_TIMEOUT_MS
+  ): Promise<DrugLabelManifest> {
+    // One signal, two deadlines: openFDA must start answering within responseTimeoutMs
+    // (that timer is cleared once it does), and the body must arrive within totalTimeoutMs.
+    const controller = new AbortController()
+    const abortAfter = (ms: number, what: string) =>
+      setTimeout(
+        () => controller.abort(new DOMException(`${what} within ${ms / 1000} s`, 'TimeoutError')),
+        ms
+      )
+    const responseTimer = abortAfter(responseTimeoutMs, 'openFDA did not respond')
+    const totalTimer = abortAfter(totalTimeoutMs, 'the manifest did not finish downloading')
+    let answered = false
     let json: unknown
     try {
-      const resp = await fetch(MANIFEST_URL)
+      const resp = await fetch(MANIFEST_URL, { signal: controller.signal })
+      answered = true
+      clearTimeout(responseTimer)
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status} from ${MANIFEST_URL}`)
       }
       json = await resp.json()
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      const timedOut = err instanceof Error && err.name === 'TimeoutError'
+      if (timedOut && answered) {
+        // openFDA answered, so the box is online: the link is too slow for the body.
+        throw new Error(`The openFDA connection is too slow; try again later. (${msg})`)
+      }
       if (
+        timedOut ||
         msg.includes('ENOTFOUND') ||
         msg.includes('ECONNREFUSED') ||
         msg.includes('ECONNRESET') ||
@@ -323,6 +357,9 @@ export class DownloadDrugDataJob {
         throw new Error(`No internet — connect to download FDA drug data. (${msg})`)
       }
       throw err
+    } finally {
+      clearTimeout(responseTimer)
+      clearTimeout(totalTimer)
     }
     return parseDrugLabelManifest(json)
   }

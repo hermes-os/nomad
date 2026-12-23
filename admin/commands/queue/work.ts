@@ -1,5 +1,6 @@
 import { BaseCommand, flags } from '@adonisjs/core/ace'
 import type { CommandOptions } from '@adonisjs/core/types/ace'
+import logger from '@adonisjs/core/services/logger'
 import { Worker } from 'bullmq'
 import queueConfig from '#config/queue'
 import { RunDownloadJob } from '#jobs/run_download_job'
@@ -15,6 +16,44 @@ import { ContentAutoUpdateJob } from '#jobs/content_auto_update_job'
 import { DownloadDrugDataJob } from '#jobs/download_drug_data_job'
 import { IngestDrugDataJob } from '#jobs/ingest_drug_data_job'
 import { stallOptionsForQueue, type StallOptions } from '../../app/utils/queue_stall_options.js'
+
+/**
+ * Process-level backstops for the worker. BullMQ catches what a job handler throws or
+ * rejects; these catch what escapes it, such as a synchronous throw inside a native
+ * callback (yauzl, libzim, child_process).
+ *
+ * Both go through the app logger, so in production they reach admin.log on the storage
+ * volume, which outlives the container, as well as stdout; the Ace CLI logger only
+ * writes to the console. Each message starts with the event's name: the drug-reference
+ * ingest log view (GET /api/drug-reference/ingest-log) keeps only the admin.log lines
+ * that carry one of a few names, these two among them, so a crash during a drug ingest
+ * shows up there too.
+ *
+ * An uncaught exception still ends the worker with exit code 1, as Node's default
+ * would, and pino flushes its transport on exit, so the fatal line is written first.
+ * Nothing restarts the worker yet: the container entrypoint starts it in the background
+ * and the healthcheck only checks the web server. That is why an unhandled rejection is
+ * logged and the worker goes on: exiting on a stray promise would stop every download,
+ * embed and update job until the container restarts. Takes the process, logger and exit
+ * function so a test can drive it.
+ */
+export function installWorkerCrashHandlers(
+  proc: Pick<NodeJS.Process, 'on'>,
+  log: {
+    fatal(context: { err: unknown }, message: string): void
+    error(context: { err: unknown }, message: string): void
+  },
+  exit: (code: number) => void
+) {
+  proc.on('uncaughtException', (error: Error) => {
+    log.fatal({ err: error }, 'uncaughtException in queue worker; exiting')
+    exit(1)
+  })
+
+  proc.on('unhandledRejection', (reason) => {
+    log.error({ err: reason }, 'unhandledRejection in queue worker')
+  })
+}
 
 export default class QueueWork extends BaseCommand {
   static commandName = 'queue:work'
@@ -42,6 +81,10 @@ export default class QueueWork extends BaseCommand {
       this.logger.error('Cannot specify both --queue and --all flags')
       process.exit(1)
     }
+
+    // Before any Worker exists: the Workers autorun, so a job can start, and crash in a
+    // native callback, while the schedules below are still being set up.
+    installWorkerCrashHandlers(process, logger, (code) => process.exit(code))
 
     const [jobHandlers, allQueues] = await this.loadJobHandlers()
 
@@ -166,15 +209,6 @@ export default class QueueWork extends BaseCommand {
     await AutoUpdateJob.schedule()
     await AppAutoUpdateJob.schedule()
     await ContentAutoUpdateJob.schedule()
-
-    // Safety net: log unhandled rejections instead of crashing the worker process.
-    // Individual job errors are already caught by BullMQ; this catches anything that
-    // escapes (e.g. a fire-and-forget promise in a callback that rejects unexpectedly).
-    process.on('unhandledRejection', (reason) => {
-      this.logger.error(
-        `Unhandled promise rejection in worker process: ${reason instanceof Error ? reason.message : String(reason)}`
-      )
-    })
 
     // Graceful shutdown for all workers
     process.on('SIGTERM', async () => {

@@ -31,36 +31,20 @@ export class CollectionUpdateService {
     const allInstalled = await InstalledResource.query().whereNot('resource_type', 'dataset')
 
     // Content we host ourselves is versioned by the manifest, not by the Kiwix
-    // catalog, so it has no business in this check. Excluding it also means a
-    // resource-id collision can't let a third-party mirror present itself as a
-    // newer version and overwrite our content. See resolveZimDownload, which
-    // pins the same resources to their manifest URL on the install path.
+    // catalog, so it has no business in this check (checkInstalled drops it). That
+    // also means a resource-id collision can't let a third-party mirror present
+    // itself as a newer version and overwrite our content. See resolveZimDownload,
+    // which pins the same resources to their manifest URL on the install path.
     const gatedIds = await new CollectionManifestService().getGatedZimResourceIds()
-    const installed = allInstalled.filter(
-      (r) => !(r.resource_type === 'zim' && gatedIds.has(r.resource_id))
-    )
-
-    if (installed.length === 0) {
-      return {
-        updates: [],
-        checked_at: new Date().toISOString(),
-      }
-    }
 
     try {
-      const catalog = new KiwixCatalogService()
-      const latestByKey = await catalog.getLatestForResources(
-        // `dataset` rows are filtered out above, so the type narrows to ZIM/map.
-        installed.map((r) => ({
-          resource_id: r.resource_id,
-          resource_type: r.resource_type as 'zim' | 'map',
-        }))
-      )
+      const round = await new KiwixCatalogService().checkInstalled(allInstalled, gatedIds)
 
       const now = DateTime.now()
       const updates: ResourceUpdateInfo[] = []
-      for (const resource of installed) {
-        const latest = latestByKey.get(`${resource.resource_type}:${resource.resource_id}`) ?? null
+      // A row whose lookup did not complete is not in `answered`: its recorded
+      // available-update state (and its cool-off anchor) is kept as it is.
+      for (const { resource, latest } of round.answered) {
         await reconcileResourceUpdateState(resource, latest, now)
 
         if (latest && latest.version > resource.version) {
@@ -83,6 +67,13 @@ export class CollectionUpdateService {
       return {
         updates: enriched,
         checked_at: new Date().toISOString(),
+        // Surface an incomplete round instead of a green "all up to date": the UI shows a
+        // warning when `error` is set and still lists whatever updates were found.
+        ...(round.failed.size > 0
+          ? {
+              error: `The content catalog could not be reached for ${round.failed.size} of ${round.checked.length} installed item(s); they were not checked and any update found earlier is kept. Please try again later.`,
+            }
+          : {}),
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error during update check'

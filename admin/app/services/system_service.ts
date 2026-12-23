@@ -39,6 +39,29 @@ import { invalidateMinRelevanceCache } from '../utils/rag_relevance.js'
 import { invalidateResponseStyleCache } from '../utils/response_style.js'
 import { KiwixLibraryService } from '#services/kiwix_library_service'
 
+export type ServiceContainerStatus = { service_name: string; status: string }
+
+/**
+ * What the container reconciliation should do to one Service row, given the container
+ * list Docker returned, or `null` when the daemon could not be reached.
+ *
+ * Kept pure so the one rule that matters can be tested without Lucid: an unreachable
+ * daemon is never evidence that a container is gone, so the row is kept as recorded.
+ * Link tiles are shortcuts with no container behind them, so reconciliation does not
+ * apply to them either; without that exemption they are marked not-installed on the
+ * next sync and vanish from the dashboard.
+ */
+export function decideInstalledSync(
+  service: Pick<Service, 'service_name' | 'installed' | 'is_link_tile'>,
+  statuses: ReadonlyArray<Pick<ServiceContainerStatus, 'service_name'>> | null
+): 'keep' | 'mark_installed' | 'mark_not_installed' {
+  if (statuses === null || service.is_link_tile) return 'keep'
+  const containerExists = statuses.some((s) => s.service_name === service.service_name)
+  if (service.installed && !containerExists) return 'mark_not_installed'
+  if (!service.installed && containerExists) return 'mark_installed'
+  return 'keep'
+}
+
 @inject()
 export class SystemService {
   private static appVersion: string | null = null
@@ -288,7 +311,22 @@ export class SystemService {
   }
 
   async getServices({ installedOnly = true }: { installedOnly?: boolean }): Promise<ServiceSlim[]> {
+    const { services } = await this.getServicesWithDockerState({ installedOnly })
+    return services
+  }
+
+  /**
+   * The service list plus whether the Docker daemon answered. When it did not, the rows are
+   * returned as recorded in the database with `status: 'unknown'` and `dockerAvailable: false`,
+   * so a page can say "Docker unreachable" instead of "nothing installed".
+   */
+  async getServicesWithDockerState({
+    installedOnly = true,
+  }: {
+    installedOnly?: boolean
+  }): Promise<{ services: ServiceSlim[]; dockerAvailable: boolean }> {
     const statuses = await this._syncContainersWithDatabase() // Sync and reuse the fetched status list
+    const dockerAvailable = statuses !== null
 
     const query = Service.query()
       .orderBy('display_order', 'asc')
@@ -327,13 +365,13 @@ export class SystemService {
 
     const services = await query
     if (!services || services.length === 0) {
-      return []
+      return { services: [], dockerAvailable }
     }
 
     const toReturn: ServiceSlim[] = []
 
     for (const service of services) {
-      const status = statuses.find((s) => s.service_name === service.service_name)
+      const status = statuses?.find((s) => s.service_name === service.service_name)
       toReturn.push({
         id: service.id,
         service_name: service.service_name,
@@ -359,7 +397,7 @@ export class SystemService {
       })
     }
 
-    return toReturn
+    return { services: toReturn, dockerAvailable }
   }
 
   static getAppVersion(): string {
@@ -995,57 +1033,55 @@ export class SystemService {
    * It will mark services as not installed if their corresponding containers do not exist, regardless of their running state.
    * Handles cases where a container might have been manually removed, ensuring the database reflects the actual existence of containers.
    * Containers that exist but are stopped, paused, or restarting will still be considered installed.
-   * Returns the fetched service status list so callers can reuse it without a second Docker API call.
+   * Returns the fetched service status list so callers can reuse it without a second Docker API call,
+   * or `null` when the Docker daemon could not be reached. In that case the database is left as it
+   * is: "Docker is down" and "no containers exist" must not be confused, or every installed app
+   * flips to not-installed during a dockerd restart and a later Install click destroys its container.
    */
-  private async _syncContainersWithDatabase(): Promise<{ service_name: string; status: string }[]> {
+  private async _syncContainersWithDatabase(): Promise<ServiceContainerStatus[] | null> {
+    let serviceStatusList: ServiceContainerStatus[]
+    try {
+      serviceStatusList = await this.dockerService.getServicesStatus()
+    } catch (error) {
+      logger.warn(
+        `Docker is unreachable; leaving installed state as recorded: ${
+          error instanceof Error ? error.message : error
+        }`
+      )
+      return null
+    }
+
     try {
       const allServices = await Service.all()
-      const serviceStatusList = await this.dockerService.getServicesStatus()
 
       for (const service of allServices) {
-        // Link tiles are shortcuts with no container behind them, so container
-        // reconciliation does not apply: they are always "installed" in the only
-        // sense that matters, which is that the dashboard should show them.
-        // Without this they are marked not-installed on the next sync and vanish.
-        if (service.is_link_tile) continue
+        const decision = decideInstalledSync(service, serviceStatusList)
+        if (decision === 'keep') continue
 
-        const containerExists = serviceStatusList.find(
-          (s) => s.service_name === service.service_name
-        )
-
-        if (service.installed) {
-          // If marked as installed but container doesn't exist, mark as not installed
-          if (!containerExists) {
-            // Exception: remote Ollama is configured without a local container — don't reset it
-            if (service.service_name === SERVICE_NAMES.OLLAMA) {
-              const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
-              if (remoteUrl) continue
-            }
-            logger.warn(
-              `Service ${service.service_name} is marked as installed but container does not exist. Marking as not installed.`
-            )
-            service.installed = false
-            service.installation_status = 'idle'
-            await service.save()
+        if (decision === 'mark_not_installed') {
+          // Exception: remote Ollama is configured without a local container — don't reset it
+          if (service.service_name === SERVICE_NAMES.OLLAMA) {
+            const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
+            if (remoteUrl) continue
           }
+          logger.warn(
+            `Service ${service.service_name} is marked as installed but container does not exist. Marking as not installed.`
+          )
+          service.installed = false
         } else {
-          // If marked as not installed but container exists (any state), mark as installed
-          if (containerExists) {
-            logger.warn(
-              `Service ${service.service_name} is marked as not installed but container exists. Marking as installed.`
-            )
-            service.installed = true
-            service.installation_status = 'idle'
-            await service.save()
-          }
+          logger.warn(
+            `Service ${service.service_name} is marked as not installed but container exists. Marking as installed.`
+          )
+          service.installed = true
         }
+        service.installation_status = 'idle'
+        await service.save()
       }
-
-      return serviceStatusList
     } catch (error) {
       logger.error('Error syncing containers with database:', error)
-      return []
     }
+
+    return serviceStatusList
   }
 
   private calculateDiskUsage(diskInfo: NomadDiskInfoRaw): NomadDiskInfo[] {

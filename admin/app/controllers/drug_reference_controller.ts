@@ -8,6 +8,14 @@ import { situationsForIndications } from '../../util/conditions.js'
 import { affirmativeRemediesEnabled } from '../utils/affirmative_remedies.js'
 
 /**
+ * The admin.log lines the ingest-log view keeps: the drug download and ingest jobs, and
+ * the queue worker's stall and crash lines (see installWorkerCrashHandlers). For JSON
+ * pino lines the substring match still works against the embedded "msg" field.
+ */
+export const INGEST_LOG_LINE_PATTERN =
+  /IngestDrugDataJob|DownloadDrugDataJob|DrugReference|drug-ingest|drug-download|unhandledRejection|uncaughtException|queue:work|stalled/i
+
+/**
  * Drug Reference v1 — HTTP boundary.
  *
  * Two Inertia pages (index / show) + a small JSON API (search / status /
@@ -97,8 +105,11 @@ export default class DrugReferenceController {
    * Returns a slim collapsed result list (brand+generic pairs).
    */
   async search({ request, response }: HttpContext) {
+    // Outside the try: a validation failure propagates and renders as 422 with per-field
+    // messages, instead of a 400 carrying only the first message. The service call keeps a
+    // fixed message so database error text never reaches the client.
+    const params = await request.validateUsing(searchDrugValidator)
     try {
-      const params = await request.validateUsing(searchDrugValidator)
       const results = await this.service.search(params.q, {
         productType: params.product_type,
         route: params.route,
@@ -110,8 +121,8 @@ export default class DrugReferenceController {
       return { results }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      logger.warn(`[DrugReferenceController] search failed: ${msg}`)
-      return response.badRequest({ error: msg })
+      logger.error(`[DrugReferenceController] search failed: ${msg}`)
+      return response.internalServerError({ error: 'Could not search drug labels' })
     }
   }
 
@@ -163,15 +174,15 @@ export default class DrugReferenceController {
    * Never leaks exceptions; integer-guards ids via parseCompareIds.
    */
   async interactionsApi({ request, response }: HttpContext) {
+    const params = await request.validateUsing(interactionsValidator)
+    const ids = parseCompareIds(params.ids ?? '')
     try {
-      const params = await request.validateUsing(interactionsValidator)
-      const ids = parseCompareIds(params.ids ?? '')
       const entries = await this.service.getInteractionsFor(ids)
       return { entries }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      logger.warn(`[DrugReferenceController] interactionsApi failed: ${msg}`)
-      return response.badRequest({ error: msg })
+      logger.error(`[DrugReferenceController] interactionsApi failed: ${msg}`)
+      return response.internalServerError({ error: 'Could not load drug interactions' })
     }
   }
 
@@ -278,11 +289,7 @@ export default class DrugReferenceController {
         const buf = Buffer.alloc(st.size - start)
         await fh.read(buf, 0, buf.length, start)
         const all = buf.toString('utf8').split('\n')
-        // Keep only ingest/download/worker-relevant lines; for JSON pino lines the
-        // substring match still works against the embedded "msg" field.
-        const re =
-          /IngestDrugDataJob|DownloadDrugDataJob|DrugReference|drug-ingest|drug-download|unhandledRejection|uncaughtException|queue:work|stalled/i
-        const matched = all.filter((l) => re.test(l)).slice(-limit)
+        const matched = all.filter((l) => INGEST_LOG_LINE_PATTERN.test(l)).slice(-limit)
         return { ok: true, path: LOG_PATH, size: st.size, count: matched.length, lines: matched }
       } finally {
         await fh.close()

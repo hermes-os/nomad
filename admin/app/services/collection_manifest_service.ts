@@ -36,6 +36,52 @@ const SPEC_URLS: Record<ManifestType, string> = {
   creator_packs: 'https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/collections/creator-packs.json',
 }
 
+/**
+ * How long a cached manifest is served without going to GitHub. Every settings page,
+ * the Easy Setup wizard and the remote explorer read a manifest on mount; network-first
+ * made each of those a round trip to raw.githubusercontent.com and, behind a captive
+ * portal, a 15 s stall. Refreshes still happen on the first read after the TTL and on
+ * the explicit refresh endpoint (easy-setup) which calls fetchAndCacheSpec directly.
+ */
+export const MANIFEST_CACHE_TTL_MS = 60 * 60 * 1000
+
+/**
+ * After a failed refresh, how long the cached manifest is served before GitHub is tried
+ * again. A failure records no fetched_at, so without this an offline box (the normal
+ * state for this product) went back to network-first once the TTL ran out, and every
+ * page load waited for a DNS or connect failure.
+ */
+export const MANIFEST_REFRESH_BACKOFF_MS = 15 * 60 * 1000
+
+/** When each manifest type's last refresh failed, in this process; cleared on success. */
+const lastRefreshFailure = new Map<ManifestType, number>()
+
+/**
+ * Whether a manifest fetched at `fetchedAt` can be served without a network refresh. A
+ * fetched_at in the future (a clock that ran ahead when it was written, as on a Pi with
+ * no RTC) counts as stale, or the cache would stay "fresh" until the clock caught up.
+ */
+export function isManifestFresh(
+  fetchedAt: DateTime | null | undefined,
+  now: DateTime,
+  ttlMs = MANIFEST_CACHE_TTL_MS
+): boolean {
+  if (!fetchedAt || !fetchedAt.isValid) return false
+  const age = now.toMillis() - fetchedAt.toMillis()
+  return age >= 0 && age < ttlMs
+}
+
+/** Whether a refresh that failed at `failedAt` (epoch ms) is too recent to retry yet. */
+export function isInRefreshBackoff(
+  failedAt: number | undefined,
+  now: number,
+  backoffMs = MANIFEST_REFRESH_BACKOFF_MS
+): boolean {
+  if (failedAt === undefined) return false
+  const elapsed = now - failedAt
+  return elapsed >= 0 && elapsed < backoffMs
+}
+
 const VALIDATORS: Record<ManifestType, any> = {
   zim_categories: zimCategoriesSpecSchema,
   maps: mapsSpecSchema,
@@ -83,8 +129,10 @@ export class CollectionManifestService {
         await this.migrateRenamedResources(validated as ZimCategoriesSpec)
       }
 
+      lastRefreshFailure.delete(type)
       return changed
     } catch (error) {
+      lastRefreshFailure.set(type, Date.now())
       logger.error(`[CollectionManifestService] Failed to fetch spec for ${type}:`, error?.message || error)
       return false
     }
@@ -96,13 +144,34 @@ export class CollectionManifestService {
     return manifest.spec_data as T
   }
 
+  /**
+   * Cache-first: the cached spec while it is fresh or a refresh failed in the last
+   * MANIFEST_REFRESH_BACKOFF_MS, otherwise a refresh with the cache as the fallback.
+   * With no cache at all every call tries GitHub. Returns null only when the manifest
+   * has never been fetched.
+   */
   async getSpecWithFallback<T>(type: ManifestType): Promise<T | null> {
+    const cached = await CollectionManifest.find(type)
+    const now = DateTime.now()
+    if (
+      cached &&
+      (isManifestFresh(cached.fetched_at, now) ||
+        isInRefreshBackoff(lastRefreshFailure.get(type), now.toMillis()))
+    ) {
+      return cached.spec_data as T
+    }
     try {
+      // A failure is logged and recorded for the back-off above by fetchAndCacheSpec.
       await this.fetchAndCacheSpec(type)
     } catch {
       // Fetch failed, will fall back to cache
     }
     return this.getCachedSpec<T>(type)
+  }
+
+  /** Forget recorded refresh failures so the next stale read tries GitHub (used by tests). */
+  static resetRefreshBackoff() {
+    lastRefreshFailure.clear()
   }
 
   // ---- Status computation ----

@@ -8,8 +8,9 @@ import {
   mergeContainerConfigPreservingHostPorts,
   mergeUiLocationPreservingHostPort,
 } from '../../app/utils/service_catalog_merge.js'
+import { isNewerVersion } from '../../app/utils/version.js'
 
-type ServiceSeedRecord = Omit<
+export type ServiceSeedRecord = Omit<
   ModelAttributes<Service>,
   | 'created_at'
   | 'updated_at'
@@ -27,6 +28,102 @@ type ServiceSeedRecord = Omit<
   | 'auto_update_consecutive_failures'
   | 'auto_update_disabled_reason'
 > & { metadata?: string | null }
+
+/**
+ * The columns the per-boot catalog sync writes onto an existing curated row, as a pure
+ * function of the catalog record and the row's current state.
+ *
+ * Everything the catalog owns is synced: the image pin, name, description, icon,
+ * ordering, source repo, dependencies and metadata. Before this the sync wrote only
+ * container_config, container_command, metadata, category and ui_location, so a host
+ * seeded at an older release kept that release's image pins and copy for ever, and
+ * "Install" pulled an image several minor versions behind what the catalog said.
+ *
+ * Fields the user or the machine owns are never written: installed, installation_status,
+ * custom_url, the auto_update_* and available_update_* state, is_user_modified,
+ * is_deprecated (a sunset row must not come back into the catalog), is_link_tile and
+ * link_color. On an installed row container_image is left alone too: it is what the
+ * running container was created from, and the per-app update flow owns it. A
+ * not-installed row never moves to an older version of its image (see imageTagAhead).
+ */
+export function catalogSyncUpdate(
+  catalog: ServiceSeedRecord,
+  existing: Pick<Service, 'installed' | 'container_config' | 'ui_location' | 'container_image'>
+): Partial<ModelAttributes<Service>> {
+  // An installed app's published host port belongs to the machine, not the
+  // catalog: it diverges because the default was already taken on that host.
+  // Overwriting it desyncs the row from the running container, which breaks
+  // the Open link now and collides on the next recreate (#1005). Keep the
+  // live host ports and apply every other catalog change. Not-yet-installed
+  // rows take the catalog verbatim, since nothing is running to conflict.
+  const containerConfig = existing.installed
+    ? mergeContainerConfigPreservingHostPorts(catalog.container_config, existing.container_config)
+    : catalog.container_config
+  // Derive the link from the config we are about to WRITE, not the live one. When a
+  // catalog change to the container-side port means the live host port was not
+  // preserved above, the link has to follow the catalog too, or the row ships a
+  // container bound to one port and an Open button pointing at another.
+  const uiLocation = existing.installed
+    ? mergeUiLocationPreservingHostPort(catalog.ui_location, existing.ui_location, containerConfig)
+    : catalog.ui_location
+
+  const update: Partial<ModelAttributes<Service>> = {
+    container_config: containerConfig,
+    container_command: catalog.container_command ?? null,
+    metadata: catalog.metadata ?? null,
+    category: catalog.category,
+    ui_location: uiLocation,
+    friendly_name: catalog.friendly_name,
+    description: catalog.description,
+    icon: catalog.icon,
+    powered_by: catalog.powered_by,
+    display_order: catalog.display_order,
+    source_repo: catalog.source_repo,
+    depends_on: catalog.depends_on,
+    is_dependency_service: catalog.is_dependency_service,
+  }
+  if (!existing.installed && !imageTagAhead(existing.container_image, catalog.container_image)) {
+    update.container_image = catalog.container_image
+  }
+  return update
+}
+
+/**
+ * Whether a row's image is a newer version of the same repository than the catalog pin.
+ *
+ * A not-installed row gets there when the user updated the app and then uninstalled it:
+ * uninstalling keeps the row's image and the app's data so a reinstall picks them back
+ * up. Writing the older pin over it would start an older version on data the newer one
+ * has already migrated, which Jellyfin, Kolibri and Vaultwarden, among others, do not
+ * support.
+ * Tags compare on their numeric core ('v1.2.3-ls10' reads as 1.2.3). A tag without one
+ * ('latest', 'sha-4bfc5bb') is never ahead, and neither is another repository, so those
+ * rows take the pin. The cost: should the catalog ever pin an older version on purpose,
+ * a row seeded at the newer pin keeps it.
+ */
+export function imageTagAhead(current: string | null | undefined, pin: string): boolean {
+  const [repository, tag] = splitImageReference(current ?? '')
+  const [pinRepository, pinTag] = splitImageReference(pin)
+  const core = numericTagCore(tag)
+  const pinCore = numericTagCore(pinTag)
+  return (
+    repository === pinRepository &&
+    core !== null &&
+    pinCore !== null &&
+    isNewerVersion(core, pinCore)
+  )
+}
+
+/** Repository and tag of an image reference. A colon before the last slash is a registry port. */
+function splitImageReference(ref: string): [repository: string, tag: string] {
+  const colon = ref.lastIndexOf(':')
+  return colon > ref.lastIndexOf('/') ? [ref.slice(0, colon), ref.slice(colon + 1)] : [ref, '']
+}
+
+function numericTagCore(tag: string): string | null {
+  const core = tag.replace(/^v/, '').split('-')[0]
+  return /^\d+(\.\d+)*$/.test(core) ? core : null
+}
 
 export default class ServiceSeeder extends BaseSeeder {
   // Use environment variable with fallback to production default
@@ -598,6 +695,8 @@ export default class ServiceSeeder extends BaseSeeder {
       'installed',
       'container_config',
       'ui_location',
+      // Needed so a not-installed row never moves to an older image than it last ran.
+      'container_image',
     ])
     const existingServiceMap = new Map(existingServices.map((s) => [s.service_name, s]))
 
@@ -611,43 +710,14 @@ export default class ServiceSeeder extends BaseSeeder {
 
     // Keep curated services in sync with the catalog. Custom services are user-defined and must
     // never be overwritten. User-modified curated services (a user edited their config) are
-    // likewise left alone so the edit survives reboots. ui_location is synced too so a catalog
-    // change to an app's link/scheme/port (e.g. Vaultwarden moving to https:8480, or a corrected
-    // internal port) reaches existing non-modified installs on update, not just fresh ones.
+    // likewise left alone so the edit survives reboots. See catalogSyncUpdate for which columns
+    // the catalog owns and which stay with the user or the machine.
     for (const service of ServiceSeeder.DEFAULT_SERVICES) {
       const existing = existingServiceMap.get(service.service_name)
       if (existing && !existing.is_custom && !existing.is_user_modified) {
-        // An installed app's published host port belongs to the machine, not the
-        // catalog: it diverges because the default was already taken on that host.
-        // Overwriting it desyncs the row from the running container, which breaks
-        // the Open link now and collides on the next recreate (#1005). Keep the
-        // live host ports and apply every other catalog change. Not-yet-installed
-        // rows take the catalog verbatim, since nothing is running to conflict.
-        const containerConfig = existing.installed
-          ? mergeContainerConfigPreservingHostPorts(
-              service.container_config,
-              existing.container_config
-            )
-          : service.container_config
-        // Derive the link from the config we are about to WRITE, not the live one. When a
-        // catalog change to the container-side port means the live host port was not
-        // preserved above, the link has to follow the catalog too, or the row ships a
-        // container bound to one port and an Open button pointing at another.
-        const uiLocation = existing.installed
-          ? mergeUiLocationPreservingHostPort(
-              service.ui_location,
-              existing.ui_location,
-              containerConfig
-            )
-          : service.ui_location
-
-        await Service.query().where('service_name', service.service_name).update({
-          container_config: containerConfig,
-          container_command: service.container_command ?? null,
-          metadata: (service as any).metadata ?? null,
-          category: service.category,
-          ui_location: uiLocation,
-        })
+        await Service.query()
+          .where('service_name', service.service_name)
+          .update(catalogSyncUpdate(service, existing))
       }
     }
   }

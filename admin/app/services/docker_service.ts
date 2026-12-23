@@ -205,25 +205,32 @@ export class DockerService {
     this._servicesStatusInflight = null
   }
 
+  /**
+   * Rejects when the Docker daemon cannot be reached. An unreachable daemon must not read
+   * as "no containers": SystemService reconciles the database against this list, and an
+   * empty list would flip every installed app to not-installed during a dockerd restart.
+   */
   private async _fetchServicesStatus(): Promise<{ service_name: string; status: string }[]> {
+    let containers: Docker.ContainerInfo[]
     try {
-      const containers = await this.docker.listContainers({ all: true })
-      const containerMap = new Map<string, Docker.ContainerInfo>()
-      containers.forEach((container) => {
-        const name = container.Names[0]?.replace('/', '')
-        if (name && name.startsWith('nomad_')) {
-          containerMap.set(name, container)
-        }
-      })
-
-      return Array.from(containerMap.entries()).map(([name, container]) => ({
-        service_name: name,
-        status: container.State,
-      }))
+      containers = await this.docker.listContainers({ all: true })
     } catch (error: any) {
       logger.error(`Error fetching services status: ${error.message}`)
-      return []
+      throw error
     }
+
+    const containerMap = new Map<string, Docker.ContainerInfo>()
+    containers.forEach((container) => {
+      const name = container.Names[0]?.replace('/', '')
+      if (name && name.startsWith('nomad_')) {
+        containerMap.set(name, container)
+      }
+    })
+
+    return Array.from(containerMap.entries()).map(([name, container]) => ({
+      service_name: name,
+      status: container.State,
+    }))
   }
 
   /**
@@ -310,7 +317,20 @@ export class DockerService {
       }
     }
 
-    // Double-check with in-memory tracking (race condition protection)
+    // The row says not installed but a container with this name exists (created out of
+    // band, or the row was reset by hand). Creating another would fail on the name
+    // conflict and the failure cleanup would force-remove the existing container, so
+    // refuse here and let the next status sync mark the row installed instead.
+    if (await this._checkIfServiceContainerExists(serviceName)) {
+      this.invalidateServicesStatusCache()
+      return {
+        success: false,
+        message: `A container named ${serviceName} already exists. Reload the page to manage it.`,
+      }
+    }
+
+    // Double-check with in-memory tracking (race condition protection). No await between
+    // this check and the add() below, so the two happen in the same tick.
     if (this.activeInstallations.has(serviceName)) {
       return {
         success: false,
@@ -322,19 +342,6 @@ export class DockerService {
     this.activeInstallations.add(serviceName)
     service.installation_status = 'installing'
     await service.save()
-
-    // Check if a service wasn't marked as installed but has an existing container
-    // This can happen if the service was created but not properly installed
-    // or if the container was removed manually without updating the service status.
-    // if (await this._checkIfServiceContainerExists(serviceName)) {
-    //   const removeResult = await this._removeServiceContainer(serviceName);
-    //   if (!removeResult.success) {
-    //     return {
-    //       success: false,
-    //       message: `Failed to remove existing container for service ${serviceName}: ${removeResult.message}`,
-    //     };
-    //   }
-    // }
 
     const containerConfig = this._parseContainerConfig(service.container_config)
 

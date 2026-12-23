@@ -4,6 +4,7 @@ import { getFile, getFileStatsIfExists, listDirectoryContentsRecursive } from '.
 import { blockingFindings, markdocConfig } from '../utils/docs_markdoc.js'
 import path from 'path'
 import InternalServerErrorException from '#exceptions/internal_server_error_exception'
+import { Exception } from '@adonisjs/core/exceptions'
 import logger from '@adonisjs/core/services/logger'
 
 export class DocsService {
@@ -61,35 +62,45 @@ export class DocsService {
     }
   }
 
+  /**
+   * A slug that names no document: a typo or a stale bookmark. Answered 404 so it renders
+   * the not-found page and is not logged as a server error with a stack trace.
+   */
+  private notFound(slug: string): Exception {
+    return new Exception(`Document not found: ${slug}`, { status: 404, code: 'E_DOC_NOT_FOUND' })
+  }
+
   async parseFile(_filename: string) {
+    if (!_filename) {
+      throw this.notFound('')
+    }
+
+    const filename = _filename.endsWith('.md') ? _filename : `${_filename}.md`
+
+    // Prevent path traversal — resolved path must stay within the docs directory
+    const basePath = path.resolve(this.docsPath)
+    const fullPath = path.resolve(path.join(this.docsPath, filename))
+    if (!fullPath.startsWith(basePath + path.sep)) {
+      throw this.notFound(_filename)
+    }
+
+    const fileExists = await getFileStatsIfExists(fullPath)
+    if (!fileExists) {
+      throw this.notFound(_filename)
+    }
+
+    // Only a read failure or a Markdoc failure on a document that exists is a 500.
+    let content: string
     try {
-      if (!_filename) {
-        throw new Error('Filename is required')
-      }
-
-      const filename = _filename.endsWith('.md') ? _filename : `${_filename}.md`
-
-      // Prevent path traversal — resolved path must stay within the docs directory
-      const basePath = path.resolve(this.docsPath)
-      const fullPath = path.resolve(path.join(this.docsPath, filename))
-      if (!fullPath.startsWith(basePath + path.sep)) {
-        throw new Error('Invalid document slug')
-      }
-
-      const fileExists = await getFileStatsIfExists(fullPath)
-      if (!fileExists) {
-        throw new Error(`File not found: ${filename}`)
-      }
-
       const fileStream = await getFile(fullPath, 'stream')
       if (!fileStream) {
         throw new Error(`Failed to read file stream: ${filename}`)
       }
-      const content = await streamToString(fileStream)
-      return this.parse(content)
+      content = await streamToString(fileStream)
     } catch (error) {
       throw new InternalServerErrorException(`Error parsing file: ${(error as Error).message}`)
     }
+    return this.parse(content)
   }
 
   private static readonly TITLE_OVERRIDES: Record<string, string> = {

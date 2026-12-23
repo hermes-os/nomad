@@ -74,13 +74,18 @@ export default class ConditionsController {
    * situation. Requires exactly one of slug/q.
    */
   async drugsApi({ request, response }: HttpContext) {
+    // Outside the try: a validation failure propagates and renders as 422 with per-field
+    // messages, instead of a 400 carrying only the first message.
+    const params = await request.validateUsing(conditionDrugsValidator)
+
+    if (params.slug && params.q) {
+      return response.badRequest({ error: 'Provide either slug or q, not both' })
+    }
+    if (!params.slug && !params.q) {
+      return response.badRequest({ error: 'Provide a slug or q query parameter' })
+    }
+
     try {
-      const params = await request.validateUsing(conditionDrugsValidator)
-
-      if (params.slug && params.q) {
-        return response.badRequest({ error: 'Provide either slug or q, not both' })
-      }
-
       const filterOpts = {
         route: params.route,
         sort: params.sort,
@@ -99,16 +104,13 @@ export default class ConditionsController {
         return remediesOn ? result : { ...result, remedies: [] }
       }
 
-      if (params.q) {
-        const result = await this.service.drugsForFreeText(params.q, params.limit, filterOpts)
-        return remediesOn ? result : { ...result, remedies: [] }
-      }
-
-      return response.badRequest({ error: 'Provide a slug or q query parameter' })
+      const result = await this.service.drugsForFreeText(params.q!, params.limit, filterOpts)
+      return remediesOn ? result : { ...result, remedies: [] }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      logger.warn(`[ConditionsController] drugsApi failed: ${msg}`)
-      return response.badRequest({ error: msg })
+      logger.error(`[ConditionsController] drugsApi failed: ${msg}`)
+      // Fixed message: the service error text (database, parser) is for the log, not the client.
+      return response.internalServerError({ error: 'Could not load drugs for this condition' })
     }
   }
 }

@@ -21,6 +21,40 @@ interface TokenCacheEntry {
   expiresAt: number
 }
 
+/**
+ * Budget for one registry request. Node's fetch only gives up after undici's 300 s
+ * headers/body timeouts, and one update check makes a dozen requests in series, so a
+ * half-open uplink (captive portal, stalled connection) used to park the nightly job
+ * and the on-demand "Check for updates" for an hour or more.
+ */
+export const REGISTRY_FETCH_TIMEOUT_MS = 15_000
+/** Longest a 429 Retry-After is honoured; registries have answered with an hour. */
+export const MAX_RETRY_AFTER_MS = 30_000
+
+/**
+ * How long to wait before retrying a rate-limited request. Retry-After is either a
+ * delay in seconds or an HTTP-date; anything else (or no header) falls back to
+ * exponential backoff. `parseInt` of an HTTP-date is NaN, and `setTimeout(fn, NaN)`
+ * fires at once, so the old code did not back off at all on a date value. A value is
+ * read as a date only when it carries an hh:mm:ss time, as every HTTP-date form does:
+ * Date.parse alone takes "1.5" or "-1" for a day in 2001, which would retry at once.
+ */
+export function retryDelayMs(retryAfter: string | null, attempt: number, now = Date.now()): number {
+  const backoff = Math.pow(2, attempt) * 1000
+  let delay = backoff
+  const value = retryAfter?.trim()
+  if (value) {
+    if (/^\d+$/.test(value)) {
+      delay = Number(value) * 1000
+    } else if (/\d{2}:\d{2}:\d{2}/.test(value)) {
+      const at = Date.parse(value)
+      delay = Number.isNaN(at) ? backoff : Math.max(0, at - now)
+    }
+  }
+  if (!Number.isFinite(delay)) delay = backoff
+  return Math.min(delay, MAX_RETRY_AFTER_MS)
+}
+
 const SEMVER_TAG_PATTERN = /^v?(\d+\.\d+(?:\.\d+)?)$/
 const PLATFORM_SUFFIXES = ['-arm64', '-amd64', '-alpine', '-slim', '-cuda', '-rocm']
 const REJECTED_TAGS = new Set(['latest', 'nightly', 'edge', 'dev', 'beta', 'alpha', 'canary', 'rc', 'test', 'debug'])
@@ -528,13 +562,13 @@ export class ContainerRegistryService {
     maxRetries = 3
   ): Promise<Response> {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      const response = await fetch(url, init)
+      const response = await fetch(url, {
+        ...init,
+        signal: init?.signal ?? AbortSignal.timeout(REGISTRY_FETCH_TIMEOUT_MS),
+      })
 
       if (response.status === 429 && attempt < maxRetries) {
-        const retryAfter = response.headers.get('retry-after')
-        const delay = retryAfter
-          ? parseInt(retryAfter, 10) * 1000
-          : Math.pow(2, attempt) * 1000
+        const delay = retryDelayMs(response.headers.get('retry-after'), attempt)
         logger.warn(
           `[ContainerRegistryService] Rate limited on ${url}, retrying in ${delay}ms`
         )

@@ -3,6 +3,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { ChatService } from '#services/chat_service'
 import { createSessionSchema, updateSessionSchema, addMessageSchema } from '#validators/chat'
 import KVStore from '#models/kv_store'
+import ChatSession from '#models/chat_session'
 import { SystemService } from '#services/system_service'
 import { SERVICE_NAMES } from '../../constants/service_names.js'
 import logger from '@adonisjs/core/services/logger'
@@ -40,9 +41,23 @@ export default class ChatsController {
     return session
   }
 
+  /**
+   * The session a route param names, or null when the id is not a positive integer or
+   * no such row exists. ChatService swallows E_ROW_NOT_FOUND and rethrows a plain Error,
+   * so the controller resolves the row itself to answer 404 rather than 500.
+   */
+  private async findSession(id: string): Promise<ChatSession | null> {
+    const sessionId = Number(id)
+    if (!Number.isInteger(sessionId) || sessionId <= 0) return null
+    return ChatSession.find(sessionId)
+  }
+
+  // Validation runs outside the try blocks below: E_VALIDATION_ERROR propagates to the
+  // exception handler, which renders it as 422 with per-field messages. The catch-alls
+  // used to turn a 201-character title into a 500.
   async store({ request, response }: HttpContext) {
+    const data = await request.validateUsing(createSessionSchema)
     try {
-      const data = await request.validateUsing(createSessionSchema)
       const session = await this.chatService.createSession(data.title, data.model)
       return response.status(201).json(session)
     } catch (error) {
@@ -66,11 +81,13 @@ export default class ChatsController {
   }
 
   async update({ params, request, response }: HttpContext) {
+    const data = await request.validateUsing(updateSessionSchema)
+    const session = await this.findSession(params.id)
+    if (!session) {
+      return response.status(404).json({ error: 'Session not found' })
+    }
     try {
-      const sessionId = parseInt(params.id)
-      const data = await request.validateUsing(updateSessionSchema)
-      const session = await this.chatService.updateSession(sessionId, data)
-      return session
+      return await this.chatService.updateSession(session.id, data)
     } catch (error) {
       logger.error({ err: error }, '[ChatsController] Failed to update session')
       return response.status(500).json({
@@ -80,9 +97,12 @@ export default class ChatsController {
   }
 
   async destroy({ params, response }: HttpContext) {
+    const session = await this.findSession(params.id)
+    if (!session) {
+      return response.status(404).json({ error: 'Session not found' })
+    }
     try {
-      const sessionId = parseInt(params.id)
-      await this.chatService.deleteSession(sessionId)
+      await this.chatService.deleteSession(session.id)
       return response.status(204)
     } catch (error) {
       logger.error({ err: error }, '[ChatsController] Failed to delete session')
@@ -93,10 +113,13 @@ export default class ChatsController {
   }
 
   async addMessage({ params, request, response }: HttpContext) {
+    const data = await request.validateUsing(addMessageSchema)
+    const session = await this.findSession(params.id)
+    if (!session) {
+      return response.status(404).json({ error: 'Session not found' })
+    }
     try {
-      const sessionId = parseInt(params.id)
-      const data = await request.validateUsing(addMessageSchema)
-      const message = await this.chatService.addMessage(sessionId, data.role, data.content)
+      const message = await this.chatService.addMessage(session.id, data.role, data.content)
       return response.status(201).json(message)
     } catch (error) {
       logger.error({ err: error }, '[ChatsController] Failed to add message')

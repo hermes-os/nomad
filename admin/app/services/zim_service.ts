@@ -23,12 +23,11 @@ import {
   getFileStatsIfExists,
   listDirectoryContents,
   resolveWithinDirectory,
+  sanitizeFilename,
   ZIM_STORAGE_PATH,
 } from '../utils/fs.js'
 import { join } from 'path'
 import { WikipediaOption, WikipediaState } from '../../types/downloads.js'
-import vine from '@vinejs/vine'
-import { wikipediaOptionsFileSchema } from '#validators/curated_collections'
 import WikipediaSelection from '#models/wikipedia_selection'
 import InstalledResource from '#models/installed_resource'
 import CollectionManifest from '#models/collection_manifest'
@@ -49,7 +48,56 @@ import { getHostedContentHeaders } from '../utils/hosted_content_auth.js'
 import { KIWIX_CATALOG_BASE_URL } from '../../constants/kiwix.js'
 
 const ZIM_MIME_TYPES = ['application/x-zim', 'application/x-openzim', 'application/octet-stream']
-const WIKIPEDIA_OPTIONS_URL = 'https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/collections/wikipedia.json'
+/**
+ * Budget for one Kiwix catalog page. The sibling KiwixCatalogService uses the same 15 s
+ * against the same host; without it a stalled connection held the remote-explorer request
+ * (and the React Query behind it) for undici's 300 s default.
+ */
+const KIWIX_REQUEST_TIMEOUT_MS = 15000
+
+/**
+ * The on-disk filename for a remote ZIM URL: the last segment of the URL's *path*,
+ * percent-decoded and sanitised, or null when the path does not name a `.zim` file.
+ *
+ * Derived from the parsed pathname, never from the raw string, so a query string or
+ * fragment can never become part of the name. `https://mirror/x.zim?X-Amz-Signature=abc`
+ * used to be written as `x.zim?X-Amz-Signature=abc` (which the library then ignored, as
+ * it does not end in .zim) and `https://mirror/x.zim#/foo.zim.tmp` as `foo.zim.tmp`,
+ * which the download job treats as the resumable partial of `foo.zim`.
+ */
+export function zimFilenameFromUrl(url: string): string | null {
+  let pathname: string
+  try {
+    pathname = new URL(url).pathname
+  } catch {
+    return null
+  }
+  const last = pathname.split('/').pop() ?? ''
+  let decoded = last
+  try {
+    decoded = decodeURIComponent(last)
+  } catch {
+    // Malformed percent-encoding: keep the raw segment, sanitisation below handles it.
+  }
+  const filename = sanitizeFilename(decoded)
+  if (filename === '.zim' || !filename.endsWith('.zim')) return null
+  return filename
+}
+
+/**
+ * The file a remote ZIM download is saved as and the resource it records, from the URL
+ * alone. The download job hands the completion callback nothing but the URL, so the
+ * dispatch side (downloadRemote) and the completion side (downloadRemoteSuccessCallback)
+ * both derive the name here. When they used different rules, a percent-encoded URL got
+ * a second row naming a file that does not exist.
+ */
+export function remoteZimDownload(
+  url: string
+): { filename: string; resource: { resource_id: string; version: string } | null } | null {
+  const filename = zimFilenameFromUrl(url)
+  if (!filename) return null
+  return { filename, resource: CollectionManifestService.parseZimFilename(filename) }
+}
 
 @inject()
 export class ZimService {
@@ -132,6 +180,7 @@ export class ZimService {
           ...(query ? { q: query } : {}),
         },
         responseType: 'text',
+        timeout: KIWIX_REQUEST_TIMEOUT_MS,
       })
 
       const parsed = parser.parse(res.data)
@@ -265,28 +314,24 @@ export class ZimService {
   }
 
   async downloadRemote(url: string, metadata?: { title?: string; summary?: string; author?: string; size_bytes?: number }): Promise<{ filename: string; jobId?: string }> {
-    const parsed = new URL(url)
-    if (!parsed.pathname.endsWith('.zim')) {
+    // The on-disk name comes from the URL's path, so a presigned mirror URL's query string
+    // never ends up in the filename and the extension check applies to the stored name.
+    const target = remoteZimDownload(url)
+    if (!target) {
       throw new Error(`Invalid ZIM file URL: ${url}. URL must end with .zim`)
     }
+    const { filename, resource } = target
 
     const existing = await RunDownloadJob.getActiveByUrl(url)
     if (existing) {
       throw new Error('A download for this URL is already in progress')
     }
 
-    // Extract the filename from the URL
-    const filename = url.split('/').pop()
-    if (!filename) {
-      throw new Error('Could not determine filename from URL')
-    }
-
     const filepath = join(process.cwd(), ZIM_STORAGE_PATH, filename)
 
     // Parse resource metadata for the download job
-    const parsedFilename = CollectionManifestService.parseZimFilename(filename)
-    const resourceMetadata = parsedFilename
-      ? { resource_id: parsedFilename.resource_id, version: parsedFilename.version, collection_ref: null }
+    const resourceMetadata = resource
+      ? { resource_id: resource.resource_id, version: resource.version, collection_ref: null }
       : undefined
 
     // Dispatch a background download job
@@ -349,7 +394,7 @@ export class ZimService {
 
     if (toDownload.length === 0) return null
 
-    const latestByResource = await new KiwixCatalogService().getLatestForResources(
+    const { latest: latestByResource } = await new KiwixCatalogService().getLatestForResources(
       toDownload.map((resource) => ({ resource_id: resource.id, resource_type: 'zim' }))
     )
     const downloadFilenames: string[] = []
@@ -412,7 +457,8 @@ export class ZimService {
         continue
       }
 
-      const filename = resolved.url.split('/').pop()
+      // Same rule as the completion callback, which re-derives the name from the URL.
+      const filename = zimFilenameFromUrl(resolved.url)
       if (!filename) continue
 
       downloadFilenames.push(filename)
@@ -463,7 +509,7 @@ export class ZimService {
     const selection = await this.getWikipediaSelection()
     const selectionStem = selection?.filename ? zimFilenameStem(selection.filename) : null
     const isSelectorWikipedia = (url: string) => {
-      const name = url.split('/').pop() ?? ''
+      const name = zimFilenameFromUrl(url) ?? ''
       return (
         isWikipediaSelectorFile(name, wikipediaOptionUrls) ||
         (!!selectionStem && zimFilenameStem(name) === selectionStem)
@@ -541,11 +587,10 @@ export class ZimService {
       // Skip the selector's Wikipedia files (managed separately)
       if (isSelectorWikipedia(url)) continue
 
-      const filename = url.split('/').pop()
-      if (!filename) continue
-
-      const parsed = CollectionManifestService.parseZimFilename(filename)
-      if (!parsed) continue
+      // The name downloadRemote saved the file under, derived by the same rule.
+      const target = remoteZimDownload(url)
+      if (!target?.resource) continue
+      const { filename, resource: parsed } = target
 
       const filepath = join(zimStorageDir, filename)
       const stats = await getFileStatsIfExists(filepath)
@@ -838,21 +883,20 @@ export class ZimService {
 
   // Wikipedia selector methods
 
+  /**
+   * The Wikipedia selector's options. The options file is the `wikipedia` curated manifest,
+   * so it is served through the manifest cache: no network call while the cache is fresh,
+   * a 15 s-bounded refresh when it is not, and the last fetched copy when offline. The old
+   * bare `axios.get` had no timeout and no cache, so the Easy Setup wizard and the remote
+   * explorer hung on it whenever the uplink stalled.
+   */
   async getWikipediaOptions(): Promise<WikipediaOption[]> {
-    try {
-      const response = await axios.get(WIKIPEDIA_OPTIONS_URL)
-      const data = response.data
-
-      const validated = await vine.validate({
-        schema: wikipediaOptionsFileSchema,
-        data,
-      })
-
-      return validated.options
-    } catch (error) {
-      logger.error(`[ZimService] Failed to fetch Wikipedia options:`, error)
-      throw new Error('Failed to fetch Wikipedia options')
-    }
+    const spec = await new CollectionManifestService().getSpecWithFallback<{
+      options: WikipediaOption[]
+    }>('wikipedia')
+    if (spec?.options?.length) return spec.options
+    logger.error('[ZimService] Wikipedia options unavailable: manifest not fetched and not cached')
+    throw new Error('Failed to fetch Wikipedia options')
   }
 
   async getWikipediaSelection(): Promise<WikipediaSelection | null> {
@@ -941,8 +985,8 @@ export class ZimService {
       return { success: false, message: 'Download already in progress' }
     }
 
-    // Extract filename from URL
-    const filename = selectedOption.url.split('/').pop()
+    // Same rule as onWikipediaDownloadComplete, which re-derives the name from the URL
+    const filename = zimFilenameFromUrl(selectedOption.url)
     if (!filename) {
       throw new Error('Could not determine filename from URL')
     }
@@ -998,7 +1042,8 @@ export class ZimService {
   }
 
   async onWikipediaDownloadComplete(url: string, success: boolean): Promise<void> {
-    const filename = url.split('/').pop() || ''
+    // The name the file was saved under: a presigned link's query string is not part of it
+    const filename = zimFilenameFromUrl(url) ?? ''
     const selection = await this.getWikipediaSelection()
 
     // Determine which Wikipedia option this file belongs to: same variant stem, so a newer
