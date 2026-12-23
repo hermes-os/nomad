@@ -55,6 +55,11 @@ Where: `admin/tests/unit/ollama_controller_chat.spec.ts`; `OllamaController.chat
 What happens: with no database the three tests fail with `connect ECONNREFUSED 127.0.0.1:3306`, so `npm --prefix admin test` needs MySQL with the `nomad` database migrated as well as Redis. Upstream's CI never runs the suite, which is also why its stubs lacked `getModelInfo` and two assertions encoded an older contract (fixed in this tree). Upstream-facing: the controller should take its settings through an injectable service so the unit tests stay unit tests.
 How found: `node ace test` after the upstream 1.35.3 merge, 2026-12-22.
 
+## `npm --prefix admin run test:unit` fails on every Japa spec file
+Where: `admin/package.json` (`test:unit`, from upstream), `admin/tests/unit/`.
+What happens: the script runs every `tests/unit/**/*.spec.ts` under plain `node --test`, but most of those files are Japa suites (`@japa/runner` refuses to load outside `japa.run`) and three node:test files import the Adonis logger, which needs a booted app. On this tree 38 of 105 files fail that way (18 on main before the December 2026 sprint, the rest are the sprint's new Japa specs); `node ace test`, the gate's `npm --prefix admin test`, runs all of them and passes. Upstream-facing: drop the script, or point it at `node ace test --suites unit`.
+How found: `npm --prefix admin run test:unit` while bringing the sprint home, 2026-12-23.
+
 ## Updating does not turn off Dozzle actions on deployed hosts
 Where: `install/update_nomad.sh` (`migrate_legacy_compose_file`), `install/sidecar-updater/update-watcher.sh` (`migrate_dozzle_shell_setting`), `install/management_compose.yaml` (`dozzle`).
 What happens: the upstream merge ships `DOZZLE_ENABLE_ACTIONS=false` in the compose template (upstream: unauthenticated container stop and restart on the LAN). The update migrations flip only `DOZZLE_ENABLE_SHELL`, and `tests/repository_rename.test.mjs` asserts that `DOZZLE_ENABLE_ACTIONS=true` survives, so hosts installed before the merge keep the stop and restart buttons until the installer is rerun. Decision for Hermes: extend the migration to actions too (my pick, it matches the template), or leave deployed hosts as they are.
