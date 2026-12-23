@@ -6,7 +6,9 @@
 # MySQL data directory whenever compose.yml holds credentials to reuse, move it
 # aside under a timestamped name (never delete it) only when there are none,
 # and move the admin image tag only forward, to a validated release tag whose
-# image was pulled, keeping the installed tag otherwise. The installer is sourced
+# image was pulled, keeping the installed tag otherwise, also when its image has
+# to be pulled again because it is not on disk. It must also rebuild
+# the sidecar images from the files it downloaded. The installer is sourced
 # with sudo, curl, docker and generateRandomPass replaced by stubs, so the
 # tests need no root, Docker or network and only touch a temp sandbox.
 #
@@ -48,15 +50,20 @@ source "$INSTALLER"
 sudo() { "$@"; }
 generateRandomPass() { printf 'new-random-value'; }
 # docker records every call except `image inspect`, which only reports whether the image
-# is on disk (DOCKER_INSPECT_STATUS); every other call returns DOCKER_PULL_STATUS.
+# is on disk (DOCKER_INSPECT_STATUS); a pull of the admin tag FAIL_PULL_TAG fails, and every
+# other call returns DOCKER_PULL_STATUS.
 DOCKER_CALLS="$SANDBOX/docker-calls"
 DOCKER_PULL_STATUS=0
 DOCKER_INSPECT_STATUS=0
+FAIL_PULL_TAG=''
 docker() {
   if [[ "${1:-} ${2:-}" == 'image inspect' ]]; then
     return "$DOCKER_INSPECT_STATUS"
   fi
   printf '%s\n' "$*" >> "$DOCKER_CALLS"
+  if [[ -n "$FAIL_PULL_TAG" && "$*" == "pull ghcr.io/hermes-os/nomad:${FAIL_PULL_TAG}" ]]; then
+    return 1
+  fi
   return "$DOCKER_PULL_STATUS"
 }
 CURL_REDIRECT=''
@@ -347,21 +354,63 @@ else
   cat "$SANDBOX/out" "$DOCKER_CALLS"
 fi
 
-# --- Case 17: a pinned tag whose image is not on disk (an upstream tag that the legacy
-# migration carried over onto this image name) starts from :latest like a first install.
+# --- Case 17: a pinned tag whose image is neither on disk nor in the registry (an upstream
+# tag that the legacy migration carried over onto this image name) starts from :latest like a
+# first install.
 NOMAD_DIR="$(new_install_dir case17)"
 write_existing_compose "$NOMAD_DIR/compose.yml" v1.34.0
 CURL_REDIRECT=''
 CURL_STATUS=22
 DOCKER_PULL_STATUS=0
 DOCKER_INSPECT_STATUS=1
+FAIL_PULL_TAG=v1.34.0
 : > "$DOCKER_CALLS"
 resolve_admin_image_tag > "$SANDBOX/out" 2>&1
 if [[ "$admin_image_tag" == 'latest' ]] \
-  && [[ "$(cat "$DOCKER_CALLS")" == 'pull ghcr.io/hermes-os/nomad:latest' ]]; then
-  pass "pinned tag without a local image falls back to :latest"
+  && [[ "$(paste -sd ' ' "$DOCKER_CALLS")" == 'pull ghcr.io/hermes-os/nomad:v1.34.0 pull ghcr.io/hermes-os/nomad:latest' ]] \
+  && grep -q 'nomad:v1.34.0 is not on this host and could not be pulled' "$SANDBOX/out"; then
+  pass "pinned tag that is neither on disk nor pullable falls back to :latest"
 else
-  fail "pinned tag without a local image falls back to :latest (tag='${admin_image_tag}')"
+  fail "pinned tag that is neither on disk nor pullable falls back to :latest (tag='${admin_image_tag}')"
+  cat "$SANDBOX/out" "$DOCKER_CALLS"
+fi
+
+# --- Case 17b: ... and, once a release is published, that release is pinned, even when it is
+# older than the unpublished tag.
+NOMAD_DIR="$(new_install_dir case17b)"
+write_existing_compose "$NOMAD_DIR/compose.yml" v1.36.0
+CURL_REDIRECT='https://github.com/hermes-os/nomad/releases/tag/v1.35.3'
+CURL_STATUS=0
+DOCKER_PULL_STATUS=0
+DOCKER_INSPECT_STATUS=1
+FAIL_PULL_TAG=v1.36.0
+: > "$DOCKER_CALLS"
+resolve_admin_image_tag > "$SANDBOX/out" 2>&1
+if [[ "$admin_image_tag" == 'v1.35.3' ]] \
+  && [[ "$(paste -sd ' ' "$DOCKER_CALLS")" == 'pull ghcr.io/hermes-os/nomad:v1.36.0 pull ghcr.io/hermes-os/nomad:v1.35.3' ]]; then
+  pass "pinned tag that is neither on disk nor pullable gives way to the published release"
+else
+  fail "pinned tag that is neither on disk nor pullable gives way to the published release (tag='${admin_image_tag}')"
+  cat "$SANDBOX/out" "$DOCKER_CALLS"
+fi
+
+# --- Case 17c: a pinned prerelease whose image is not on disk but can be pulled (a host
+# restored onto new hardware, or whose images were pruned) is pulled and kept: the older
+# release would run against a database the prerelease already migrated.
+NOMAD_DIR="$(new_install_dir case17c)"
+write_existing_compose "$NOMAD_DIR/compose.yml" v1.36.0-rc.1
+CURL_REDIRECT='https://github.com/hermes-os/nomad/releases/tag/v1.35.3'
+CURL_STATUS=0
+DOCKER_PULL_STATUS=0
+DOCKER_INSPECT_STATUS=1
+FAIL_PULL_TAG=''
+: > "$DOCKER_CALLS"
+resolve_admin_image_tag > "$SANDBOX/out" 2>&1
+if [[ "$admin_image_tag" == 'v1.36.0-rc.1' ]] \
+  && [[ "$(cat "$DOCKER_CALLS")" == 'pull ghcr.io/hermes-os/nomad:v1.36.0-rc.1' ]]; then
+  pass "pinned prerelease without a local image is pulled and kept over an older release"
+else
+  fail "pinned prerelease without a local image is pulled and kept over an older release (tag='${admin_image_tag}')"
   cat "$SANDBOX/out" "$DOCKER_CALLS"
 fi
 DOCKER_INSPECT_STATUS=0
@@ -386,6 +435,18 @@ if [[ -n "$installer_compare" && "$installer_compare" == "$updater_compare" ]]; 
   pass "installer and update_nomad.sh share one release_is_newer"
 else
   fail "installer and update_nomad.sh share one release_is_newer"
+fi
+
+# --- Case 20: the stack starts with --build. The sidecar scripts are copied into their images,
+# and `docker compose up -d` alone builds a `build:` service only when its image is missing, so
+# without it a re-run would keep the old updater and disk collector.
+: > "$DOCKER_CALLS"
+if (start_management_containers) > "$SANDBOX/out" 2>&1 \
+  && grep -Eq '^compose .* up -d --build$' "$DOCKER_CALLS"; then
+  pass "installer starts the stack with --build, so a re-run rebuilds the sidecars"
+else
+  fail "installer starts the stack with --build, so a re-run rebuilds the sidecars"
+  cat "$SANDBOX/out" "$DOCKER_CALLS"
 fi
 
 if (( failures > 0 )); then

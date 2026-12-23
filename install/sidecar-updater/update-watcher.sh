@@ -39,15 +39,16 @@ is_valid_image_tag() {
     [[ "$1" =~ ^(latest|v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]
 }
 
-# Puts the pre-update compose.yml back after a failed step. The backup stays on
-# disk for inspection.
+# Puts the pre-update compose.yml back after a failed step, and fails when it
+# cannot. The backup stays on disk for inspection.
 restore_compose_file() {
     local backup="$1"
     if [[ -f "$backup" ]] && cp "$backup" "$COMPOSE_FILE" 2>> "$LOG_FILE"; then
         log "Restored compose.yml from ${backup}"
-    else
-        log "WARNING: Could not restore compose.yml from ${backup}"
+        return 0
     fi
+    log "WARNING: Could not restore compose.yml from ${backup}"
+    return 1
 }
 
 # Close the unauthenticated Dozzle web shell on hosts whose deployed
@@ -73,9 +74,130 @@ migrate_dozzle_shell_setting() {
     return 0
 }
 
+# Turn off the bundled Dozzle's usage beacon (b.dozzle.dev) and its automatic
+# GitHub release check on hosts whose deployed compose.yml predates them. Same
+# effect as add_dozzle_privacy_settings() in install/update_nomad.sh, with the
+# same awk program: adds DOZZLE_NO_ANALYTICS=true and
+# DOZZLE_RELEASE_CHECK_MODE=manual, exactly as install/management_compose.yaml
+# has them, after the last DOZZLE_ item of the dozzle service's environment
+# list. Only that list counts: a DOZZLE_ item under labels or in a command block
+# is neither an anchor nor a setting. A key the environment already sets, to any
+# value, is kept, so an operator who turned either back on keeps that choice.
+# Only the dozzle service changes, a second run changes nothing, and it never
+# aborts the update.
+migrate_dozzle_privacy_settings() {
+    local temp_file output added written status
+    # Writes the new file to `out` and prints each setting it adds, then the
+    # number of bytes it wrote. Exits 10 when there is no dozzle service and 11
+    # when its environment list has no DOZZLE_ item to add the settings after;
+    # awk itself exits 1 or 2 on an error.
+    local program='
+        { line[NR] = $0 }
+        END {
+          found = 0; in_services = 0; service_indent = -1; key_indent = -1; in_env = 0
+          anchor = 0; has_beacon = 0; has_release = 0
+          for (i = 1; i <= NR; i++) {
+            text = line[i]
+            if (text ~ /^[[:space:]]*(#.*)?$/) continue
+            match(text, /^ */)
+            if (RLENGTH == 0) {
+              if (found == 1) found = 2
+              in_services = (text ~ /^services:[[:space:]]*(#.*)?$/)
+              continue
+            }
+            if (!in_services) continue
+            if (service_indent < 0) service_indent = RLENGTH
+            if (RLENGTH <= service_indent) {
+              if (found == 1) found = 2
+              if (found == 0 && text ~ /^ *dozzle:[[:space:]]*(#.*)?$/) found = 1
+              continue
+            }
+            if (found != 1) continue
+            if (key_indent < 0) key_indent = RLENGTH
+            if (RLENGTH == key_indent && text !~ /^ *-/) in_env = (text ~ /^ *environment:[[:space:]]*(#.*)?$/)
+            if (!in_env) continue
+            sub(/[[:space:]]#.*$/, "", text)
+            if (text ~ /^[[:space:]]*-[[:space:]]*DOZZLE_[A-Z0-9_]*[[:space:]]*=/) anchor = i
+            if (text ~ /(^|[^A-Za-z0-9_])DOZZLE_NO_ANALYTICS([^A-Za-z0-9_]|$)/) has_beacon = 1
+            if (text ~ /(^|[^A-Za-z0-9_])DOZZLE_RELEASE_CHECK_MODE([^A-Za-z0-9_]|$)/) has_release = 1
+          }
+          if (found == 0) exit 10
+          if (has_beacon && has_release) exit 0
+          if (anchor == 0) exit 11
+          match(line[anchor], /^[[:space:]]*-[[:space:]]*/)
+          prefix = substr(line[anchor], 1, RLENGTH)
+          bytes = 0
+          for (i = 1; i <= NR; i++) {
+            print line[i] > out
+            bytes += length(line[i]) + 1
+            if (i != anchor) continue
+            if (!has_beacon) {
+              text = prefix "DOZZLE_NO_ANALYTICS=true # No usage beacon to b.dozzle.dev; set to false to send it"
+              print text > out
+              bytes += length(text) + 1
+              print "DOZZLE_NO_ANALYTICS=true"
+            }
+            if (!has_release) {
+              text = prefix "DOZZLE_RELEASE_CHECK_MODE=manual # No GitHub release check on every visit; set to automatic to check"
+              print text > out
+              bytes += length(text) + 1
+              print "DOZZLE_RELEASE_CHECK_MODE=manual"
+            }
+          }
+          close(out)
+          print bytes
+        }
+    '
+
+    if [[ ! -r "$COMPOSE_FILE" ]]; then
+        log "WARNING: compose file '${COMPOSE_FILE}' is unreadable - skipping Dozzle privacy settings"
+        return 0
+    fi
+    # A copy next to compose.yml keeps its mode and owner, and mv replaces the
+    # file in one step.
+    if ! temp_file=$(mktemp "${COMPOSE_FILE}.XXXXXX" 2>> "$LOG_FILE") \
+        || ! cp -p "$COMPOSE_FILE" "$temp_file" 2>> "$LOG_FILE"; then
+        [[ -n "${temp_file:-}" ]] && rm -f "$temp_file"
+        log "WARNING: cannot write next to '${COMPOSE_FILE}' - skipping Dozzle privacy settings"
+        return 0
+    fi
+    # LC_ALL=C makes length() count bytes, as wc -c does.
+    output=$(LC_ALL=C awk -v out="$temp_file" "$program" "$COMPOSE_FILE" 2>> "$LOG_FILE")
+    status=$?
+    added="${output%$'\n'*}"
+    written="${output##*$'\n'}"
+    # BusyBox awk, the one in this image, ignores write errors and still exits
+    # 0, so on a full disk the copy can come out short. Status 12 marks that
+    # case: the copy never replaces compose.yml.
+    if [[ "$status" -eq 0 && -n "$output" ]] \
+        && ! { [[ "$written" =~ ^[0-9]+$ ]] && [[ "$(wc -c < "$temp_file")" -eq "$written" ]]; }; then
+        status=12
+    fi
+    if [[ "$status" -eq 0 && -n "$output" ]] && mv -f "$temp_file" "$COMPOSE_FILE" 2>> "$LOG_FILE"; then
+        log "Added ${added//$'\n'/ and } to the dozzle service"
+        return 0
+    fi
+    rm -f "$temp_file"
+    case "$status" in
+        0)
+            if [[ -n "$output" ]]; then
+                log "WARNING: could not replace '${COMPOSE_FILE}' - Dozzle's usage beacon and release check stay as they were"
+            else
+                log "Dozzle privacy settings already present in compose.yml; keeping them"
+            fi
+            ;;
+        10) log "No dozzle service in compose.yml - no Dozzle privacy settings to add" ;;
+        11) log "WARNING: the dozzle service has no DOZZLE_ environment list item to add DOZZLE_NO_ANALYTICS=true and DOZZLE_RELEASE_CHECK_MODE=manual after - add them yourself" ;;
+        12) log "WARNING: could not write all of the new compose.yml (is the disk full?) - it is unchanged, and Dozzle's usage beacon and release check stay as they were" ;;
+        *) log "WARNING: Dozzle privacy settings failed - continuing update without them" ;;
+    esac
+    return 0
+}
+
 perform_update() {
     local target_tag="$1"
     local compose_backup="${COMPOSE_FILE}.pre-update"
+    local previous_tag
 
     log "Update request received - starting system update (target tag: ${target_tag})"
 
@@ -97,6 +219,8 @@ perform_update() {
     # per-service recreate below, so the recreated dozzle container picks up
     # DOZZLE_ENABLE_SHELL=false. Never aborts the update on failure.
     migrate_dozzle_shell_setting
+    # Likewise turn off Dozzle's usage beacon and automatic release check.
+    migrate_dozzle_privacy_settings
 
     # Stage 2: pull the admin image BEFORE compose.yml names it. If the pull
     # fails (registry unreachable, release without an image), compose.yml must
@@ -110,13 +234,15 @@ perform_update() {
     PRE_UPDATE_IMAGE_IDS=$(snapshot_managed_image_ids)
 
     if ! docker pull "${ADMIN_IMAGE_REPO}:${target_tag}" >> "$LOG_FILE" 2>&1; then
-        log "ERROR: Failed to pull ${ADMIN_IMAGE_REPO}:${target_tag}; compose.yml was left unchanged"
+        log "ERROR: Failed to pull ${ADMIN_IMAGE_REPO}:${target_tag}; the admin image tag in compose.yml was left unchanged"
         write_status "error" 0 "Failed to pull the admin image - check logs"
         return 1
     fi
     log "Pulled ${ADMIN_IMAGE_REPO}:${target_tag}"
 
-    # Keep the pre-update compose.yml so a failure below can put the previous tag back.
+    # Keep the pre-update compose.yml so a failure below can put the previous tag back. The
+    # tag is also kept here, so the log can name it even if that copy goes missing.
+    previous_tag=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "$COMPOSE_FILE" | head -n1)
     if ! cp "$COMPOSE_FILE" "$compose_backup" 2>> "$LOG_FILE"; then
         log "ERROR: Failed to back up compose.yml to ${compose_backup}"
         write_status "error" 0 "Failed to back up compose.yml - check logs"
@@ -178,7 +304,15 @@ perform_update() {
             log "  ERROR: Failed to recreate $service"
             if [[ "$service" == "admin" ]]; then
                 # The new admin never started, so the previous tag is still the one to run.
-                restore_compose_file "$compose_backup"
+                # Its container was stopped and removed above, so start it again. Without the
+                # previous compose.yml that would start the new tag again, so then only say how.
+                if ! restore_compose_file "$compose_backup"; then
+                    log "  WARNING: The previous admin was not restarted; set the admin image tag in ${COMPOSE_FILE} back to ${previous_tag:-its previous tag} (${compose_backup} has it, if it is still there), then run 'docker compose up -d' in /opt/nomad"
+                elif docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" up -d --no-deps admin >> "$LOG_FILE" 2>&1; then
+                    log "  Restarted the previous admin"
+                else
+                    log "  WARNING: Could not restart the previous admin; run 'docker compose up -d' in /opt/nomad"
+                fi
             else
                 log "  compose.yml keeps tag '${target_tag}' because the new admin already runs on it; the previous compose.yml is at ${compose_backup}"
             fi

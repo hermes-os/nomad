@@ -8,9 +8,11 @@
 # Each must refuse a tag that is not "latest" or a release tag (the tag is
 # spliced into a sed expression on the host's compose.yml), pull the new admin
 # image BEFORE compose.yml names it, and put the previous tag back when a later
-# step fails, so compose.yml never points at an image that is not on disk. The
-# CLI path also moves the tag only forward, so an early-access prerelease is
-# never replaced by an older release.
+# step fails, so compose.yml never points at an image that is not on disk. When
+# the new admin does not start, the watcher also starts the previous one again.
+# The CLI path also moves the tag only forward, so an early-access prerelease is
+# never replaced by an older release, unless the image of the installed tag is
+# neither on the host nor pullable (a tag kept from an upstream installation).
 # docker, curl and sleep are stubs; everything happens in a temp sandbox.
 #
 # Usage:  bash install/tests/update_image_tag_test.sh
@@ -38,16 +40,39 @@ pass() {
   printf 'ok - %s\n' "$1"
 }
 
-# --- Harness: docker records every call and fails the stages the case asks for.
+# --- Harness: docker records every call and fails the stages the case asks for. `image
+# inspect` only reports whether an image is on disk (DOCKER_INSPECT_STATUS) and is not recorded.
+# FAIL_PULL_TAG makes `docker pull` of that admin tag fail, whatever FAIL_ADMIN_PULL says.
+# Each admin start also records the admin tag compose.yml names at that moment (ADMIN_STARTS);
+# FAIL_ADMIN_TAG makes the admin fail to start while compose.yml names that tag, and
+# LOSE_BACKUP=1 then also deletes the pre-update copy, so it cannot be restored.
 DOCKER_CALLS="$SANDBOX/docker-calls"
+ADMIN_STARTS="$SANDBOX/admin-starts"
 FAIL_ADMIN_PULL=0
+FAIL_PULL_TAG=''
 FAIL_COMPOSE_PULL=0
 FAIL_UP_SERVICE=''
+FAIL_ADMIN_TAG=''
+LOSE_BACKUP=0
+DOCKER_INSPECT_STATUS=0
 docker() {
+  if [[ "${1:-} ${2:-}" == 'image inspect' ]]; then
+    return "$DOCKER_INSPECT_STATUS"
+  fi
   printf '%s\n' "$*" >> "$DOCKER_CALLS"
+  if [[ -n "$FAIL_PULL_TAG" && "$*" == "pull ghcr.io/hermes-os/nomad:${FAIL_PULL_TAG}" ]]; then
+    return 1
+  fi
   case "$*" in
     "pull "*) return "$FAIL_ADMIN_PULL" ;;
     *" pull") return "$FAIL_COMPOSE_PULL" ;;
+    *"up -d --no-deps admin")
+      admin_tag "$COMPOSE_FILE" >> "$ADMIN_STARTS"
+      if [[ -n "$FAIL_ADMIN_TAG" && "$(admin_tag "$COMPOSE_FILE")" == "$FAIL_ADMIN_TAG" ]]; then
+        [[ "$LOSE_BACKUP" == 1 ]] && rm -f "$BACKUP_FILE"
+        return 1
+      fi
+      ;;
   esac
   if [[ -n "$FAIL_UP_SERVICE" && "$*" == *"up -d --no-deps ${FAIL_UP_SERVICE}" ]]; then
     return 1
@@ -98,11 +123,16 @@ services:
 YAML
   rm -f "$BACKUP_FILE"
   : > "$DOCKER_CALLS"
+  : > "$ADMIN_STARTS"
   : > "$LOG_FILE"
   rm -f "$STATUS_FILE"
   FAIL_ADMIN_PULL=0
+  FAIL_PULL_TAG=''
   FAIL_COMPOSE_PULL=0
   FAIL_UP_SERVICE=''
+  FAIL_ADMIN_TAG=''
+  LOSE_BACKUP=0
+  DOCKER_INSPECT_STATUS=0
 }
 
 admin_tag() {
@@ -142,7 +172,7 @@ else
   cat "$LOG_FILE"
 fi
 
-# --- Watcher case 2: a failed admin pull leaves compose.yml untouched and makes no backup.
+# --- Watcher case 2: a failed admin pull keeps the admin tag in compose.yml and makes no backup.
 seed_compose
 FAIL_ADMIN_PULL=1
 if ! perform_update v1.36.2 > /dev/null 2>&1 \
@@ -151,6 +181,7 @@ if ! perform_update v1.36.2 > /dev/null 2>&1 \
   && grep -qx 'pull ghcr.io/hermes-os/nomad:v1.36.2' "$DOCKER_CALLS" \
   && ! grep -q 'compose .* pull' "$DOCKER_CALLS" \
   && ! grep -q 'up -d' "$DOCKER_CALLS" \
+  && grep -q 'v1.36.2; the admin image tag in compose.yml was left unchanged' "$LOG_FILE" \
   && [[ "$(status_stage)" == 'error' ]]; then
   pass "watcher: failed admin pull leaves compose.yml on the previous tag"
 else
@@ -186,16 +217,54 @@ else
   cat "$LOG_FILE" "$DOCKER_CALLS"
 fi
 
-# --- Watcher case 5: when the new admin never starts, the previous tag comes back.
+# --- Watcher case 5: when the new admin never starts, the previous tag comes back, and the
+# previous admin is started again from it: its container was already removed. Here no admin
+# starts at all, so the log says how to start it by hand.
 seed_compose
 FAIL_UP_SERVICE='admin'
 if ! perform_update v1.36.2 > /dev/null 2>&1 \
   && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
   && [[ -e "$BACKUP_FILE" ]] \
-  && [[ "$(status_stage)" == 'error' ]]; then
-  pass "watcher: failed admin recreate restores the previous tag"
+  && [[ "$(status_stage)" == 'error' ]] \
+  && [[ "$(grep -c 'up -d --no-deps admin$' "$DOCKER_CALLS")" -eq 2 ]] \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2 v1.35.3' ]] \
+  && grep -q "WARNING: Could not restart the previous admin; run 'docker compose up -d' in /opt/nomad" "$LOG_FILE"; then
+  pass "watcher: failed admin recreate restores the previous tag and tries to start that admin again"
 else
-  fail "watcher: failed admin recreate restores the previous tag"
+  fail "watcher: failed admin recreate restores the previous tag and tries to start that admin again"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 5b: when only the new admin fails to start, the previous one runs again.
+seed_compose
+FAIL_ADMIN_TAG='v1.36.2'
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2 v1.35.3' ]] \
+  && grep -q 'Restarted the previous admin' "$LOG_FILE" \
+  && ! grep -q 'up -d --no-deps mysql' "$DOCKER_CALLS" \
+  && [[ "$(status_stage)" == 'error' ]]; then
+  pass "watcher: the previous admin runs again after the new one fails to start"
+else
+  fail "watcher: the previous admin runs again after the new one fails to start"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 5c: without the pre-update copy, compose.yml still names the new tag, so
+# starting the admin again would only retry it. The log names the previous tag to put back
+# instead, since the copy it would point at is gone.
+seed_compose
+FAIL_ADMIN_TAG='v1.36.2'
+LOSE_BACKUP=1
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2' ]] \
+  && grep -q 'WARNING: Could not restore compose.yml' "$LOG_FILE" \
+  && grep -q "WARNING: The previous admin was not restarted; set the admin image tag in .*compose.yml back to v1.35.3 (.*compose.yml.pre-update has it, if it is still there), then run 'docker compose up -d' in /opt/nomad" "$LOG_FILE" \
+  && ! grep -q 'Could not restart the previous admin' "$LOG_FILE" \
+  && [[ "$(status_stage)" == 'error' ]]; then
+  pass "watcher: without the pre-update copy the new tag is not started again, and the log names the tag to put back"
+else
+  fail "watcher: without the pre-update copy the new tag is not started again, and the log names the tag to put back"
   cat "$LOG_FILE" "$DOCKER_CALLS"
 fi
 
@@ -315,6 +384,52 @@ if pin_admin_image_to_latest_release "$COMPOSE_FILE" > "$SANDBOX/out" 2>&1 \
 else
   fail "cli: a prerelease moves to its own release"
   cat "$SANDBOX/out"
+fi
+
+# --- CLI case 7b: a newer installed tag whose image is neither on this host nor in the
+# registry does not hold the release back. The legacy migration keeps upstream's tag on this
+# image name, and this repository may never have published it, so `docker compose pull`
+# could not fetch it.
+seed_compose v9.9.9
+DOCKER_INSPECT_STATUS=1
+FAIL_PULL_TAG=v9.9.9
+CURL_REDIRECT='https://github.com/hermes-os/nomad/releases/tag/v1.36.2'
+CURL_STATUS=0
+if pin_admin_image_to_latest_release "$COMPOSE_FILE" > "$SANDBOX/out" 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.36.2' ]] \
+  && [[ "$(paste -sd ' ' "$DOCKER_CALLS")" == 'pull ghcr.io/hermes-os/nomad:v9.9.9 pull ghcr.io/hermes-os/nomad:v1.36.2' ]] \
+  && grep -q 'ghcr.io/hermes-os/nomad:v9.9.9 is not on this host and could not be pulled' "$SANDBOX/out"; then
+  pass "cli: an installed tag that is neither on this host nor pullable moves to the latest release"
+else
+  fail "cli: an installed tag that is neither on this host nor pullable moves to the latest release"
+  cat "$SANDBOX/out" "$DOCKER_CALLS"
+fi
+
+# The same newer tag is kept while its image is on this host.
+seed_compose v9.9.9
+if pin_admin_image_to_latest_release "$COMPOSE_FILE" > "$SANDBOX/out" 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v9.9.9' ]] \
+  && [[ ! -s "$DOCKER_CALLS" ]]; then
+  pass "cli: a newer installed tag whose image is on this host is kept"
+else
+  fail "cli: a newer installed tag whose image is on this host is kept"
+  cat "$SANDBOX/out"
+fi
+
+# --- CLI case 7c: a newer installed tag whose image is not on this host but can be pulled is
+# pulled and kept, so an early-access host restored onto new hardware, or whose images were
+# pruned, is not moved back to an older admin. The release is not pulled.
+seed_compose v1.37.0-rc.1
+DOCKER_INSPECT_STATUS=1
+CURL_REDIRECT='https://github.com/hermes-os/nomad/releases/tag/v1.36.2'
+CURL_STATUS=0
+if pin_admin_image_to_latest_release "$COMPOSE_FILE" > "$SANDBOX/out" 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.37.0-rc.1' ]] \
+  && [[ "$(paste -sd ' ' "$DOCKER_CALLS")" == 'pull ghcr.io/hermes-os/nomad:v1.37.0-rc.1' ]]; then
+  pass "cli: a newer installed tag that is not on this host is pulled and kept"
+else
+  fail "cli: a newer installed tag that is not on this host is pulled and kept"
+  cat "$SANDBOX/out" "$DOCKER_CALLS"
 fi
 
 # --- CLI case 8: which installed tags move to which release ("installed|release|moves").

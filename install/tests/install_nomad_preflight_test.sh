@@ -20,6 +20,10 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALLER="${SCRIPT_DIR}/../install_nomad.sh"
 COMPOSE_FILE="${SCRIPT_DIR}/../management_compose.yaml"
+# Output files of this run only, so two runs at once never read each other's output.
+TEST_OUTPUT="$(mktemp)"
+MAIN_OUTPUT="$(mktemp)"
+trap 'rm -f "$TEST_OUTPUT" "$MAIN_OUTPUT"' EXIT
 failures=0
 
 fail() {
@@ -34,11 +38,11 @@ pass() {
 assert_success() {
   local description="$1"
   shift
-  if ( "$@" ) >/tmp/nomad-preflight-test.out 2>&1; then
+  if ( "$@" ) >"$TEST_OUTPUT" 2>&1; then
     pass "$description"
   else
     fail "$description"
-    cat /tmp/nomad-preflight-test.out
+    cat "$TEST_OUTPUT"
   fi
 }
 
@@ -46,13 +50,13 @@ assert_failure_with() {
   local description="$1"
   local expected="$2"
   shift 2
-  if ( "$@" ) >/tmp/nomad-preflight-test.out 2>&1; then
+  if ( "$@" ) >"$TEST_OUTPUT" 2>&1; then
     fail "$description"
-  elif grep -Fq "$expected" /tmp/nomad-preflight-test.out; then
+  elif grep -Fq "$expected" "$TEST_OUTPUT"; then
     pass "$description"
   else
     fail "$description"
-    cat /tmp/nomad-preflight-test.out
+    cat "$TEST_OUTPUT"
   fi
 }
 
@@ -190,18 +194,18 @@ rmdir "$side_effect_dir"
   mount_propagation_for_path() { printf '%s\n' private; }
   is_port_in_use() { return 1; }
   main
-) >/tmp/nomad-preflight-main-test.out 2>&1
+) >"$MAIN_OUTPUT" 2>&1
 main_status=$?
 if [[ "$main_status" -ne 0 ]] &&
    [[ ! -e "$side_effect_dir" ]] &&
-   grep -Fq "Nomad host preflight failed" /tmp/nomad-preflight-main-test.out; then
+   grep -Fq "Nomad host preflight failed" "$MAIN_OUTPUT"; then
   pass "main fails preflight before creating the installation directory"
 else
   fail "main fails preflight before creating the installation directory"
-  cat /tmp/nomad-preflight-main-test.out
+  cat "$MAIN_OUTPUT"
 fi
 
-rm -f /tmp/nomad-preflight-test.out /tmp/nomad-preflight-main-test.out "$edge_compose"
+rm -f "$TEST_OUTPUT" "$MAIN_OUTPUT" "$edge_compose"
 rm -rf "$preflight_dirs"
 
 if (( failures > 0 )); then

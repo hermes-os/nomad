@@ -137,6 +137,122 @@ migrate_legacy_compose_file() {
     "$compose_file"
 }
 
+# Turns off the bundled Dozzle's usage beacon (b.dozzle.dev) and its automatic GitHub release check
+# in a compose.yml written before install/management_compose.yaml set them: adds
+# DOZZLE_NO_ANALYTICS=true and DOZZLE_RELEASE_CHECK_MODE=manual, exactly as the template has them,
+# after the last DOZZLE_ item of the dozzle service's environment list. Only that list counts:
+# the program tracks the service's own keys, so a DOZZLE_ item under labels or in a command
+# block is neither an anchor nor a setting. A key the environment already sets, to any value, is
+# kept, so an operator who turned either back on keeps that choice. Only the dozzle service
+# changes, a second run changes nothing, and a failure only warns: these are privacy defaults, not
+# a reason to stop an update. The awk program is the same as in migrate_dozzle_privacy_settings in
+# sidecar-updater/update-watcher.sh.
+add_dozzle_privacy_settings() {
+  local compose_file="$1"
+  local temp_file output added written status
+  # Writes the new file to `out` and prints each setting it adds, then the number of bytes it
+  # wrote. Exits 10 when there is no dozzle service and 11 when its environment list has no
+  # DOZZLE_ item to add the settings after; awk itself exits 1 or 2 on an error.
+  local program='
+    { line[NR] = $0 }
+    END {
+      found = 0; in_services = 0; service_indent = -1; key_indent = -1; in_env = 0
+      anchor = 0; has_beacon = 0; has_release = 0
+      for (i = 1; i <= NR; i++) {
+        text = line[i]
+        if (text ~ /^[[:space:]]*(#.*)?$/) continue
+        match(text, /^ */)
+        if (RLENGTH == 0) {
+          if (found == 1) found = 2
+          in_services = (text ~ /^services:[[:space:]]*(#.*)?$/)
+          continue
+        }
+        if (!in_services) continue
+        if (service_indent < 0) service_indent = RLENGTH
+        if (RLENGTH <= service_indent) {
+          if (found == 1) found = 2
+          if (found == 0 && text ~ /^ *dozzle:[[:space:]]*(#.*)?$/) found = 1
+          continue
+        }
+        if (found != 1) continue
+        if (key_indent < 0) key_indent = RLENGTH
+        if (RLENGTH == key_indent && text !~ /^ *-/) in_env = (text ~ /^ *environment:[[:space:]]*(#.*)?$/)
+        if (!in_env) continue
+        sub(/[[:space:]]#.*$/, "", text)
+        if (text ~ /^[[:space:]]*-[[:space:]]*DOZZLE_[A-Z0-9_]*[[:space:]]*=/) anchor = i
+        if (text ~ /(^|[^A-Za-z0-9_])DOZZLE_NO_ANALYTICS([^A-Za-z0-9_]|$)/) has_beacon = 1
+        if (text ~ /(^|[^A-Za-z0-9_])DOZZLE_RELEASE_CHECK_MODE([^A-Za-z0-9_]|$)/) has_release = 1
+      }
+      if (found == 0) exit 10
+      if (has_beacon && has_release) exit 0
+      if (anchor == 0) exit 11
+      match(line[anchor], /^[[:space:]]*-[[:space:]]*/)
+      prefix = substr(line[anchor], 1, RLENGTH)
+      bytes = 0
+      for (i = 1; i <= NR; i++) {
+        print line[i] > out
+        bytes += length(line[i]) + 1
+        if (i != anchor) continue
+        if (!has_beacon) {
+          text = prefix "DOZZLE_NO_ANALYTICS=true # No usage beacon to b.dozzle.dev; set to false to send it"
+          print text > out
+          bytes += length(text) + 1
+          print "DOZZLE_NO_ANALYTICS=true"
+        }
+        if (!has_release) {
+          text = prefix "DOZZLE_RELEASE_CHECK_MODE=manual # No GitHub release check on every visit; set to automatic to check"
+          print text > out
+          bytes += length(text) + 1
+          print "DOZZLE_RELEASE_CHECK_MODE=manual"
+        }
+      }
+      close(out)
+      print bytes
+    }
+  '
+
+  if [[ ! -r "$compose_file" ]]; then
+    echo -e "${YELLOW}#${RESET} Cannot read ${compose_file}; skipping Dozzle's privacy settings."
+    return 0
+  fi
+  # A copy next to compose.yml keeps its mode and owner, and mv replaces the file in one step.
+  if ! temp_file=$(mktemp "${compose_file}.XXXXXX") || ! cp -p "$compose_file" "$temp_file"; then
+    [[ -n "${temp_file:-}" ]] && rm -f "$temp_file"
+    echo -e "${YELLOW}#${RESET} Cannot write next to ${compose_file}; skipping Dozzle's privacy settings."
+    return 0
+  fi
+  # LC_ALL=C makes length() count bytes, as wc -c does.
+  output=$(LC_ALL=C awk -v out="$temp_file" "$program" "$compose_file")
+  status=$?
+  added="${output%$'\n'*}"
+  written="${output##*$'\n'}"
+  # Some awks, BusyBox's among them, ignore write errors and still exit 0, so on a full disk the
+  # copy can come out short. Status 12 marks that case: the copy never replaces compose.yml.
+  if [[ "$status" -eq 0 && -n "$output" ]] \
+    && ! { [[ "$written" =~ ^[0-9]+$ ]] && [[ "$(wc -c < "$temp_file")" -eq "$written" ]]; }; then
+    status=12
+  fi
+  if [[ "$status" -eq 0 && -n "$output" ]] && mv -f "$temp_file" "$compose_file"; then
+    echo -e "${GREEN}#${RESET} Added ${added//$'\n'/ and } to the dozzle service in ${compose_file}."
+    return 0
+  fi
+  rm -f "$temp_file"
+  case "$status" in
+    0)
+      if [[ -n "$output" ]]; then
+        echo -e "${YELLOW}#${RESET} Could not replace ${compose_file}; Dozzle's usage beacon and release check stay as they were."
+      else
+        echo -e "${GREEN}#${RESET} Dozzle's DOZZLE_NO_ANALYTICS and DOZZLE_RELEASE_CHECK_MODE are already set in ${compose_file}; keeping them."
+      fi
+      ;;
+    10) echo -e "${GREEN}#${RESET} No dozzle service in ${compose_file}; no Dozzle privacy settings to add." ;;
+    11) echo -e "${YELLOW}#${RESET} The dozzle service in ${compose_file} has no DOZZLE_ environment list item to add DOZZLE_NO_ANALYTICS=true and DOZZLE_RELEASE_CHECK_MODE=manual after. Add them to its environment yourself to turn off Dozzle's usage beacon and release check." ;;
+    12) echo -e "${YELLOW}#${RESET} Could not write all of the new ${compose_file} (is the disk full?); it is unchanged, and Dozzle's usage beacon and release check stay as they were." ;;
+    *) echo -e "${YELLOW}#${RESET} Could not add Dozzle's privacy settings to ${compose_file}; continuing the update without them." ;;
+  esac
+  return 0
+}
+
 migrate_legacy_installation() {
   if [[ -L "$LEGACY_NOMAD_DIR" ]] && [[ -e "$NOMAD_DIR" ]] &&
     [[ "$(readlink -f "$LEGACY_NOMAD_DIR")" == "$(readlink -f "$NOMAD_DIR")" ]]; then
@@ -233,8 +349,12 @@ release_is_newer() {
 # /releases while nothing is published; the tag must look like a release tag before it reaches
 # sed, it must be newer than the tag compose.yml names (release_is_newer), and its image is
 # pulled before compose.yml names it, so a failed pull leaves the file pointing at an image that
-# is on disk. Without a reachable release the current tag stays; the `docker compose pull` in
-# force_recreate still needs the registry.
+# is on disk. A tag that is not older than the release stays when its image is on this host or
+# can be pulled, so an early-access host restored onto new hardware, or whose images were pruned,
+# keeps its prerelease. Only a tag that cannot be pulled gives way to the release, as in the
+# installer's resolve_admin_image_tag: the legacy migration keeps upstream's tag on this image
+# name, and this repository may never have published it. Without a reachable release the current
+# tag stays; the `docker compose pull` in force_recreate still needs the registry.
 pin_admin_image_to_latest_release() {
   local compose_file="$1"
   local release_url tag installed
@@ -254,8 +374,16 @@ pin_admin_image_to_latest_release() {
   fi
   installed=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "$compose_file" | head -n1)
   if ! release_is_newer "$installed" "$tag"; then
-    echo -e "${GREEN}#${RESET} The admin image is already at ${installed}, not older than release ${tag}; keeping it."
-    return 0
+    if docker image inspect "${ADMIN_IMAGE_REPO}:${installed}" > /dev/null 2>&1; then
+      echo -e "${GREEN}#${RESET} The admin image is already at ${installed}, not older than release ${tag}; keeping it."
+      return 0
+    fi
+    echo -e "${YELLOW}#${RESET} ${ADMIN_IMAGE_REPO}:${installed} is not on this host; pulling it..."
+    if docker pull "${ADMIN_IMAGE_REPO}:${installed}"; then
+      echo -e "${GREEN}#${RESET} Pulled ${ADMIN_IMAGE_REPO}:${installed}, which is not older than release ${tag}; keeping it."
+      return 0
+    fi
+    echo -e "${YELLOW}#${RESET} ${ADMIN_IMAGE_REPO}:${installed} is not on this host and could not be pulled (for example, a tag kept from an upstream installation); moving to release ${tag}."
   fi
   echo -e "${YELLOW}#${RESET} Pulling ${ADMIN_IMAGE_REPO}:${tag}..."
   if ! docker pull "${ADMIN_IMAGE_REPO}:${tag}"; then
@@ -271,6 +399,7 @@ pin_admin_image_to_latest_release() {
 
 force_recreate() {
   migrate_legacy_compose_file "${NOMAD_DIR}/compose.yml"
+  add_dozzle_privacy_settings "${NOMAD_DIR}/compose.yml"
   pin_admin_image_to_latest_release "${NOMAD_DIR}/compose.yml"
 
   echo -e "${YELLOW}#${RESET} Pulling the latest Docker images..."
@@ -299,7 +428,7 @@ get_local_ip() {
 success_message() {
   echo -e "${GREEN}#${RESET} Nomad update completed successfully!\\n"
   echo -e "${GREEN}#${RESET} Installation files are located at /opt/nomad\\n\n"
-  echo -e "${GREEN}#${RESET} Nomad's Command Center should automatically start whenever your device reboots. However, if you need to start it manually, you can always do so by running: ${WHITE_R}${nomad_dir}/start_nomad.sh${RESET}\\n"
+  echo -e "${GREEN}#${RESET} Nomad should automatically start whenever your device reboots. However, if you need to start it manually, you can always do so by running: ${WHITE_R}${NOMAD_DIR}/start_nomad.sh${RESET}\\n"
   echo -e "${GREEN}#${RESET} You can now access the management interface at http://localhost:8080 or http://${local_ip_address}:8080\\n"
   echo -e "${GREEN}#${RESET} Thank you for supporting Nomad!\\n"
 }

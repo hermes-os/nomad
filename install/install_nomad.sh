@@ -623,20 +623,29 @@ download_management_compose_file() {
 }
 
 # Picks the admin image tag that compose.yml will name. A re-run starts from the release tag
-# the existing compose.yml names when that image is on disk (a host pinned by the in-app
-# updater or update_nomad.sh), so a failed release lookup or pull never swaps a pinned release
-# for whatever `latest` image is on disk; pin_newer_release moves it forward when it can. Any
-# other tag starts from `latest` like a first install, including an upstream tag that the
-# legacy migration carried over onto this image name, which may never have been published
-# here. When the tag stays `latest`, that image is refreshed, as the template's former
-# `pull_policy: always` did on every start.
+# the existing compose.yml names when that image is on disk or can be pulled (a host pinned by
+# the in-app updater or update_nomad.sh, also one restored onto new hardware or whose images
+# were pruned), so a failed release lookup or pull never swaps a pinned release for whatever
+# `latest` image is on disk, and an early-access prerelease is never swapped for an older
+# release; pin_newer_release moves it forward when it can. Any other tag starts from `latest`
+# like a first install, including an upstream tag that the legacy migration carried over onto
+# this image name and that was never published here. When the tag stays `latest`, that image
+# is refreshed, as the template's former `pull_policy: always` did on every start.
 resolve_admin_image_tag() {
   local installed
   installed=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "${NOMAD_DIR}/compose.yml" 2>/dev/null | head -n1)
   admin_image_tag='latest'
-  if [[ "$installed" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
-    && sudo docker image inspect "${ADMIN_IMAGE_REPO}:${installed}" > /dev/null 2>&1; then
-    admin_image_tag="$installed"
+  if [[ "$installed" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+    if sudo docker image inspect "${ADMIN_IMAGE_REPO}:${installed}" > /dev/null 2>&1; then
+      admin_image_tag="$installed"
+    else
+      echo -e "${YELLOW}#${RESET} ${ADMIN_IMAGE_REPO}:${installed} is not on this host; pulling it...\\n"
+      if sudo docker pull "${ADMIN_IMAGE_REPO}:${installed}"; then
+        admin_image_tag="$installed"
+      else
+        echo -e "${YELLOW}#${RESET} ${ADMIN_IMAGE_REPO}:${installed} is not on this host and could not be pulled (for example, a tag kept from an upstream installation); starting from :latest like a first install.\\n"
+      fi
+    fi
   fi
   if pin_newer_release || [[ "$admin_image_tag" != 'latest' ]]; then
     return 0
@@ -758,9 +767,12 @@ download_helper_scripts() {
   echo -e "${GREEN}#${RESET} Helper scripts downloaded successfully to $start_script_path, $stop_script_path, and $update_script_path.\\n"
 }
 
+# --build rebuilds the updater and disk-collector images from the sidecar files downloaded above.
+# Without it `up -d` builds a `build:` service only when its image is missing, so a re-run would
+# keep running the scripts baked into the old images.
 start_management_containers() {
   echo -e "${YELLOW}#${RESET} Starting management containers using docker compose...\\n"
-  if ! sudo docker compose -p "$COMPOSE_PROJECT_NAME" -f "${NOMAD_DIR}/compose.yml" up -d; then
+  if ! sudo docker compose -p "$COMPOSE_PROJECT_NAME" -f "${NOMAD_DIR}/compose.yml" up -d --build; then
     echo -e "${RED}#${RESET} Failed to start management containers. Please check the logs and try again."
     exit 1
   fi
@@ -1012,7 +1024,7 @@ verify_gpu_setup() {
 success_message() {
   echo -e "${GREEN}#${RESET} Nomad installation completed successfully!\\n"
   echo -e "${GREEN}#${RESET} Installation files are located at /opt/nomad\\n\n"
-  echo -e "${GREEN}#${RESET} Nomad's Command Center should automatically start whenever your device reboots. However, if you need to start it manually, you can always do so by running: ${WHITE_R}${NOMAD_DIR}/start_nomad.sh${RESET}\\n"
+  echo -e "${GREEN}#${RESET} Nomad should automatically start whenever your device reboots. However, if you need to start it manually, you can always do so by running: ${WHITE_R}${NOMAD_DIR}/start_nomad.sh${RESET}\\n"
   echo -e "${GREEN}#${RESET} You can now access the management interface at http://localhost:8080 or http://${local_ip_address}:8080\\n"
   echo -e "${GREEN}#${RESET} Thank you for supporting Nomad!\\n"
 }

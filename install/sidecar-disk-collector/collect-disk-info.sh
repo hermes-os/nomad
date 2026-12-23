@@ -13,7 +13,8 @@ HOST_ROOT="${HOST_ROOT:-/host}"
 MOUNTS_FILE="${MOUNTS_FILE:-${HOST_ROOT}/proc/1/mounts}"
 STORAGE_DIR="${STORAGE_DIR:-/storage}"
 OUTPUT_FILE="${OUTPUT_FILE:-${STORAGE_DIR}/nomad-disk-info.json}"
-# A stale NFS/CIFS mount makes df hang; cap each call so one dead share cannot stall the cycle.
+# A stale NFS/CIFS mount makes df, and any stat of its mount point, hang; cap each call so one dead
+# share cannot stall the cycle.
 DF_TIMEOUT="${DF_TIMEOUT:-10}"
 
 log() {
@@ -57,7 +58,10 @@ parse_df_output() {
 # The kernel writes a space, tab, newline or backslash in a device or mount-point field as
 # \040, \011, \012 or \134; printf '%b' turns them back into the real path (a USB drive
 # labelled "My Passport" mounts at /media/user/My Passport) before df looks it up, so such
-# disks are reported instead of silently dropped.
+# disks are reported instead of silently dropped. Each backslash becomes \0 first, because
+# '%b' reads \0 plus up to three octal digits: "Disk\0402" (a drive labelled "Disk 2") is then
+# read as \0040 and "2", not as \0402. The kernel escapes every backslash, so no other
+# backslash is in the field.
 collect_filesystems() {
     local mounts_file="$1" host_root="$2"
     local dev mountpoint fstype _opts _rest stats size used avail pct _source
@@ -66,12 +70,14 @@ collect_filesystems() {
         # Disregard pseudo and virtual filesystems
         [[ "$fstype" =~ ^(tmpfs|devtmpfs|squashfs|sysfs|proc|devpts|cgroup|cgroup2|overlay|nsfs|autofs|hugetlbfs|mqueue|pstore|fusectl|binfmt_misc)$ ]] && continue
         [[ "$mountpoint" == "none" ]] && continue
-        dev=$(printf '%b' "$dev")
-        mountpoint=$(printf '%b' "$mountpoint")
+        dev=$(printf '%b' "${dev//\\/\\0}")
+        mountpoint=$(printf '%b' "${mountpoint//\\/\\0}")
 
         # Skip Docker bind-mounts to individual files (e.g., /etc/resolv.conf, /etc/hostname, /etc/hosts)
-        # These are not real filesystem roots and report misleading sizes
-        [[ -f "${host_root}${mountpoint}" ]] && continue
+        # These are not real filesystem roots and report misleading sizes. The check stats the mount
+        # point, which on a dead NFS or CIFS share waits for the server, so it gets the same cap as
+        # df below; a check that times out skips the mount like a df that times out.
+        timeout "$DF_TIMEOUT" test ! -f "${host_root}${mountpoint}" || continue
 
         # Use -P (POSIX) to force single-line output even when device names
         # are long (e.g. NFS mounts), which otherwise wrap across two lines

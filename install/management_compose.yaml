@@ -96,6 +96,8 @@ services:
     environment:
       - DOZZLE_ENABLE_ACTIONS=false # Disabled — unauthenticated container stop/restart on LAN
       - DOZZLE_ENABLE_SHELL=false  # Disabled — shell access + Docker socket = privilege escalation
+      - DOZZLE_NO_ANALYTICS=true # No usage beacon to b.dozzle.dev; set to false to send it
+      - DOZZLE_RELEASE_CHECK_MODE=manual # No GitHub release check on every visit; set to automatic to check
   mysql:
     image: mysql:8.0
     container_name: nomad_mysql
