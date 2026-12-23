@@ -75,7 +75,7 @@
 - **Maps**: In the pin form, a selected green colour or custom icon is now marked in the dark theme too.
 - **Maps Manager**: Downloading the base map or the global map and refreshing collections no longer report success after a failure, and an offline Nomad no longer shows an error each time you open the page.
 - **Content Explorer**: A failed content tier download no longer also shows a "Started downloading" message
-- **Content Explorer**: When the online Kiwix library cannot be reached, a notice with Try again replaces the list and the error messages. Refreshing, downloading and managing custom libraries no longer report success after a failure, a refused library says why, and books that are already downloading are no longer offered.
+- **Content Explorer**: When the online Kiwix library cannot be reached, a notice with Try again replaces the list and the error messages. Refreshing, downloading and managing custom libraries no longer report success after a failure, a refused library says why, and books that are already downloading are no longer offered. On small phones the search box and the language list fit the screen.
 - **AI Assistant**: A failed model download or deletion now shows one error message instead of two
 - **AI Assistant**: The AI Assistant settings page fits on phones, and a refused change there says why instead of also reporting success.
 - **Knowledge Base**: The data for reading text from images and scanned PDFs is kept in Nomad's storage, so it is downloaded once instead of again after every update.

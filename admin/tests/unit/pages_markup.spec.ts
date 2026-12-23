@@ -198,3 +198,14 @@ test('the legal page credits every typeface the interface bundles', async () => 
   }
   assert.match(legal, /\(SIL Open Font License 1\.1\)/)
 })
+
+test("Content Explorer's selects can shrink to a 320px screen", async () => {
+  // A select is as wide as its longest option. The language list's longest entry widened the
+  // page past 320px until the selects were allowed to shrink.
+  const page = await read('../../inertia/pages/settings/zim/remote-explorer.tsx')
+  const selects = [...page.matchAll(/<select\b[\s\S]*?className="([^"]*)"/g)].map(
+    ([, classes]) => classes
+  )
+  assert.equal(selects.length, 2, 'the Source and Language selects')
+  for (const classes of selects) assert.ok(classes.split(' ').includes('min-w-0'), classes)
+})
