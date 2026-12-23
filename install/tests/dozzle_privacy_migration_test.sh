@@ -57,6 +57,11 @@ has_both_settings() {
 }
 docker() {
   local state='without settings'
+  # The watcher's health check of the new admin: one container, healthy.
+  case "$*" in
+    *" ps -a -q admin") echo admin-container; return 0 ;;
+    "inspect "*) echo 'running healthy 0'; return 0 ;;
+  esac
   if [[ -n "$WATCHED_COMPOSE" ]] && has_both_settings "$WATCHED_COMPOSE"; then
     state='with settings'
   fi

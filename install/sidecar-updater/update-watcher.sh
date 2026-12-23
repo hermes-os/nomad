@@ -9,6 +9,12 @@ LOG_FILE="${SHARED_DIR}/update-log"
 COMPOSE_FILE="/opt/nomad/compose.yml"
 COMPOSE_PROJECT_NAME="nomad"
 ADMIN_IMAGE_REPO="ghcr.io/hermes-os/nomad"
+# How long a new admin gets to pass its healthcheck (curl /api/health, every 30 s
+# in compose.yml) before the update rolls back, how often it is checked, and how
+# many restarts mean it is crash-looping. Plain variables so the tests can set them.
+ADMIN_HEALTH_TIMEOUT=300
+ADMIN_HEALTH_POLL=5
+ADMIN_MAX_RESTARTS=3
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
@@ -48,6 +54,89 @@ restore_compose_file() {
         return 0
     fi
     log "WARNING: Could not restore compose.yml from ${backup}"
+    return 1
+}
+
+# Waits until the admin container compose just started passes its healthcheck.
+# Fails at once when the container has exited or keeps restarting (a migration
+# that crashes the entrypoint restarts it every few seconds), and after
+# ADMIN_HEALTH_TIMEOUT seconds when it is still not healthy. An admin whose
+# compose.yml has no healthcheck counts once it has run for 30 s without a
+# restart. Each change of state is logged.
+wait_for_admin_healthy() {
+    local waited=0 running_for=0 id info state health restarts last=''
+    while (( waited < ADMIN_HEALTH_TIMEOUT )); do
+        id=$(docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" ps -a -q admin 2>/dev/null | head -n1)
+        info=''
+        if [[ -n "$id" ]]; then
+            info=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' "$id" 2>/dev/null)
+        fi
+        read -r state health restarts <<< "$info"
+        [[ "$restarts" =~ ^[0-9]+$ ]] || restarts=0
+        if [[ "$info" != "$last" ]]; then
+            log "  Admin container: ${info:-not found}"
+            last="$info"
+        fi
+        case "$state" in
+            exited|dead)
+                log "  ERROR: The new admin container stopped (state: ${state})"
+                return 1
+                ;;
+        esac
+        if (( restarts >= ADMIN_MAX_RESTARTS )); then
+            log "  ERROR: The new admin container restarted ${restarts} times"
+            return 1
+        fi
+        if [[ "$health" == healthy ]]; then
+            log "  The new admin is healthy"
+            return 0
+        fi
+        if [[ "$health" == none && "$state" == running ]]; then
+            if (( running_for >= 30 )); then
+                log "  The new admin has no healthcheck and has run for ${running_for}s without a restart"
+                return 0
+            fi
+            running_for=$((running_for + ADMIN_HEALTH_POLL))
+        else
+            running_for=0
+        fi
+        sleep "$ADMIN_HEALTH_POLL"
+        waited=$((waited + ADMIN_HEALTH_POLL))
+    done
+    log "  ERROR: The new admin was not healthy after ${ADMIN_HEALTH_TIMEOUT}s (last state: ${last:-not found})"
+    return 1
+}
+
+# Puts the previous admin back after the new one failed to start or to become
+# healthy: restores compose.yml from the pre-update copy, points the previous tag
+# at the previous image again when the pull moved it (an update from `latest` to
+# `latest`), and recreates the admin from it. Without the pre-update copy,
+# compose.yml still names the new tag, so it only says how to do it by hand.
+# Fails when the previous admin could not be started.
+roll_back_admin() {
+    local backup="$1" previous_tag="$2" previous_image_id="$3" ref current_id
+    if ! restore_compose_file "$backup"; then
+        log "  WARNING: The previous admin was not restarted; set the admin image tag in ${COMPOSE_FILE} back to ${previous_tag:-its previous tag} (${backup} has it, if it is still there), then run 'docker compose up -d' in /opt/nomad"
+        return 1
+    fi
+    if [[ -n "$previous_tag" && -n "$previous_image_id" ]]; then
+        ref="${ADMIN_IMAGE_REPO}:${previous_tag}"
+        current_id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null)
+        if [[ "$current_id" != "$previous_image_id" ]]; then
+            if docker tag "$previous_image_id" "$ref" >> "$LOG_FILE" 2>&1; then
+                log "  Pointed ${ref} at the previous admin image again"
+            else
+                log "  WARNING: Could not point ${ref} at the previous admin image ${previous_image_id}"
+            fi
+        fi
+    fi
+    docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" stop admin >> "$LOG_FILE" 2>&1
+    docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" rm -f admin >> "$LOG_FILE" 2>&1
+    if docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" up -d --no-deps admin >> "$LOG_FILE" 2>&1; then
+        log "  Restarted the previous admin"
+        return 0
+    fi
+    log "  WARNING: Could not restart the previous admin; run 'docker compose up -d' in /opt/nomad"
     return 1
 }
 
@@ -197,7 +286,7 @@ migrate_dozzle_privacy_settings() {
 perform_update() {
     local target_tag="$1"
     local compose_backup="${COMPOSE_FILE}.pre-update"
-    local previous_tag
+    local previous_tag previous_image_id
 
     log "Update request received - starting system update (target tag: ${target_tag})"
 
@@ -233,6 +322,15 @@ perform_update() {
     # them, so the post-update cleanup can drop only Nomad's own dangling layers.
     PRE_UPDATE_IMAGE_IDS=$(snapshot_managed_image_ids)
 
+    # The previous admin tag and the image it names now, before the pull can move
+    # the tag, so a rollback can start exactly that image again.
+    previous_tag=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "$COMPOSE_FILE" | head -n1)
+    is_valid_image_tag "$previous_tag" || previous_tag=''
+    previous_image_id=''
+    if [[ -n "$previous_tag" ]]; then
+        previous_image_id=$(docker image inspect --format '{{.Id}}' "${ADMIN_IMAGE_REPO}:${previous_tag}" 2>/dev/null)
+    fi
+
     if ! docker pull "${ADMIN_IMAGE_REPO}:${target_tag}" >> "$LOG_FILE" 2>&1; then
         log "ERROR: Failed to pull ${ADMIN_IMAGE_REPO}:${target_tag}; the admin image tag in compose.yml was left unchanged"
         write_status "error" 0 "Failed to pull the admin image - check logs"
@@ -241,8 +339,7 @@ perform_update() {
     log "Pulled ${ADMIN_IMAGE_REPO}:${target_tag}"
 
     # Keep the pre-update compose.yml so a failure below can put the previous tag back. The
-    # tag is also kept here, so the log can name it even if that copy goes missing.
-    previous_tag=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "$COMPOSE_FILE" | head -n1)
+    # tag is also kept above, so the log can name it even if that copy goes missing.
     if ! cp "$COMPOSE_FILE" "$compose_backup" 2>> "$LOG_FILE"; then
         log "ERROR: Failed to back up compose.yml to ${compose_backup}"
         write_status "error" 0 "Failed to back up compose.yml - check logs"
@@ -304,20 +401,29 @@ perform_update() {
             log "  ERROR: Failed to recreate $service"
             if [[ "$service" == "admin" ]]; then
                 # The new admin never started, so the previous tag is still the one to run.
-                # Its container was stopped and removed above, so start it again. Without the
-                # previous compose.yml that would start the new tag again, so then only say how.
-                if ! restore_compose_file "$compose_backup"; then
-                    log "  WARNING: The previous admin was not restarted; set the admin image tag in ${COMPOSE_FILE} back to ${previous_tag:-its previous tag} (${compose_backup} has it, if it is still there), then run 'docker compose up -d' in /opt/nomad"
-                elif docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" up -d --no-deps admin >> "$LOG_FILE" 2>&1; then
-                    log "  Restarted the previous admin"
-                else
-                    log "  WARNING: Could not restart the previous admin; run 'docker compose up -d' in /opt/nomad"
-                fi
+                # Its container was stopped and removed above, so start it again.
+                roll_back_admin "$compose_backup" "$previous_tag" "$previous_image_id"
             else
                 log "  compose.yml keeps tag '${target_tag}' because the new admin already runs on it; the previous compose.yml is at ${compose_backup}"
             fi
             write_status "error" $current_progress "Failed to recreate $service - check logs"
             return 1
+        fi
+
+        # A started container is not a working admin: a migration that fails
+        # restarts it in a loop. Only a healthy admin lets the update go on, and
+        # the old images stay until then, so the previous one can run again.
+        if [[ "$service" == "admin" ]]; then
+            write_status "recreating" $current_progress "Waiting for the new admin to pass its health check..."
+            log "  Waiting up to ${ADMIN_HEALTH_TIMEOUT}s for the new admin to become healthy..."
+            if ! wait_for_admin_healthy; then
+                if roll_back_admin "$compose_backup" "$previous_tag" "$previous_image_id"; then
+                    write_status "error" $current_progress "The new admin did not become healthy, so the previous version${previous_tag:+ ${previous_tag}} was started again - check logs"
+                else
+                    write_status "error" $current_progress "The new admin did not become healthy and the previous version could not be started - check logs"
+                fi
+                return 1
+            fi
         fi
         
         current_progress=$((current_progress + progress_per_service))
@@ -325,8 +431,9 @@ perform_update() {
     
     log "Successfully recreated all containers"
 
-    # Stage 4: Reclaim disk from superseded images (best-effort; never fails the update)
-    prune_old_images
+    # Stage 4: Reclaim disk from superseded images (best-effort; never fails the update).
+    # The previous admin image stays, so a manual rollback works offline.
+    prune_old_images "${previous_tag:+${ADMIN_IMAGE_REPO}:${previous_tag}}" "$previous_image_id"
 
     write_status "complete" 100 "System update completed successfully"
     log "System update completed successfully"
@@ -352,7 +459,12 @@ snapshot_managed_image_ids() {
 # Reclaim disk left behind by updates. Every update pulls new image versions but
 # never removed the old ones, so /var/lib/containerd grows unbounded across
 # releases (observed 50+ GB of orphaned layers on long-running installs; issue
-# #858). This runs only after a confirmed-successful recreate.
+# #858). This runs only after a confirmed-successful recreate, with the new admin
+# healthy. $1, when set, is an image ref to keep as well: the previous admin tag,
+# the one compose.yml.pre-update names. $2, when set, is the image ID that tag
+# named before the pull. When the pull moved the tag (an update from 'latest' to
+# 'latest'), that image is left untagged, so it is tagged ':previous' and kept;
+# the next update that does not need it removes that tag like any superseded one.
 #
 # Deliberately conservative for an offline-first appliance: we do NOT run
 # `docker system/image prune -a`, which would delete images for installed-but-
@@ -361,8 +473,18 @@ snapshot_managed_image_ids() {
 # tags of the core services this updater manages (the images in compose.yml),
 # keeping the refs now in use. Optional/offline images are never touched.
 prune_old_images() {
+    local keep_ref="${1:-}" keep_id="${2:-}"
     write_status "pruning" 97 "Reclaiming disk from old images..."
     log "Pruning superseded Docker images to reclaim disk space..."
+
+    if [ -n "$keep_id" ] && docker images --no-trunc --filter 'dangling=true' --quiet | grep -qxF "$keep_id"; then
+        if docker tag "$keep_id" "${ADMIN_IMAGE_REPO}:previous" >> "$LOG_FILE" 2>&1; then
+            log "  Tagged the previous admin image $keep_id as ${ADMIN_IMAGE_REPO}:previous for a manual rollback"
+            keep_ref=$(printf '%s\n%s' "$keep_ref" "${ADMIN_IMAGE_REPO}:previous")
+        else
+            log "  WARNING: Could not tag the previous admin image $keep_id; it stays untagged"
+        fi
+    fi
 
     # 1. Drop the prior image layers this update left dangling — but ONLY ours.
     #    We snapshotted the managed repos' image IDs before pulling; any of those
@@ -375,6 +497,7 @@ prune_old_images() {
         while read -r id; do
             [ -z "$id" ] && continue
             echo "$dangling_now" | grep -qxF "$id" || continue   # keep unless now dangling
+            [ "$id" = "$keep_id" ] && continue                   # the previous admin image
             log "  Removing superseded dangling layer: $id"
             # No -f: docker refuses if a container still references it, so
             # anything unexpectedly in use is safely skipped.
@@ -398,6 +521,9 @@ prune_old_images() {
             *) echo "$r:latest" ;;
         esac
     done | sort -u)
+    if [ -n "$in_use" ] && [ -n "$keep_ref" ]; then
+        in_use=$(printf '%s\n%s\n' "$in_use" "$keep_ref" | sed '/^$/d' | sort -u)
+    fi
     if [ -z "$in_use" ]; then
         log "  Could not resolve in-use images from compose; skipped targeted cleanup"
         log "Image cleanup complete"
@@ -450,14 +576,16 @@ while true; do
         # Remove the request file to prevent re-processing
         rm -f "$REQUEST_FILE"
 
+        # A failed update keeps its "error" status until the next request: the
+        # admin page may only reconnect after the previous admin is running again,
+        # and it reads "idle" after an update it saw start as a finished update.
         if perform_update "$TARGET_TAG"; then
             log "Update completed successfully"
+            sleep 5
+            write_status "idle" 0 "Ready for update requests"
         else
             log "Update failed - see logs for details"
         fi
-        
-        sleep 5
-        write_status "idle" 0 "Ready for update requests"
     fi
     
     # Sleep before next check (1 second polling)

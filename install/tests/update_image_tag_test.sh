@@ -9,7 +9,10 @@
 # spliced into a sed expression on the host's compose.yml), pull the new admin
 # image BEFORE compose.yml names it, and put the previous tag back when a later
 # step fails, so compose.yml never points at an image that is not on disk. When
-# the new admin does not start, the watcher also starts the previous one again.
+# the new admin does not start, or does not pass its healthcheck in time, the
+# watcher also starts the previous one again; it removes old images only after
+# a healthy admin, and keeps the previous admin image. A failed update keeps its
+# "error" status until the next request.
 # The CLI path also moves the tag only forward, so an early-access prerelease is
 # never replaced by an older release, unless the image of the installed tag is
 # neither on the host nor pullable (a tag kept from an upstream installation).
@@ -46,8 +49,21 @@ pass() {
 # Each admin start also records the admin tag compose.yml names at that moment (ADMIN_STARTS);
 # FAIL_ADMIN_TAG makes the admin fail to start while compose.yml names that tag, and
 # LOSE_BACKUP=1 then also deletes the pre-update copy, so it cannot be restored.
+# `compose ps` and `inspect` (the watcher's health check) are not recorded either: `inspect`
+# prints the next line of HEALTH_STATES ("<state> <health> <restarts>"; the last line repeats,
+# and the default is a healthy admin). `config --images` prints the images compose.yml names.
+# IMAGE_IDS holds "<ref> <id>" lines: `image inspect --format` prints a ref's id, `tag`
+# moves a ref, and a pull of a ref in PULL_MOVES ("<ref> <new id>") moves it there.
+# DOCKER_IMAGES holds "<id> <repo>:<tag>" lines that `images` lists. `images --filter
+# dangling=true` lists the ids in DANGLING_IDS that no ref in IMAGE_IDS names.
 DOCKER_CALLS="$SANDBOX/docker-calls"
 ADMIN_STARTS="$SANDBOX/admin-starts"
+HEALTH_STATES="$SANDBOX/health-states"
+HEALTH_POLLS="$SANDBOX/health-polls"
+IMAGE_IDS="$SANDBOX/image-ids"
+PULL_MOVES=''
+DOCKER_IMAGES=''
+DANGLING_IDS=''
 FAIL_ADMIN_PULL=0
 FAIL_PULL_TAG=''
 FAIL_COMPOSE_PULL=0
@@ -56,15 +72,53 @@ FAIL_ADMIN_TAG=''
 LOSE_BACKUP=0
 DOCKER_INSPECT_STATUS=0
 docker() {
+  local n state
   if [[ "${1:-} ${2:-}" == 'image inspect' ]]; then
+    if [[ "${3:-}" == --format ]]; then
+      awk -v ref="$5" '$1 == ref { print $2 }' "$IMAGE_IDS"
+    fi
     return "$DOCKER_INSPECT_STATUS"
   fi
+  case "$*" in
+    "compose "*" ps -a -q admin") echo admin-container; return 0 ;;
+    "compose "*" config --images") sed -n 's|^[[:space:]]*image:[[:space:]]*||p' "$COMPOSE_FILE"; return 0 ;;
+    "inspect "*)
+      n=$(( $(cat "$HEALTH_POLLS") + 1 ))
+      echo "$n" > "$HEALTH_POLLS"
+      state=$(sed -n "${n}p" "$HEALTH_STATES")
+      [[ -n "$state" ]] || state=$(tail -n1 "$HEALTH_STATES")
+      echo "${state:-running healthy 0}"
+      return 0
+      ;;
+    "images "*"--filter"*)
+      [[ -n "$DANGLING_IDS" ]] && awk 'NR == FNR { named[$2] = 1; next } !($1 in named)' "$IMAGE_IDS" - <<< "$DANGLING_IDS"
+      return 0
+      ;;
+    "images "*"{{.Repository}} {{.ID}}"*) [[ -n "$DOCKER_IMAGES" ]] && awk '{ sub(/:.*/, "", $2); print $2, $1 }' <<< "$DOCKER_IMAGES"; return 0 ;;
+    "images "*) [[ -n "$DOCKER_IMAGES" ]] && printf '%s\n' "$DOCKER_IMAGES"; return 0 ;;
+  esac
   printf '%s\n' "$*" >> "$DOCKER_CALLS"
   if [[ -n "$FAIL_PULL_TAG" && "$*" == "pull ghcr.io/hermes-os/nomad:${FAIL_PULL_TAG}" ]]; then
     return 1
   fi
   case "$*" in
-    "pull "*) return "$FAIL_ADMIN_PULL" ;;
+    "tag "*)
+      awk -v ref="$3" '$1 != ref' "$IMAGE_IDS" > "$IMAGE_IDS.new"
+      printf '%s %s\n' "$3" "$2" >> "$IMAGE_IDS.new"
+      mv "$IMAGE_IDS.new" "$IMAGE_IDS"
+      return 0
+      ;;
+    "pull "*)
+      if [[ -n "$PULL_MOVES" && "$FAIL_ADMIN_PULL" == 0 ]]; then
+        read -r ref new_id <<< "$PULL_MOVES"
+        if [[ "$2" == "$ref" ]]; then
+          awk -v ref="$ref" '$1 != ref' "$IMAGE_IDS" > "$IMAGE_IDS.new"
+          printf '%s %s\n' "$ref" "$new_id" >> "$IMAGE_IDS.new"
+          mv "$IMAGE_IDS.new" "$IMAGE_IDS"
+        fi
+      fi
+      return "$FAIL_ADMIN_PULL"
+      ;;
     *" pull") return "$FAIL_COMPOSE_PULL" ;;
     *"up -d --no-deps admin")
       admin_tag "$COMPOSE_FILE" >> "$ADMIN_STARTS"
@@ -133,6 +187,12 @@ YAML
   FAIL_ADMIN_TAG=''
   LOSE_BACKUP=0
   DOCKER_INSPECT_STATUS=0
+  : > "$HEALTH_STATES"
+  echo 0 > "$HEALTH_POLLS"
+  : > "$IMAGE_IDS"
+  PULL_MOVES=''
+  DOCKER_IMAGES=''
+  DANGLING_IDS=''
 }
 
 admin_tag() {
@@ -294,6 +354,196 @@ else
   fail "watcher: 'latest' is accepted and the Dozzle migration still applies"
   cat "$LOG_FILE"
 fi
+
+# --- Watcher case 8: a new admin that keeps restarting (a migration that crashes the
+# entrypoint) fails the update at once and the previous admin runs again. No other service
+# is recreated, no image is removed, and the status says what happened.
+seed_compose
+printf '%s\n' 'running starting 0' 'restarting starting 1' 'running starting 2' 'restarting starting 3' > "$HEALTH_STATES"
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2 v1.35.3' ]] \
+  && [[ "$(cat "$HEALTH_POLLS")" -eq 4 ]] \
+  && grep -q 'ERROR: The new admin container restarted 3 times' "$LOG_FILE" \
+  && grep -q 'Restarted the previous admin' "$LOG_FILE" \
+  && ! grep -q 'up -d --no-deps mysql' "$DOCKER_CALLS" \
+  && ! grep -q '^rmi ' "$DOCKER_CALLS" \
+  && [[ "$(status_stage)" == 'error' ]] \
+  && grep -q '"message": "The new admin did not become healthy, so the previous version v1.35.3 was started again - check logs"' "$STATUS_FILE"; then
+  pass "watcher: a crash-looping new admin rolls back to the previous one without waiting out the time limit"
+else
+  fail "watcher: a crash-looping new admin rolls back to the previous one without waiting out the time limit"
+  cat "$LOG_FILE" "$DOCKER_CALLS" "$STATUS_FILE"
+fi
+
+# --- Watcher case 8b: a new admin container that stopped fails at once too.
+seed_compose
+printf '%s\n' 'exited none 0' > "$HEALTH_STATES"
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
+  && [[ "$(cat "$HEALTH_POLLS")" -eq 1 ]] \
+  && grep -q 'ERROR: The new admin container stopped (state: exited)' "$LOG_FILE" \
+  && [[ "$(status_stage)" == 'error' ]]; then
+  pass "watcher: a new admin container that stopped rolls back at once"
+else
+  fail "watcher: a new admin container that stopped rolls back at once"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 8c: a new admin that runs but never passes its healthcheck rolls back
+# once the time limit is up (300 s, polled every 5 s).
+seed_compose
+printf '%s\n' 'running starting 0' 'running unhealthy 0' > "$HEALTH_STATES"
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2 v1.35.3' ]] \
+  && [[ "$(cat "$HEALTH_POLLS")" -eq 60 ]] \
+  && grep -q 'ERROR: The new admin was not healthy after 300s (last state: running unhealthy 0)' "$LOG_FILE" \
+  && ! grep -q 'up -d --no-deps mysql' "$DOCKER_CALLS" \
+  && [[ "$(status_stage)" == 'error' ]]; then
+  pass "watcher: a new admin that never becomes healthy rolls back after the time limit"
+else
+  fail "watcher: a new admin that never becomes healthy rolls back after the time limit"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 8d: a new admin that is slow to pass its healthcheck is waited for, and
+# the update goes on once it does.
+seed_compose
+printf '%s\n' 'running starting 0' 'running starting 0' 'running unhealthy 0' 'running healthy 1' > "$HEALTH_STATES"
+if perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.36.2' ]] \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2' ]] \
+  && [[ "$(grep -c 'up -d --no-deps' "$DOCKER_CALLS")" -eq 4 ]] \
+  && grep -q 'The new admin is healthy' "$LOG_FILE" \
+  && [[ "$(status_stage)" == 'complete' ]]; then
+  pass "watcher: the update goes on once the new admin passes its healthcheck"
+else
+  fail "watcher: the update goes on once the new admin passes its healthcheck"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 8e: an admin without a healthcheck counts once it has run for 30 s.
+seed_compose
+printf '%s\n' 'running none 0' > "$HEALTH_STATES"
+if perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(cat "$HEALTH_POLLS")" -eq 7 ]] \
+  && grep -q 'has no healthcheck and has run for 30s without a restart' "$LOG_FILE" \
+  && [[ "$(status_stage)" == 'complete' ]]; then
+  pass "watcher: an admin without a healthcheck counts once it has run for 30 s"
+else
+  fail "watcher: an admin without a healthcheck counts once it has run for 30 s"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 8f: from 'latest' to 'latest', the pull moves the tag the pre-update copy
+# names, so the rollback points it at the previous image again before starting it.
+seed_compose latest
+printf '%s\n' 'ghcr.io/hermes-os/nomad:latest sha256:old' > "$IMAGE_IDS"
+PULL_MOVES='ghcr.io/hermes-os/nomad:latest sha256:new'
+printf '%s\n' 'exited none 0' > "$HEALTH_STATES"
+if ! perform_update latest > /dev/null 2>&1 \
+  && grep -qx 'tag sha256:old ghcr.io/hermes-os/nomad:latest' "$DOCKER_CALLS" \
+  && [[ "$(grep -n '^tag ' "$DOCKER_CALLS" | cut -d: -f1)" -lt "$(grep -n 'up -d --no-deps admin$' "$DOCKER_CALLS" | tail -n1 | cut -d: -f1)" ]] \
+  && grep -qx 'ghcr.io/hermes-os/nomad:latest sha256:old' "$IMAGE_IDS" \
+  && [[ "$(status_stage)" == 'error' ]]; then
+  pass "watcher: a rollback from latest to latest points the tag at the previous image again"
+else
+  fail "watcher: a rollback from latest to latest points the tag at the previous image again"
+  cat "$LOG_FILE" "$DOCKER_CALLS" "$IMAGE_IDS"
+fi
+
+# --- Watcher case 8g: when the new admin fails its health check and the previous one does
+# not start either, the status says so and the log says how to start it by hand.
+seed_compose
+printf '%s\n' 'exited none 0' > "$HEALTH_STATES"
+FAIL_ADMIN_TAG='v1.35.3'
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(paste -sd ' ' "$ADMIN_STARTS")" == 'v1.36.2 v1.35.3' ]] \
+  && [[ "$(status_stage)" == 'error' ]] \
+  && grep -q '"message": "The new admin did not become healthy and the previous version could not be started - check logs"' "$STATUS_FILE" \
+  && grep -q 'Could not restart the previous admin' "$LOG_FILE"; then
+  pass "watcher: a failed rollback after a failed health check is reported"
+else
+  fail "watcher: a failed rollback after a failed health check is reported"
+  cat "$LOG_FILE" "$DOCKER_CALLS" "$STATUS_FILE"
+fi
+
+# --- Watcher case 9: after a healthy update, superseded admin images go, but the previous
+# admin image (the tag compose.yml.pre-update names) stays for a manual rollback.
+seed_compose
+DOCKER_IMAGES=$'sha256:a ghcr.io/hermes-os/nomad:v1.34.0\nsha256:b ghcr.io/hermes-os/nomad:v1.35.3\nsha256:c ghcr.io/hermes-os/nomad:v1.36.2'
+if perform_update v1.36.2 > /dev/null 2>&1 \
+  && grep -qx 'rmi ghcr.io/hermes-os/nomad:v1.34.0' "$DOCKER_CALLS" \
+  && ! grep -q '^rmi ghcr.io/hermes-os/nomad:v1.35.3' "$DOCKER_CALLS" \
+  && ! grep -q '^rmi ghcr.io/hermes-os/nomad:v1.36.2' "$DOCKER_CALLS" \
+  && [[ "$(status_stage)" == 'complete' ]]; then
+  pass "watcher: pruning keeps the previous admin image and removes older ones"
+else
+  fail "watcher: pruning keeps the previous admin image and removes older ones"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 9b: from 'latest' to 'latest', the pull leaves the previous admin image
+# untagged. It is tagged ':previous' and kept, the image an older ':previous' named goes, and
+# the ':previous' tag itself is not removed as superseded.
+seed_compose latest
+printf '%s\n' 'ghcr.io/hermes-os/nomad:latest sha256:old' 'ghcr.io/hermes-os/nomad:previous sha256:older' > "$IMAGE_IDS"
+PULL_MOVES='ghcr.io/hermes-os/nomad:latest sha256:new'
+DOCKER_IMAGES=$'sha256:old ghcr.io/hermes-os/nomad:latest\nsha256:older ghcr.io/hermes-os/nomad:previous'
+DANGLING_IDS=$'sha256:old\nsha256:older'
+if perform_update latest > /dev/null 2>&1 \
+  && grep -qx 'tag sha256:old ghcr.io/hermes-os/nomad:previous' "$DOCKER_CALLS" \
+  && ! grep -qx 'rmi sha256:old' "$DOCKER_CALLS" \
+  && grep -qx 'rmi sha256:older' "$DOCKER_CALLS" \
+  && ! grep -q '^rmi ghcr.io/hermes-os/nomad:previous' "$DOCKER_CALLS" \
+  && grep -qx 'ghcr.io/hermes-os/nomad:previous sha256:old' "$IMAGE_IDS" \
+  && [[ "$(status_stage)" == 'complete' ]]; then
+  pass "watcher: an update from latest to latest keeps the previous admin image as ':previous'"
+else
+  fail "watcher: an update from latest to latest keeps the previous admin image as ':previous'"
+  cat "$LOG_FILE" "$DOCKER_CALLS" "$IMAGE_IDS"
+fi
+
+# --- Watcher case 9c: an update that leaves the previous admin image tagged removes an
+# older ':previous' tag like any superseded one.
+seed_compose
+DOCKER_IMAGES=$'sha256:older ghcr.io/hermes-os/nomad:previous\nsha256:b ghcr.io/hermes-os/nomad:v1.35.3\nsha256:c ghcr.io/hermes-os/nomad:v1.36.2'
+if perform_update v1.36.2 > /dev/null 2>&1 \
+  && grep -qx 'rmi ghcr.io/hermes-os/nomad:previous' "$DOCKER_CALLS" \
+  && ! grep -q '^rmi ghcr.io/hermes-os/nomad:v1.35.3' "$DOCKER_CALLS" \
+  && ! grep -q '^tag ' "$DOCKER_CALLS" \
+  && [[ "$(status_stage)" == 'complete' ]]; then
+  pass "watcher: a later update removes an old ':previous' tag"
+else
+  fail "watcher: a later update removes an old ':previous' tag"
+  cat "$LOG_FILE" "$DOCKER_CALLS"
+fi
+
+# --- Watcher case 10: the watch loop keeps a failed update's "error" status until the next
+# request, so the admin page, which may reconnect only after the previous admin is running
+# again, reports the failure instead of reading "idle" as a finished update. After a
+# successful update it returns to "idle". perform_update is stubbed and the loop bounded.
+REQUEST_FILE="$SANDBOX/update-request"
+watch_loop=$(sed -n '/^# Main watch loop/,$p' "$WATCHER" | sed 's/^while true; do$/for _ in 1 2 3; do/')
+for outcome in 1 0; do
+  rm -f "$STATUS_FILE"
+  : > "$LOG_FILE"
+  printf '{"target_tag":"v1.36.2"}' > "$REQUEST_FILE"
+  (
+    perform_update() {
+      if [[ "$outcome" == 1 ]]; then write_status error 65 'failed'; return 1; fi
+      write_status complete 100 'done'
+    }
+    eval "$watch_loop"
+  ) > /dev/null 2>&1
+  if [[ "$outcome" == 1 ]]; then want=error; else want=idle; fi
+  if [[ ! -e "$REQUEST_FILE" && "$(status_stage)" == "$want" ]]; then
+    pass "watcher: the watch loop leaves status '${want}' after an update that returns ${outcome}"
+  else
+    fail "watcher: the watch loop leaves status '${want}' after an update that returns ${outcome} (got '$(status_stage)')"
+  fi
+done
 
 # --- CLI case 1: a resolvable release whose image pulls is written into compose.yml.
 seed_compose

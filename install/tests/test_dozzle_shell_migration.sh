@@ -62,7 +62,14 @@ mkdir -p "$NOMAD_DIR" "$LEGACY_NOMAD_DIR"
 # --- Harness: stub every host-touching command the scripts' main flows need.
 sudo() { return 0; }
 systemctl() { return 0; }
-docker() { return 0; }
+# The watcher's health check of the new admin sees one container, healthy.
+docker() {
+  case "$*" in
+    *" ps -a -q admin") echo admin-container ;;
+    "inspect "*) echo 'running healthy 0' ;;
+  esac
+  return 0
+}
 hostname() { printf '192.0.2.10\n'; }
 mv() { command mv "$@"; }
 ln() { command ln "$@"; }

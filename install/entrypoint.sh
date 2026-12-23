@@ -64,10 +64,92 @@ node ace migration:run --force
 echo "Seeding the database..."
 node ace db:seed
 
-# Start background workers for all queues
+# From here this shell supervises the queue worker and the server, so a failed
+# command must not end it.
+set +e
+
+# Runs the queue worker for all queues and starts it again whenever it exits,
+# after a pause that doubles from 1 s up to 30 s and drops back to 1 s once a
+# worker has run for a minute. Downloads, embeddings and updates wait for this
+# worker, so one crash must not stop them until the container restarts. SIGTERM
+# passes on to the worker, which closes its queues, and ends the loop.
+#
+# Closing the queues waits for the jobs that are running, and a download or an
+# embedding can run for an hour. So a worker still running WORKER_STOP_GRACE
+# seconds (default 8, inside Docker's 10 s stop timeout) after SIGTERM is killed:
+# when the server crashes, the container must exit at once so Docker restarts it.
+# BullMQ finds a job that was cut off once its lock expires and treats it as
+# stalled: it moves it back to its queue, or fails it after too many stalls.
+stop_worker() {
+  if [ -z "$worker_pid" ]; then return 0; fi
+  kill -TERM "$worker_pid" 2>/dev/null
+  if [ -z "$killer_pid" ]; then
+    (sleep "${WORKER_STOP_GRACE:-8}"; kill -KILL "$worker_pid" 2>/dev/null) &
+    killer_pid=$!
+  fi
+}
+supervise_queue_worker() {
+  worker_pid=
+  killer_pid=
+  stopping=0
+  trap 'stopping=1; stop_worker' TERM
+  delay=1
+  while [ "$stopping" -eq 0 ]; do
+    started=$(date +%s)
+    node ace queue:work --all &
+    worker_pid=$!
+    # A SIGTERM that came before worker_pid was set reached no worker.
+    if [ "$stopping" -eq 1 ]; then stop_worker; fi
+    # wait returns early when a trapped signal arrives; wait again until the
+    # worker has exited.
+    while :; do
+      wait "$worker_pid"
+      worker_status=$?
+      kill -0 "$worker_pid" 2>/dev/null || break
+    done
+    # The worker is gone, so its kill timer must not fire at a reused PID.
+    if [ -n "$killer_pid" ]; then kill "$killer_pid" 2>/dev/null; fi
+    worker_pid=
+    if [ "$stopping" -eq 1 ]; then break; fi
+    if [ $(($(date +%s) - started)) -ge 60 ]; then delay=1; fi
+    echo "Queue worker exited with status ${worker_status}; restarting it in ${delay}s" >&2
+    # In the background, so a SIGTERM during the pause is handled at once.
+    sleep "$delay" &
+    wait $!
+    delay=$((delay * 2))
+    if [ "$delay" -gt 30 ]; then delay=30; fi
+  done
+  echo "Queue worker stopped."
+}
+
+# Docker sends SIGTERM to this shell, PID 1, on `docker stop`. Pass it on to the
+# server and the worker supervisor so both shut down cleanly; when this shell
+# exits first, the kernel kills every other process in the container outright.
+stop_all() {
+  if [ -n "$server_pid" ]; then kill -TERM "$server_pid" 2>/dev/null; fi
+  if [ -n "$supervisor_pid" ]; then kill -TERM "$supervisor_pid" 2>/dev/null; fi
+}
+server_pid=
+supervisor_pid=
+trap stop_all TERM INT
+
 echo "Starting background workers for all queues..."
-node ace queue:work --all &
+supervise_queue_worker &
+supervisor_pid=$!
 
 # Start the AdonisJS application
 echo "Starting AdonisJS application..."
-exec node bin/server.js
+node bin/server.js &
+server_pid=$!
+
+while :; do
+  wait "$server_pid"
+  server_status=$?
+  kill -0 "$server_pid" 2>/dev/null || break
+done
+
+# The server has stopped, on a SIGTERM or on its own. Stop the worker too and
+# exit with the server's status, so a crashed server restarts the container.
+kill -TERM "$supervisor_pid" 2>/dev/null
+wait "$supervisor_pid"
+exit "$server_status"
