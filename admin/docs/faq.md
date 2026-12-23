@@ -315,13 +315,13 @@ sudo bash uninstall_nomad.sh
 ## Privacy and Security
 
 ### Is my data private?
-Yes. Nomad runs entirely on your hardware. Your searches, AI conversations, and usage data never leave your server.
+Yes. Nomad runs on your own hardware, and Nomad itself has no analytics or tracking. Your AI conversations, Knowledge Base documents, notes and searches of your library stay on your server. Nomad does fetch public update and content catalogues when you open some pages, Content Explorer sends what you search for to the Kiwix catalogue, and the bundled log viewer (Dozzle) sends a usage beacon unless you turn it off. The **[Legal Notices](/settings/legal)** page in Settings lists every network call and when it happens.
 
 ### Can others access my server?
 By default, Nomad is accessible on your local network. Anyone on the same network can access it. For public networks, consider additional security measures.
 
 ### Does the AI send data anywhere?
-No. The AI runs completely locally. Your conversations are not sent to any external service. The AI chat is built into the Command Center — there's no separate service to configure.
+No. The AI runs locally and your conversations are not sent to any external service. The one exception is your own choice: if you point the AI Assistant at another host in its settings, your chats go to that host. The AI chat is built into the Command Center — there's no separate service to configure.
 
 ---
 

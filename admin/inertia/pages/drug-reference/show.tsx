@@ -12,12 +12,49 @@ interface PageProps {
   situations?: ConditionSummary[]
 }
 
+type LabelSectionKey = Extract<
+  keyof DrugLabelDetail,
+  | 'indications'
+  | 'contraindications'
+  | 'warnings'
+  | 'when_using'
+  | 'stop_use'
+  | 'drug_interactions'
+  | 'dosage'
+>
+
+/**
+ * The label sections after the Boxed Warning, in display order. Each renders
+ * only when the label has that text.
+ *
+ * The order is the OTC Drug Facts panel's (21 CFR 201.66: Uses, then every
+ * Warning, then Directions), with Contraindications leading the warnings as the
+ * prescription format does: a reader scanning for "how much" passes the age
+ * limits, "do not use if" and "stop use" text before reaching the dose, instead
+ * of stopping at Directions with the warnings unread below it. Kept as one
+ * array so a change of order is a one-line, reviewable diff.
+ */
+const LABEL_SECTIONS: { key: LabelSectionKey; title: string; footnote?: string }[] = [
+  { key: 'indications', title: 'Indications & Usage' },
+  { key: 'contraindications', title: 'Contraindications' },
+  { key: 'warnings', title: 'Warnings' },
+  { key: 'when_using', title: 'When Using' },
+  { key: 'stop_use', title: 'Stop Use' },
+  {
+    key: 'drug_interactions',
+    title: 'Drug Interactions',
+    footnote: 'Single-drug label information — not a cross-drug interaction checker',
+  },
+  { key: 'dosage', title: 'Dosage & Administration' },
+]
+
 /**
  * Drug Reference detail page.
  *
- * Renders sections in fixed clinical order, each shown only if present.
- * Boxed Warning appears first as a prominent red callout.
- * Drug Interactions carries a note that this is single-drug label text.
+ * Renders the Boxed Warning first as a prominent red callout, then the label
+ * sections in LABEL_SECTIONS order (warnings before dosage), then the curated
+ * "Commonly used for" chips. Drug Interactions carries a note that this is
+ * single-drug label text.
  */
 export default function DrugReferenceShow({ label, situations = [] }: PageProps) {
   const isRx = label.product_type === PRODUCT_TYPES.RX
@@ -27,7 +64,7 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
     <AppLayout compact>
       <Head title={label.brand_name ?? label.generic_name ?? 'Drug Detail'} />
 
-      <div className="p-4 max-w-3xl mx-auto">
+      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {/* Back nav + comparison entry */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <Link
@@ -48,7 +85,7 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
         {/* ── Header ──────────────────────────────────────────────────────── */}
         <div className="mb-6">
           <div className="flex flex-wrap items-start gap-2 mb-1">
-            <h1 className="text-2xl font-bold">
+            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink">
               {label.brand_name ?? label.generic_name ?? 'Unknown Drug'}
             </h1>
             {/* OTC / Rx badge */}
@@ -96,9 +133,9 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
           </dl>
         </div>
 
-        {/* ── Fixed clinical section order ─────────────────────────────────── */}
+        {/* ── Label sections, Drug Facts order ───────────────────────────────── */}
 
-        {/* 1. Boxed Warning — red callout, most serious */}
+        {/* Boxed Warning — red callout, most serious, always first */}
         {label.boxed_warning && (
           <section className="mb-6 border-2 border-red-600 rounded-lg p-4 bg-red-50">
             <div className="flex items-center gap-2 mb-2">
@@ -111,14 +148,18 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
           </section>
         )}
 
-        {/* 2. Indications & Usage */}
-        {label.indications && (
-          <LabelSection title="Indications & Usage" body={label.indications} />
-        )}
+        {LABEL_SECTIONS.map(({ key, title, footnote }) => {
+          const body = label[key]
+          return body ? (
+            <LabelSection key={key} title={title} body={body} footnote={footnote} />
+          ) : null
+        })}
 
         {/* Reverse link — curated situations this label treats. The other half of
             the symbiotic surface: each chip jumps back to Drug Reference with the
-            situation pre-searched. */}
+            situation pre-searched. Last, after the label's own text, because the
+            match comes from indication wording and can be loose; the warnings and
+            dose above are the label's words, these are ours. */}
         {situations.length > 0 && (
           <section className="mb-6 rounded-2xl border border-desert-stone-lighter/60 bg-desert-sand/40 p-4">
             <div className="mb-2 flex items-center gap-2">
@@ -141,40 +182,6 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
           </section>
         )}
 
-        {/* 3. Dosage & Administration */}
-        {label.dosage && (
-          <LabelSection title="Dosage & Administration" body={label.dosage} />
-        )}
-
-        {/* 4. Warnings */}
-        {label.warnings && (
-          <LabelSection title="Warnings" body={label.warnings} />
-        )}
-
-        {/* 5. Drug Interactions — single-drug label text, not a pairwise checker */}
-        {label.drug_interactions && (
-          <LabelSection
-            title="Drug Interactions"
-            body={label.drug_interactions}
-            footnote="Single-drug label information — not a cross-drug interaction checker"
-          />
-        )}
-
-        {/* 6. Contraindications */}
-        {label.contraindications && (
-          <LabelSection title="Contraindications" body={label.contraindications} />
-        )}
-
-        {/* 7. When Using (OTC) */}
-        {label.when_using && (
-          <LabelSection title="When Using" body={label.when_using} />
-        )}
-
-        {/* 8. Stop Use (OTC) */}
-        {label.stop_use && (
-          <LabelSection title="Stop Use" body={label.stop_use} />
-        )}
-
         {/* ── Footer citation ───────────────────────────────────────────────── */}
         <footer className="mt-8 pt-4 border-t border-border-subtle text-xs text-text-secondary space-y-1">
           <p>
@@ -187,9 +194,9 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
             is made to ensure accuracy, you should assume all results are unvalidated.
           </p>
           {label.set_id && (
-            <p className="font-mono opacity-60">set_id: {label.set_id}</p>
+            <p className="font-mono text-ink-3">set_id: {label.set_id}</p>
           )}
-          <p className="opacity-60">Last refreshed: {label.ingested_at.slice(0, 10)}</p>
+          <p className="text-ink-3">Last refreshed: {label.ingested_at.slice(0, 10)}</p>
         </footer>
       </div>
     </AppLayout>

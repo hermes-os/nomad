@@ -55,6 +55,7 @@
 - **Content Explorer**: A failed content tier download no longer also shows a "Started downloading" message
 - **AI Assistant**: A failed model download or deletion now shows one error message instead of two
 - **UI**: The Knowledge Base View button, and the Maps Manager's Choose Countries button and country download notice, show their icons again
+- **Drug Reference**: Searching by situation no longer lists allergy medicines or cold-sore creams under Fever, decongestants or blood pressure medicines under Gas & bloating, or colorectal labels under Hemorrhoids, and lists far fewer cold-sore creams under Common cold. Fever reducers and cold-and-flu medicines are still listed where they belong.
 
 ### Improvements
 - **Install**: The updater and disk-collector sidecars are built on the host from this repository's files instead of pulled from the upstream registry, so in-app updates target this fork's image and install directory
@@ -84,6 +85,9 @@
 - **Drug Reference**: The page lines up with the rest of the app and has a calmer empty state
 - **Docs**: Documentation pages match the rest of the app, with smaller headings, readable links, light tables and code blocks you can scroll with the keyboard
 - **Accessibility**: Better contrast on the Legal, Benchmark, Content Explorer and Updates pages, and a Debug Info dialog that is readable in dark mode
+- **Drug Reference**: Drug detail pages now show the warnings before the dose, in the same order as a Drug Facts label.
+- **AI Assistant**: The assistant now tells you when it is unsure, marks answers that did not come from your Knowledge Base, and names the article it used. For medicines, first aid, water and food safety, electricity, fuel and firearms, it gives the safest well-established advice, lists the warning signs that mean you should get help now, and tells you to check doses against the product label and the reference material on your Nomad. The added instructions are short, so small models still have room for your Knowledge Base passages.
+- **Legal**: The Privacy Statement in Settings > Legal Notices now lists every network connection Nomad makes, when it happens and what is sent. That includes the usage beacon of the bundled log viewer, Dozzle, and how to turn it off. The list fits phone, tablet and laptop screens without scrolling sideways.
 
 ## Version 1.35.3 - December 8, 2026
 

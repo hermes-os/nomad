@@ -115,7 +115,7 @@ The Education Platform provides complete educational courses that work offline.
 
 ![AI Chat interface](/docs/ai-chat.webp)
 
-Nomad includes a built-in AI chat interface powered by Ollama. It runs entirely on your server — no internet needed, no data sent anywhere.
+Nomad includes a built-in AI chat interface powered by Ollama. It runs entirely on your server — no internet needed, and your conversations stay on your Nomad. The **[Legal Notices](/settings/legal)** page in Settings lists the network calls Nomad does make.
 
 **What can it do:**
 - Answer questions on any topic

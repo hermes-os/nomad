@@ -11,7 +11,7 @@
 import type { ConditionsFile } from '../../types/conditions.js'
 
 export const CONDITIONS_FILE: ConditionsFile = {
-  "version": "2026-06-07",
+  "version": "2026-12-22",
   "conditions": [
     {
       "slug": "pain",
@@ -54,10 +54,11 @@ export const CONDITIONS_FILE: ConditionsFile = {
       "label": "Fever",
       "category": "Pain, fever & inflammation",
       "searchTerms": [
-        "fever",
         "reduces fever",
         "fever reducer",
-        "temporarily reduces fever"
+        "temporarily reduces fever",
+        "reduce fever",
+        "pain and fever"
       ]
     },
     {
@@ -112,7 +113,9 @@ export const CONDITIONS_FILE: ConditionsFile = {
       "searchTerms": [
         "common cold",
         "cold symptoms",
-        "cold",
+        "colds",
+        "due to a cold",
+        "cold or flu",
         "flu symptoms"
       ]
     },
@@ -149,7 +152,6 @@ export const CONDITIONS_FILE: ConditionsFile = {
       "searchTerms": [
         "indigestion",
         "upset stomach",
-        "gas",
         "bloating",
         "fullness",
         "antacid"
@@ -207,8 +209,7 @@ export const CONDITIONS_FILE: ConditionsFile = {
         "gas",
         "bloating",
         "flatulence",
-        "antigas",
-        "pressure"
+        "antigas"
       ]
     },
     {
@@ -364,8 +365,7 @@ export const CONDITIONS_FILE: ConditionsFile = {
         "sleeplessness",
         "insomnia",
         "sleep aid",
-        "difficulty falling asleep",
-        "nighttime"
+        "difficulty falling asleep"
       ]
     },
     {
@@ -387,8 +387,7 @@ export const CONDITIONS_FILE: ConditionsFile = {
       "searchTerms": [
         "hemorrhoids",
         "hemorrhoidal",
-        "anal itching",
-        "rectal"
+        "anal itching"
       ]
     },
     {
