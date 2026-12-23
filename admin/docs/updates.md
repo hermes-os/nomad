@@ -21,11 +21,11 @@ You can update any of these on demand, or set any of them to update automaticall
 To check for and install updates yourself:
 
 1. Go to **[Settings → Updates](/settings/update)**.
-2. If a software update is available, click to install it. Nomad downloads the update and restarts (usually 2–5 minutes).
-3. Apps can be updated from their card in the [Supply Depot](/supply-depot) using **Manage › Update**.
-4. Content is managed from **Settings → Content Manager** and **Content Explorer**, where you can download newer versions of installed libraries and maps.
+2. If a software update is available, click **Start Update**. Nomad downloads the update and restarts (usually 2–5 minutes).
+3. Apps are updated from their card in the [Supply Depot](/supply-depot): a card shows **Update available** when a newer version is out, and the app's **Manage** menu offers **Update to** that version.
+4. For content, click **Check for Content Updates** on the same Updates page. It lists the installed libraries and map regions that have a newer version, and you can update them one at a time or all at once.
 
-If a software or app update ever fails, Nomad is designed to recover gracefully — the previous working version keeps running, so your server stays up.
+If a software or app update ever fails, Nomad is designed to recover gracefully. If the new version cannot be downloaded, the current version keeps running. Once a new software version is downloaded, Nomad waits up to 5 minutes for it to pass its health check; if it does not, Nomad starts the previous version again, and the Updates page says the update failed. If an app's new container fails to start or does not stay running, Nomad rolls back to the version that was working.
 
 ---
 
@@ -46,17 +46,17 @@ Turn this on from **Settings → Updates**. When enabled, Nomad updates its own 
 
 ### Automatic app updates
 
-App auto-updates are opt-in at **two levels**: a master switch in **Settings → Updates**, *and* a per-app toggle on each app's card in the [Supply Depot](/supply-depot). Both have to be on for an app to update itself. App updates share the same update window and cool-off as the core, apply only minor and patch versions, and back off automatically for any individual app that keeps failing.
+App auto-updates are opt-in at **two levels**: a master switch in **Settings → Updates**, *and* a per-app **Auto-update** switch in each app's **Manage** menu in the [Supply Depot](/supply-depot). Both have to be on for an app to update itself; until the master switch is on, that menu item reads **App auto-updates off — open Settings**. Custom apps you add yourself have no such switch: update them from their **Manage** menu. App updates share the same update window and cool-off as the core, apply only minor and patch versions, and back off automatically for any individual app that keeps failing.
 
 ### Automatic content updates
 
-Installed Wikipedia/ZIM libraries and map regions can refresh themselves too. Because content downloads are large (often many gigabytes), content updates run on their **own dedicated overnight window** with a **bandwidth cap**, separate from the software and app schedule. Nomad checks the upstream Kiwix and map catalogs directly, and when a Wikipedia library is replaced with a newer version, it keeps the AI Knowledge Base in sync automatically.
+Installed Wikipedia/ZIM libraries and map regions can refresh themselves too. Because content downloads are large (often many gigabytes), content updates run in their **own window** (overnight by default) with an optional **data cap** (none by default), separate from the software and app schedule. Nomad checks the upstream Kiwix and map catalogs directly, and when a Wikipedia library is replaced with a newer version, it keeps the AI Knowledge Base in sync automatically.
 
 ---
 
 ## Early Access Channel
 
-Want new features before they reach the stable release? Enable the **Early Access Channel** from the [Updates](/settings/update) page to receive release-candidate builds. Early-access builds may contain rough edges — you can switch back to stable at any time.
+Want new features before they reach the stable release? Turn on **Enable Early Access** on the [Updates](/settings/update) page to receive release-candidate builds. Early-access builds may contain rough edges — you can switch back to stable at any time.
 
 ---
 

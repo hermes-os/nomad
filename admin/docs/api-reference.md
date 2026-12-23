@@ -27,7 +27,8 @@ from the implementation. Prefer it over any hand-written endpoint list.
 
 **Responses:**
 - Success responses include `{ "success": true }` and an HTTP 2xx status
-- Error responses return the appropriate HTTP status (for example 400, 403, 404, 409, 422 or 500) with an error message
+- Error responses return the appropriate HTTP status (for example 400, 403, 404, 409, 422 or 500) with a JSON body that describes the error. Every `/api` path answers its errors in JSON, whatever the request's `Accept` header says, and an `/api` path that does not exist answers a JSON 404
+- When a call Nomad makes to another server for you fails and the endpoint does not handle that failure itself, as with the Kiwix catalogue, the answer is 502 if that server answered with an error and 503 if it could not be reached. Nomad does not pass on the other server's own status. Some endpoints, such as an app's list of available versions, still answer such a failure with 500
 - Long-running operations (downloads, benchmarks, embeddings) return 201 or 202 with a job/benchmark ID for polling
 
 **Async pattern:** Submit a job → receive an ID → poll a status endpoint until complete.

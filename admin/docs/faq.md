@@ -24,7 +24,7 @@ For a full walkthrough including the Ubuntu install itself, see the [Installatio
 Nomad is designed for capable hardware, especially if you want to use the AI features. Recommended:
 - Modern multi-core CPU (AMD Ryzen 7 with Radeon graphics is the community sweet spot)
 - 16GB+ RAM (32GB+ for best AI performance)
-- SSD storage (size depends on content — 500GB minimum, 1TB+ recommended)
+- SSD storage: Nomad itself needs about 5GB, and about 25GB with the AI Assistant. Everything else is for the content you download: 250GB holds the AI Assistant with full Wikipedia, the Khan Academy courses and a few map regions, and 1TB or more leaves room for more models and libraries
 - NVIDIA or AMD GPU recommended for faster AI responses
 
 **For detailed build recommendations at three price points ($150–$1,000+), see the [Hardware Guide](https://www.projectnomad.us/hardware).**
@@ -59,7 +59,7 @@ After that it depends entirely on what you download:
 - US state maps: ~2-3GB each
 - AI models: 10-40GB depending on model
 
-Start with essentials and add more as needed.
+So 250GB is enough for the AI Assistant with full Wikipedia, the Khan Academy courses and a few map regions. Start with essentials and add more as needed.
 
 ---
 
@@ -114,7 +114,7 @@ The AI must be installed first — enable it during Easy Setup or install it fro
 
 You can also remove documents from the Knowledge Base when they're no longer needed.
 
-Nomad documentation is automatically added to the Knowledge Base when the AI Assistant is installed.
+Nomad's own documentation is added to the Knowledge Base automatically when the AI Assistant is installed, so you do not need to upload it.
 
 ### What is the System Benchmark?
 The System Benchmark tests your hardware performance and generates a Nomad Score — a weighted composite of CPU, memory, disk, and AI performance. You can create a Builder Tag (a Nomad-themed identity like "Tactical-Llama-1234") and share your results with the [community leaderboard](https://benchmark.projectnomad.us).
@@ -134,8 +134,8 @@ The Early Access Channel lets you opt in to receive release candidate builds wit
 1. Wait 30 seconds — some features take time to start
 2. Refresh the page (Ctrl+R or Cmd+R)
 3. Go back to the home screen and try again
-4. Check Settings → System to see if the service is running
-5. Try restarting the service (Stop, then Start in the Supply Depot)
+4. Check the app's card in the [Supply Depot](/supply-depot) to see whether it is running
+5. Try restarting the app from its **Manage** menu in the Supply Depot
 
 ### Maps show a gray/blank area
 
@@ -153,7 +153,7 @@ Try this recovery flow:
 1. Go to **[Supply Depot](/supply-depot)**
 2. Stop **Information Library (Kiwix)**
 3. Wait 10-15 seconds, then start it again
-4. If the error persists, run **Force Reinstall** for Information Library from the same page
+4. If the error persists, choose **Force Reinstall** from the Information Library's **Manage** menu on the same page. Your downloaded libraries are kept: they live in Nomad's storage folder, which Force Reinstall does not touch
 
 After restart/reinstall completes, refresh the Information Library page.
 
@@ -171,7 +171,7 @@ Nomad automatically detects NVIDIA GPUs when the NVIDIA Container Toolkit is ins
 
 1. **Install an NVIDIA GPU** in your server (if not already present)
 2. **Install the NVIDIA Container Toolkit** on the host — follow the [official installation guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-3. **Reinstall the AI Assistant** — Go to [Supply Depot](/supply-depot), find AI Assistant, and click **Force Reinstall**
+3. **Reinstall the AI Assistant** — Go to [Supply Depot](/supply-depot), find the AI Assistant, and choose **Force Reinstall** from its **Manage** menu
 
 Nomad will detect the GPU during installation and configure the AI to use it automatically. You'll see "NVIDIA container runtime detected" in the installation progress.
 
@@ -183,13 +183,13 @@ When you add or swap a GPU, Nomad needs to reconfigure the AI container to use i
 
 1. Make sure the **NVIDIA Container Toolkit** is installed on the host
 2. Go to **[Supply Depot](/supply-depot)**
-3. Find the **AI Assistant** and click **Force Reinstall**
+3. Find the **AI Assistant** and choose **Force Reinstall** from its **Manage** menu
 
-Force Reinstall recreates the AI container with GPU support enabled. Without this step, the AI continues to run on CPU only.
+Force Reinstall recreates the AI container with GPU support enabled. Your downloaded models are kept, because they live in Nomad's storage folder rather than in the container. Without this step, the AI continues to run on CPU only.
 
 ### I see a "GPU Not Accessible to AI Assistant" warning
 
-Nomad checks whether your GPU is actually accessible inside the AI container. If a GPU is detected on the host but isn't working inside the container, you'll see a warning banner on the **System** and **AI Assistant** pages in Settings. Click the **"Fix: Reinstall AI Assistant"** button to recreate the container with proper GPU access. This preserves your downloaded AI models. On an AMD GPU that ROCm does not support out of the box, the button reads **"Fix: Set GFX Override"** instead: enter the GFX version it suggests, and Nomad recreates the container with it, keeping your models.
+Nomad checks whether your GPU is actually accessible inside the AI container. If a GPU is detected on the host but isn't working inside the container, you'll see a warning banner on the **System** page and on the AI Assistant's own page in Settings, which carries the name you gave your assistant. Click the **"Fix: Reinstall AI Assistant"** button (on the assistant's page it uses that name too) to recreate the container with proper GPU access. This preserves your downloaded AI models. On an AMD GPU that ROCm does not support out of the box, the button reads **"Fix: Set GFX Override"** instead: enter the GFX version it suggests, and Nomad recreates the container with it, keeping your models.
 
 ### AI Chat not available
 
@@ -205,7 +205,7 @@ If a document upload appears stuck in the Knowledge Base:
 1. Check that the AI Assistant is running in the **[Supply Depot](/supply-depot)**
 2. Large documents take time to process — wait a few minutes
 3. Try uploading a smaller document to verify the system is working
-4. Check **Settings → System** for any error messages
+4. Open the Knowledge Base panel in [AI Chat](/chat): it shows each file's status, and a file marked Failed or Stalled has a **Retry** button
 
 ### Benchmark won't submit to leaderboard
 
@@ -222,14 +222,14 @@ The service might still be starting up. Wait 1-2 minutes and try again.
 
 If the problem persists:
 1. Go to the **[Supply Depot](/supply-depot)**
-2. Find the problematic service
-3. Click **Restart**
+2. Find the app's card
+3. Open its **Manage** menu and choose **Restart**
 4. Wait 30 seconds, then try again
 
 ### Downloads are stuck or failing
 
 1. Check your internet connection
-2. Go to **Settings** and check available storage
+2. Check the free space under **Storage Devices** in **[Settings → System](/settings/system)**
 3. If storage is full, delete unused content
 4. Cancel the stuck download and try again
 
@@ -265,13 +265,13 @@ Yes, while you have internet access. Updates include:
 - Performance enhancements
 
 ### Can Nomad update itself automatically?
-Yes. Nomad can keep its software, its installed apps, and its content current on its own. Automatic updates are **opt-in and off by default** — you turn on what you want from **Settings → Updates** (and, for apps, a per-app toggle in the Supply Depot). They only run inside a time window you choose, after safety checks, and never apply major version jumps automatically. See the **[Updates guide](/docs/updates)** for a full walkthrough.
+Yes. Nomad can keep its software, its installed apps, and its content current on its own. Automatic updates are **opt-in and off by default** — you turn on what you want from **Settings → Updates** (and, for catalog apps, a per-app **Auto-update** switch in the app's **Manage** menu in the Supply Depot). They only run inside a time window you choose, after safety checks, and never apply major version jumps automatically. See the **[Updates guide](/docs/updates)** for a full walkthrough.
 
 ### How do I update content (Wikipedia, etc.)?
 Content updates are separate from software updates:
-1. Go to **Settings → Content Manager** or **Content Explorer**
-2. Check for newer versions of your installed content
-3. Download updated versions as needed
+1. Go to **[Settings → Updates](/settings/update)**
+2. Under **Manual Content Updates**, click **Check for Content Updates**
+3. Update the libraries and map regions it lists, one at a time or all at once
 
 You can also turn on **automatic content updates** so installed Wikipedia/ZIM libraries and map regions refresh on their own overnight — see the [Updates guide](/docs/updates).
 
@@ -279,9 +279,8 @@ Tip: New Wikipedia snapshots are released approximately monthly.
 
 ### What happens if an update fails?
 The system is designed to recover gracefully. If an update fails:
-1. The previous version should continue working
-2. Try the update again later
-3. Check Settings → System for error messages
+1. If the new version could not be downloaded, the current version keeps running. A software update whose new version does not pass its health check within 5 minutes is rolled back to the previous version, and so is an app update whose new container does not start or does not stay running
+2. Try the update again later from **Settings → Updates**, and open **View Update Logs** while it runs to see where it stops
 
 ### Command-Line Maintenance
 
@@ -328,7 +327,7 @@ No. The AI runs locally and your conversations are not sent to any external serv
 ## Getting More Help
 
 ### The AI can help
-Try asking a question in [AI Chat](/chat). The local AI can answer questions about many topics, including technical troubleshooting. If you've uploaded Nomad documentation to the Knowledge Base, it can also help with Nomad-specific questions.
+Try asking a question in [AI Chat](/chat). The local AI can answer questions about many topics, including technical troubleshooting. Nomad adds its own documentation to the Knowledge Base when the AI Assistant is installed, so it can also help with Nomad-specific questions.
 
 ### Check the documentation
 You're in the docs now. Use the menu to find specific topics.

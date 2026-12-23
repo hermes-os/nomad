@@ -13,28 +13,33 @@ A quick note on logins: some of these apps have their own accounts; Nomad itself
 Every app you install gets a **Manage** menu on its card. From there you can:
 
 - **Docs** — jump straight to the Nomad getting-started notes for that app (the same per-app sections you'll find below).
-- **Edit** — change an app's settings: port mappings, volume binds, environment variables, and memory/CPU limits. This works for curated apps too, not just custom ones. Your edits are merged into the app's existing setup, so advanced settings (like GPU access on the AI Assistant) are preserved, and an edited app stops getting overwritten by catalog updates.
+- **Start**, **Stop** and **Restart** — control the app's container.
 - **Logs** and **Stats** — open a live view of an app's log output or its current memory and CPU use, handy when something isn't behaving.
-- **Update** and **Remove** — pull the latest version of an app, or remove it (optionally deleting its image too). If an update's new container fails to start, Nomad automatically rolls back to the version that was working.
+- **Edit** — change an app's settings: port mappings, volume binds, environment variables, and memory/CPU limits. This works for curated apps too, not just custom ones. Your edits are merged into the app's existing setup, so advanced settings (like GPU access on the AI Assistant) are preserved, and an edited app stops getting overwritten by catalog updates.
+- **Update to** a newer version — shown when one is available, like the **Update available** pill on the card. If an update's new container fails to start or does not stay running, Nomad automatically rolls back to the version that was working.
+- **Force Reinstall** — remove the app's container and the Docker volumes named after it, then install it again from its image. You confirm with **Delete volumes and reinstall**: anything the app kept in those volumes or inside the container is lost. Folders on this device that the app uses, such as its folder in Nomad's storage, stay on disk, and the new install uses them again, so Force Reinstall does not wipe the data an app keeps there. Use it to pick up a newly added GPU, for example.
+- **Uninstall** (catalog apps) or **Delete** (custom apps) — remove the app, and optionally its Docker image to reclaim disk space. Its files in Nomad's storage folder stay on disk, so reinstalling a catalog app brings its data back as it was.
 
-**Seeing what version you're running:** Each app card shows the installed version right next to the app name (for example, `Kiwix · 3.7.0`). When a newer version is available, an orange **Update available** pill appears on the card so it's easy to spot at a glance.
+**When Docker is not responding:** the Supply Depot says so at the top of the page, shows each installed app's status as unknown, and turns off the actions that need Docker (installing, starting and stopping, logs, stats, editing, updating, reinstalling and removing). The home screen shows a similar warning. Once the Docker service is running again, reload the page.
+
+**Seeing what version you're running:** Each app card shows the installed version under the app name (for example, `Kiwix · 3.7.0`). When a newer version is available, an **Update available** pill appears on the card so it's easy to spot at a glance.
 
 **Custom "Open" links:** By default the **Open** button points at the app on your Nomad's own address. If you run a reverse proxy or local DNS and would rather open an app at a friendlier address (for example `https://jellyfin.myhomelab.net`), use **Manage › Set custom URL** to set a custom launch URL. Nomad keeps your original link safely on file, so you can always switch back, and the override sticks across upgrades.
 
-**Keeping apps updated automatically:** Installed apps can update themselves hands-off. This is opt-in at two levels — a master switch in **Settings → Updates** and a per-app toggle in the Supply Depot — and only minor and patch updates are ever applied automatically (major versions always stay manual). See the [Updates guide](/docs/updates) for the full story.
+**Keeping apps updated automatically:** Installed catalog apps can update themselves hands-off. This is opt-in at two levels — a master switch in **Settings → Updates** and a per-app **Auto-update** switch in the app's **Manage** menu — and only minor and patch updates are ever applied automatically (major versions always stay manual). See the [Updates guide](/docs/updates) for the full story.
 
 ---
 
 ## Bringing your own app
 
-Beyond the curated catalog, the Supply Depot can run **your own Docker container** as a managed app alongside everything else. Click **Add a custom app** and tell Nomad:
+Beyond the curated catalog, the Supply Depot can run **your own Docker container** as a managed app alongside everything else. Click **Add Custom App** and tell Nomad:
 
 - the **image** to pull (for example `ghcr.io/owner/app:1.2.3`),
 - any **port mappings**, **volume binds**, **environment variables**, and **memory/CPU limits** it needs.
 
-As you fill it in, Nomad runs a live pre-flight check and warns you about things like port conflicts or risky settings. Some warnings (an untrusted registry, or a `:latest` tag that can't be version-tracked) are advisory and you can choose **Install anyway**; genuinely unsafe configurations are blocked outright.
+As you fill it in, Nomad runs a live pre-flight check and warns you about things like port conflicts or risky settings. Some warnings (an untrusted registry, or a `:latest` tag that can't be version-tracked) are advisory, and you can tick **I understand — install anyway** to go ahead. Genuinely unsafe configurations, and a name that another app or a container left over from an earlier app already uses, are listed under **Not allowed** and block the install.
 
-Once installed, a custom app behaves like any other: it gets the same **Manage** menu (Edit, Logs, Stats, Update, Delete), shows its version on the card, and can opt in to automatic updates. Nomad hardens host-path binds and scopes logs and stats to its own managed containers, so a custom app can't reach outside what you give it.
+Once installed, a custom app behaves like any other: it gets the same **Manage** menu, without Docs and with **Delete** in place of Uninstall, and shows its version on the card. Automatic app updates cover catalog apps only: to update a custom app, choose **Update (pull latest)** in its **Manage** menu, which pulls its image again. Nomad refuses bind mounts of system folders and of its own install folder, and shows logs and stats only for the containers it manages. A folder you do bind is mounted read-write, so give a custom app only the folders it needs.
 
 > A custom app is exactly that — yours. Nomad runs it and gets out of the way; it doesn't provide setup docs or support for software outside the curated catalog. Check the project's own documentation for how to use it.
 
@@ -53,8 +58,8 @@ A full toolbox for working with PDFs, all on your own hardware. Merge and split 
 **Want a password on it?** If you'd rather Stirling require a login (say a few people share your Nomad and you want this app locked down), you can turn its login back on from Nomad:
 
 1. On the Supply Depot page, find Stirling PDF and click **Manage > Edit**.
-2. Under **Environment Variables**, change `SECURITY_ENABLELOGIN=false` to `SECURITY_ENABLELOGIN=true`.
-3. Save. Nomad rebuilds the app, and the login screen comes back.
+2. Under **Environment variables**, change `SECURITY_ENABLELOGIN=false` to `SECURITY_ENABLELOGIN=true`.
+3. Click **Save & Recreate**. Nomad rebuilds the app, and the login screen comes back.
 
 The first time you sign in after that, use username `admin` and password `stirling`. Stirling will make you set your own password right away. Note that this is the only way to flip the login back on: Stirling's own settings menu is locked behind being logged in, so once login is off you turn it on from Nomad's Edit screen, not from inside Stirling.
 
@@ -160,8 +165,8 @@ Click **Register**, then log in with that email and password. The first account 
 
 1. Create your owner account first (above).
 2. On the Supply Depot page, find Homebox and click **Manage > Edit**.
-3. Under **Environment Variables**, add `HBOX_OPTIONS_ALLOW_REGISTRATION=false`.
-4. Save. Nomad rebuilds the app, and the Register button stops creating new accounts. You can still log in normally.
+3. Under **Environment variables**, add `HBOX_OPTIONS_ALLOW_REGISTRATION=false`.
+4. Click **Save & Recreate**. Nomad rebuilds the app, and the Register button stops creating new accounts. You can still log in normally.
 
 **Your data:** Everything Homebox stores lives in one folder on your Nomad, `storage/homebox`, as a single database file (plus any photos and receipts you attach). Backing up that one folder backs up your entire inventory.
 
@@ -187,8 +192,8 @@ A private password manager that runs on your own Nomad. It's compatible with Bit
 
 1. Create your own account first.
 2. On the Supply Depot page, find Vaultwarden and click **Manage > Edit**.
-3. Under **Environment Variables**, add `SIGNUPS_ALLOWED=false`.
-4. Save. Nomad rebuilds the app and new sign-ups are turned off; existing accounts keep working.
+3. Under **Environment variables**, add `SIGNUPS_ALLOWED=false`.
+4. Click **Save & Recreate**. Nomad rebuilds the app and new sign-ups are turned off; existing accounts keep working.
 
 **Using it from your phone and browser:** Install the official Bitwarden app or browser extension, and on its login screen choose **self-hosted** (or "Server URL") and enter `https://(your Nomad's address):8480`. Note that some phone apps are stricter about self-signed certificates and may refuse to connect; the web vault you open from Nomad always works.
 
@@ -292,9 +297,9 @@ Reads the Information Library in another language. Open an article and a **Trans
 **Choosing languages:** French, Spanish and German are set up by default. To add or remove languages:
 
 1. In the **Supply Depot**, open the Translated Library's **Manage** menu and choose **Edit**.
-2. Under **Environment Variables**, find `TRANSLATE_LANGS=fr,es,de`.
+2. Under **Environment variables**, find `TRANSLATE_LANGS=fr,es,de`.
 3. Change the list of language codes, separated by commas. For example, `TRANSLATE_LANGS=fr,es,de,sv` adds Swedish.
-4. Click **Save**. The app restarts, downloads any new languages, and adds a button for each one to the **Translate this page** bar.
+4. Click **Save & Recreate**. The app restarts, downloads any new languages, and adds a button for each one to the **Translate this page** bar.
 
 Adding a language needs an internet connection, and each one takes between about 45 MB and 140 MB of disk. Languages you already have keep working offline. Removing a code from the list does not remove a language you have already downloaded; it stays in `storage/translate/models` and keeps its button.
 

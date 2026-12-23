@@ -59,18 +59,17 @@ If this is your first time using Nomad, the Easy Setup wizard will help you get 
 
 **[Launch Easy Setup →](/easy-setup)**
 
-![Easy Setup Wizard — Step 1: Choose your capabilities](/docs/easy-setup-step1.webp)
+![Easy Setup Wizard — Step 1: Apps](/docs/easy-setup-step1.webp)
 
 The wizard walks you through four simple steps:
 1. **Apps** — Choose what to enable: Information Library, Education Platform, and AI Assistant. Notes, Data Tools and the other apps are in the [Supply Depot](/supply-depot)
 2. **Maps** — Select geographic regions for offline maps
 3. **Content** — Choose curated content collections with Essential, Standard, or Comprehensive tiers
+4. **Review** — Confirm your selections and start downloading
 
 ![Content tiers — Essential, Standard, and Comprehensive](/docs/easy-setup-tiers.webp)
 
-4. **Review** — Confirm your selections and start downloading
-
-If you choose the AI Assistant, or it is already installed or pointed at another host, the wizard adds an **AI** step before the review, where you pick models to download and choose whether new content is indexed for the AI automatically.
+If you choose the AI Assistant, or it is already installed or pointed at another host, the wizard adds an **AI** step before the review, where you pick models to download and choose whether new content is indexed for the AI automatically. On builds that offer Creator Packs, a **Creator Packs** step also appears, right after Content.
 
 Depending on what you selected, downloads may take a while. You can monitor progress in the Settings area, continue using features that are already installed, or leave your server running overnight for large downloads.
 
@@ -148,7 +147,7 @@ The Knowledge Base lets you upload documents so the AI can reference them when a
 
 **Supported file types:**
 - PDFs, text files, and other document formats
-- Nomad documentation is automatically loaded when the AI Assistant is installed
+- Nomad's own documentation is added automatically when the AI Assistant is installed, so you do not need to upload it
 
 **How to use it:**
 1. Go to **[Knowledge Base →](/knowledge-base)**
@@ -231,14 +230,14 @@ Test your hardware performance and see how your Nomad build stacks up against th
 While you have internet, periodically check for updates:
 
 1. Go to **Settings → Updates**
-2. If updates are available, click to install
+2. If an update is available, click **Start Update**
 3. Wait for the update to complete (your server will restart)
 
-Content updates (Wikipedia, maps, etc.) can be managed separately from software updates.
+Content updates (Wikipedia, maps, etc.) are separate from software updates: click **Check for Content Updates** on the same page.
 
 **Automatic updates:** Nomad can also keep itself current without you having to check. Software, installed apps, and content can each be set to update automatically on an opt-in basis, with safety checks and a time window you control. See the **[Updates guide](/docs/updates)** for the full picture.
 
-**Early Access Channel:** Want the latest features before they hit stable? Enable the Early Access Channel on the Updates page to receive release candidate builds. You can switch back to stable anytime.
+**Early Access Channel:** Want the latest features before they hit stable? Turn on **Enable Early Access** on the Updates page to receive release candidate builds. You can switch back to stable anytime.
 
 ### Monitoring System Health
 

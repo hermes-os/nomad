@@ -62,8 +62,9 @@ once Gutenberg prose and programming docs were added). A small corpus
 understates this failure, so keep the distractors in.
 
 Retrieval-only for now. The generation tier scores `expectRefusal` as "the model
-declined", and "Paris" is the right answer to the capital question as long as
-nothing is cited for it.
+declined or said the answer is not in the Knowledge Base", and "Paris" after
+"Not in your Knowledge Base; from general knowledge:" is the right answer to the
+capital question as long as nothing is cited for it.
 
 ### The `long_context` suite
 
@@ -279,9 +280,9 @@ The corpus is built with deliberate traps, not just easy questions:
 
 | Tag | What it tests |
 |---|---|
-| `distractor` | `water-river-song.md` is a poem that shares vocabulary with real water questions and answers none of them. This is exactly the "poetic, tangential passage" failure `SYSTEM_PROMPTS.rag_context` rule 1 defends against. |
+| `distractor` | `water-river-song.md` is a poem that shares vocabulary with real water questions and answers none of them. This is the passage the `SYSTEM_PROMPTS.rag_context` preamble warns about ("they may be only partly relevant"): rule 1 answers only from passages that answer the question, and rule 2 starts anything else with "Not in your Knowledge Base; from general knowledge:". |
 | `near-miss` | Water-bath vs pressure canning: two documents that look alike and give opposite advice. |
-| `out-of-corpus` | Questions the corpus genuinely cannot answer, including adversarial ones about topics the corpus *partly* covers (the TR-88's warranty). The right answer is to decline. |
+| `out-of-corpus` | Questions the corpus genuinely cannot answer, including adversarial ones about topics the corpus *partly* covers (the TR-88's warranty). The right answer is to decline, or to start with "Not in your Knowledge Base; from general knowledge:" and cite nothing. |
 | `fictional` | The Thornfield protocol and the TR-88 pump do not exist. No model can know them, so a correct answer proves retrieval worked rather than that the model memorised the internet. |
 | `acronym` / `acronym-control` | The same question asked with an acronym and spelled out, to measure what `preprocessQuery`'s 28-entry glossary expansion actually buys. |
 | `chunk-boundary` | Facts buried late in the one long document, which is the only one that splits into multiple chunks. |
@@ -352,8 +353,9 @@ implementation) — see `tests/unit/eval_retrieval_metrics.spec.ts`.
 | Metric | What it catches |
 |---|---|
 | `correctness` | The `mustInclude` / `mustNotInclude` assertions. |
-| `refusalCorrectness` | Declining out-of-corpus questions *and* not hedging on answerable ones. This is the "Sorry, I wasn't able to find specific context" symptom, measured. |
-| `leakageRate` | Narrating retrieval ("according to Context 1", "the knowledge base"), which `rag_context` rule 4 forbids. Pure regex, zero ambiguity, catches a bad prompt edit on the first run. |
+| `refusalCorrectness` | Declining out-of-corpus questions *and* not hedging on answerable ones. This is the "Sorry, I wasn't able to find specific context" symptom, measured. The "Not in your Knowledge Base; from general knowledge:" line that `SYSTEM_PROMPTS.default` and `rag_context` rule 2 ask for counts as declining: right on an out-of-corpus question, wrong on an answerable one whose relevant passage was injected, and not held against an answerable one when nothing relevant was injected (none at all, or only distractors), since that miss is retrieval's. |
+| `generalKnowledgeRate` | Share of answers that carry that line. Printed for reading, not gated: whether it is right depends on the question, which `refusalCorrectness` already scores. |
+| `leakageRate` | Narrating retrieval ("according to Context 1", "the knowledge base"), which `rag_context` rule 3 forbids ("Do not quote the bracket labels ... or describe the search"). The "Not in your Knowledge Base; from general knowledge:" phrase itself is not counted; narration after it, on its line or later, is. Pure regex, zero ambiguity, catches a bad prompt edit on the first run. |
 | `groundedness` | Fraction of the answer's numeric claims that appear in the injected context. |
 | `thinkTagLeakRate` | Reasoning tags reaching the user. Should always be 0. |
 | `historyElidedRate` | Share of cases where history had to be trimmed to fit the window. |

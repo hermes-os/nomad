@@ -19,10 +19,13 @@ Hermes's copy of the upstream Nomad project (Crosstalk Solutions). Remotes: `ori
 ## Gate
 Node 24 comes from `.mise.toml`.
 ```bash
-npm test                         # node tests, then every install/tests/*.sh
+npm test                         # node tests, every install/tests/*.sh, then the translate sidecar's
+                                 # install/nomad-translate/test_*.py (skipped when python3 is missing)
 npm run check:branding
 npm --prefix admin ci            # first run only
-npm --prefix admin test          # export admin/.env.example values first; never commit admin/.env
+npm --prefix admin test          # test:ace (node ace test), then tests/standalone/*.standalone.ts (test:standalone)
+                                 # for one spec: npm --prefix admin run test:ace -- unit --files tests/unit/NAME.spec.ts
+                                 # export admin/.env.example values first; never commit admin/.env
                                  # needs Redis and MySQL on the .env.example ports, with the nomad database migrated
 npm --prefix admin run lint
 npm --prefix admin run typecheck # server, then the React client in inertia/ (typecheck:client)

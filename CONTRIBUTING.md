@@ -100,6 +100,8 @@ Because Nomad relies heavily on Docker, we actually recommend against installing
    npm --prefix admin run typecheck
    npm --prefix admin run build
    ```
+   `npm test` also runs the translate sidecar's Python tests in `install/nomad-translate/`, and skips them when `python3` is not installed. `npm --prefix admin test` runs `node ace test` and then the scripts in `admin/tests/standalone/`; export the values in `admin/.env.example` first, and have Redis and MySQL running on those ports with the `nomad` database migrated. To run one spec, use `npm --prefix admin run test:ace -- unit --files tests/unit/NAME.spec.ts`.
+
    `install/` scripts run as root and manage host services. Never execute them on a development machine; test them only in an isolated Debian environment. The tests in `install/tests/`, which `npm test` runs, are safe: each works in a temp directory and replaces every command that would change the host, such as `docker`, `sudo` and `curl`, with a stub.
 
 5. **Add release notes** (see [Release Notes](#release-notes) below) and an entry under `## Unreleased` in the root `CHANGELOG.md`, in the same commit. Do not add a release heading.
