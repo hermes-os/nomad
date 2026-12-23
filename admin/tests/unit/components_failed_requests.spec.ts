@@ -175,7 +175,11 @@ async function components(): Promise<Array<[string, ts.SourceFile]>> {
 const where = (file: string, source: ts.SourceFile, node: ts.Node) =>
   `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`
 
-test.group('Components: success only after a request that worked', () => {
+test.group('Components: success only after a request that worked', (group) => {
+  // Each test parses every component with the TypeScript compiler, which can take longer than
+  // Japa's default 2 s on a busy machine.
+  group.each.timeout(30_000)
+
   test('a mutation checks the result of a request that cannot throw before it reports success', async ({
     assert,
   }) => {
