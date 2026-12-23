@@ -8,7 +8,7 @@ Nomad works best when it's kept current while you have internet, so it's ready w
 
 There are three separate things that can be updated, and you control each one independently:
 
-1. **Software (the core)** — Nomad itself: the Command Center, new features, bug fixes, and security improvements.
+1. **Software (the core)** — Nomad itself: this web app, new features, bug fixes, and security improvements.
 2. **Apps** — the installable apps from the [Supply Depot](/supply-depot) (Kiwix, the AI Assistant, and any others you've added).
 3. **Content** — your offline material: Wikipedia and other Kiwix libraries, and downloaded map regions.
 
@@ -20,7 +20,7 @@ You can update any of these on demand, or set any of them to update automaticall
 
 To check for and install updates yourself:
 
-1. Go to **[Settings → Check for Updates](/settings/update)**.
+1. Go to **[Settings → Updates](/settings/update)**.
 2. If a software update is available, click to install it. Nomad downloads the update and restarts (usually 2–5 minutes).
 3. Apps can be updated from their card in the [Supply Depot](/supply-depot) using **Manage › Update**.
 4. Content is managed from **Settings → Content Manager** and **Content Explorer**, where you can download newer versions of installed libraries and maps.
@@ -56,7 +56,7 @@ Installed Wikipedia/ZIM libraries and map regions can refresh themselves too. Be
 
 ## Early Access Channel
 
-Want new features before they reach the stable release? Enable the **Early Access Channel** from the [Check for Updates](/settings/update) page to receive release-candidate builds. Early-access builds may contain rough edges — you can switch back to stable at any time.
+Want new features before they reach the stable release? Enable the **Early Access Channel** from the [Updates](/settings/update) page to receive release-candidate builds. Early-access builds may contain rough edges — you can switch back to stable at any time.
 
 ---
 
@@ -64,4 +64,4 @@ Want new features before they reach the stable release? Enable the **Early Acces
 
 Whatever you choose, the habit that matters most is simple: **update while you still have internet.** Whether you do it by hand or let automatic updates handle it, make sure your software and content are current before you head somewhere without a connection. When you're offline, you'll have the last synced versions of everything ready to go.
 
-**[Check for Updates →](/settings/update)** · **[See what's new in each version →](/docs/release-notes)**
+**[Open Updates →](/settings/update)** · **[See what's new in each version →](/docs/release-notes)**

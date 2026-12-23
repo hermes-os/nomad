@@ -13,7 +13,7 @@ The original host-based collector relied on a process running on the host that w
 The migration script automates the necessary changes to your compose configuration and ensures a smooth transition to the new architecture.
 
 ### Why does Nomad need the nomad-disk-info.json file?
-Nomad uses the disk info stored and updated in `nomad-disk-info.json` to allow users to view disk usage and availability within the Nomad "Command Center". While not critical to the core functionality of Nomad, it provides a more pleasant experience for users with limited storage space and/or who aren't familiar with command-line tools and Linux management.
+Nomad uses the disk info stored and updated in `nomad-disk-info.json` to allow users to view disk usage and availability within the Nomad admin app. While not critical to the core functionality of Nomad, it provides a more pleasant experience for users with limited storage space and/or who aren't familiar with command-line tools and Linux management.
 
 ### Why a separate container?
 The disk-collector runs in a separate container to isolate its functionality from the main admin container. This separation provides several benefits:

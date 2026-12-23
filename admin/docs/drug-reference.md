@@ -1,6 +1,6 @@
 # Drug Reference
 
-The Drug Reference is an offline, searchable database of **FDA drug labels**, the official information that comes with over-the-counter and prescription medicines. Once it is installed you can look up a medicine by name, work backwards from a situation to the medicines that treat it, and put two labels side by side, all with no internet connection.
+The Drug Reference is an offline, searchable database of **FDA drug labels**, the official information that comes with over-the-counter and prescription medicines. Once it is installed you can look up a medicine by name, work backwards from a situation to the medicines that treat it, and put labels side by side, all with no internet connection.
 
 It is an optional add-on. A fresh Nomad does not have it until you choose to install it, because the dataset is large.
 
@@ -16,12 +16,12 @@ There are two ways to get the data, and they end up in the same place.
 
 **From the Content Explorer**, as part of a collection:
 
-1. From the home screen, open **Content Explorer**.
+1. In **Settings**, open **Content Explorer**.
 2. Choose the **Medicine** category.
 3. Select the **Standard** tier. Its contents are listed on the card, and you will see **FDA Drug Reference** among them.
 4. Confirm the download.
 
-**From the Drug Reference page itself.** Open **Drug Reference** from the home screen. If no data is installed you will get a "No FDA drug data yet" panel with a **Download FDA drug data** button, which starts the same process.
+**From the Drug Reference page itself.** Open the [Drug Reference](/drug-reference) page. Its home screen tile only appears once the data is downloading or installed. If no data is installed you will get a "No FDA drug data yet" panel with a **Download FDA drug data** button, which starts the same process.
 
 Either way it runs in two stages in the background:
 
@@ -54,11 +54,11 @@ Shows where the data came from and its current state: whether it is downloaded, 
 
 ---
 
-## Comparing two medicines
+## Comparing medicines
 
-From a drug's detail page, use **Compare label warnings** to put two labels side by side and read what each one says.
+From a drug's detail page, use **Add to interaction comparison**, or use **Compare label warnings** at the top of the Drug Reference page, to put up to five labels side by side and read what each one says.
 
-This puts the two manufacturers' warning sections next to each other. It does **not** calculate drug interactions, and it will not tell you whether a combination is safe. Deciding whether two medicines can be taken together is exactly the kind of question to put to a pharmacist or doctor.
+This puts each manufacturer's warning sections next to each other. It does **not** calculate drug interactions, and it will not tell you whether a combination is safe. Deciding whether two medicines can be taken together is exactly the kind of question to put to a pharmacist or doctor.
 
 ---
 

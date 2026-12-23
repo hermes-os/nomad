@@ -32,7 +32,7 @@ Nomad is designed for capable hardware, especially if you want to use the AI fea
 ### How much RAM do I need?
 
 **Without the AI Assistant, the whole stack sits under 1GB.** Measured on a running
-install: the Command Center 241MB, MySQL 444MB, Redis 9MB, Kiwix 101MB, and the
+install: the Nomad admin app 241MB, MySQL 444MB, Redis 9MB, Kiwix 101MB, and the
 knowledge base index 155MB. That is why 4GB is a real minimum rather than a
 defensive one.
 
@@ -48,7 +48,7 @@ RAM, which is why a CPU-only box needs more of it.
 ### How much storage do I need?
 
 **To install Nomad itself: about 5GB, so leave 10GB free.** That covers the
-Command Center and its database, before any content. Adding the AI Assistant
+Nomad admin app and its database, before any content. Adding the AI Assistant
 brings the total to roughly 25GB, because Ollama and a general-purpose model are
 both large.
 
@@ -66,7 +66,7 @@ Start with essentials and add more as needed.
 ## Content Questions
 
 ### How do I add more Wikipedia content?
-1. Go to **Settings** (hamburger menu → Settings)
+1. Go to **Settings** (in the bar at the top, or in its menu on a small screen)
 2. Click **Content Explorer**
 3. Browse available Wikipedia packages
 4. Click Download on items you want
@@ -100,7 +100,7 @@ This helps you balance content coverage against storage usage.
 ## AI Questions
 
 ### How do I use the AI chat?
-1. Go to [AI Chat](/chat) from the Command Center
+1. Click **AI Assistant** on the home screen (or the name you gave your assistant), or go to [AI Chat](/chat)
 2. Type your question or request
 3. The AI responds in conversational style
 
@@ -122,7 +122,7 @@ The System Benchmark tests your hardware performance and generates a Nomad Score
 Go to **[System Benchmark →](/settings/benchmark)** to run one.
 
 ### What is the Early Access Channel?
-The Early Access Channel lets you opt in to receive release candidate builds with the latest features and improvements before they hit stable releases. You can enable or disable it from **Settings → Check for Updates**. Early access builds may contain bugs — if you prefer stability, stay on the stable channel.
+The Early Access Channel lets you opt in to receive release candidate builds with the latest features and improvements before they hit stable releases. You can enable or disable it from **Settings → Updates**. Early access builds may contain bugs — if you prefer stability, stay on the stable channel.
 
 ---
 
@@ -133,7 +133,7 @@ The Early Access Channel lets you opt in to receive release candidate builds wit
 **Try these steps:**
 1. Wait 30 seconds — some features take time to start
 2. Refresh the page (Ctrl+R or Cmd+R)
-3. Go back to the Command Center and try again
+3. Go back to the home screen and try again
 4. Check Settings → System to see if the service is running
 5. Try restarting the service (Stop, then Start in the Supply Depot)
 
@@ -187,9 +187,9 @@ When you add or swap a GPU, Nomad needs to reconfigure the AI container to use i
 
 Force Reinstall recreates the AI container with GPU support enabled. Without this step, the AI continues to run on CPU only.
 
-### I see a "GPU passthrough not working" warning
+### I see a "GPU Not Accessible to AI Assistant" warning
 
-Nomad checks whether your GPU is actually accessible inside the AI container. If a GPU is detected on the host but isn't working inside the container, you'll see a warning banner on the System Information and AI Settings pages. Click the **"Fix: Reinstall AI Assistant"** button to recreate the container with proper GPU access. This preserves your downloaded AI models.
+Nomad checks whether your GPU is actually accessible inside the AI container. If a GPU is detected on the host but isn't working inside the container, you'll see a warning banner on the **System** and **AI Assistant** pages in Settings. Click the **"Fix: Reinstall AI Assistant"** button to recreate the container with proper GPU access. This preserves your downloaded AI models. On an AMD GPU that ROCm does not support out of the box, the button reads **"Fix: Set GFX Override"** instead: enter the GFX version it suggests, and Nomad recreates the container with it, keeping your models.
 
 ### AI Chat not available
 
@@ -202,7 +202,7 @@ The AI Chat page requires the AI Assistant to be installed first:
 ### Knowledge Base upload stuck
 
 If a document upload appears stuck in the Knowledge Base:
-1. Check that the AI Assistant is running in **Settings → Supply Depot**
+1. Check that the AI Assistant is running in the **[Supply Depot](/supply-depot)**
 2. Large documents take time to process — wait a few minutes
 3. Try uploading a smaller document to verify the system is working
 4. Check **Settings → System** for any error messages
@@ -221,7 +221,7 @@ If submission fails, check the error message for details.
 The service might still be starting up. Wait 1-2 minutes and try again.
 
 If the problem persists:
-1. Go to **Settings → Supply Depot**
+1. Go to the **[Supply Depot](/supply-depot)**
 2. Find the problematic service
 3. Click **Restart**
 4. Wait 30 seconds, then try again
@@ -235,7 +235,7 @@ If the problem persists:
 
 ### The server won't start
 
-If you can't access the Command Center at all:
+If you can't open Nomad at all:
 1. Verify the server hardware is powered on
 2. Check network connectivity
 3. Try accessing directly via the server's IP address
@@ -252,8 +252,8 @@ Kolibri passwords are managed separately:
 ## Updates and Maintenance
 
 ### How do I update Nomad?
-1. Go to **Settings → Check for Updates**
-2. If an update is available, click to install
+1. Go to **Settings → Updates**
+2. If an update is available, click **Start Update**
 3. The system will download updates and restart automatically
 4. This typically takes 2-5 minutes
 
@@ -297,31 +297,31 @@ sudo bash /opt/nomad/start_nomad.sh
 sudo bash /opt/nomad/stop_nomad.sh
 ```
 
-**Update Command Center:**
+**Update Nomad:**
 ```bash
 sudo bash /opt/nomad/update_nomad.sh
 ```
-*Note: This updates the Command Center only, not individual apps. Update apps through the web interface.*
+*Note: This updates Nomad's admin app and the containers that support it, such as its database, not individual apps. Update apps through the web interface.*
 
 **Uninstall Nomad:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/uninstall_nomad.sh -o uninstall_nomad.sh
 sudo bash uninstall_nomad.sh
 ```
-*Warning: This cannot be undone. All data will be deleted.*
+*Warning: This removes all of Nomad's containers and cannot be undone. It then asks whether to delete `/opt/nomad`, which holds your content and data; answer no to keep them.*
 
 ---
 
 ## Privacy and Security
 
 ### Is my data private?
-Yes. Nomad runs on your own hardware, and Nomad itself has no analytics or tracking. Your AI conversations, Knowledge Base documents, notes and searches of your library stay on your server. Nomad does fetch public update and content catalogues when you open some pages, Content Explorer sends what you search for to the Kiwix catalogue, and the bundled log viewer (Dozzle) sends a usage beacon unless you turn it off. The **[Legal Notices](/settings/legal)** page in Settings lists every network call and when it happens.
+Yes. Nomad runs on your own hardware, and Nomad itself has no analytics or tracking. Your AI conversations, Knowledge Base documents, notes and searches of your library stay on your server. Nomad does fetch public update and content catalogues when you open some pages, and Content Explorer sends what you search for to the Kiwix catalogue. On new installations the usage beacon and automatic release check of the bundled log viewer (Dozzle) are turned off; the Legal Notices page says how to check an older one. The **[Legal Notices](/settings/legal)** page in Settings lists every network call and when it happens.
 
 ### Can others access my server?
-By default, Nomad is accessible on your local network. Anyone on the same network can access it. For public networks, consider additional security measures.
+By default, Nomad is accessible on your local network. It has no login, so anyone on the same network can use every page, including Settings. Run it only on a network you trust: Nomad is not designed to be exposed directly to the internet.
 
 ### Does the AI send data anywhere?
-No. The AI runs locally and your conversations are not sent to any external service. The one exception is your own choice: if you point the AI Assistant at another host in its settings, your chats go to that host. The AI chat is built into the Command Center — there's no separate service to configure.
+No. The AI runs locally and your conversations are not sent to any external service. The one exception is your own choice: if you point the AI Assistant at another host in its settings, your chats go to that host. The AI chat is built into Nomad, so there's no separate service to configure.
 
 ---
 

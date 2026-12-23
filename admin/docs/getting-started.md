@@ -62,12 +62,15 @@ If this is your first time using Nomad, the Easy Setup wizard will help you get 
 ![Easy Setup Wizard — Step 1: Choose your capabilities](/docs/easy-setup-step1.webp)
 
 The wizard walks you through four simple steps:
-1. **Capabilities** — Choose what to enable: Information Library, AI Assistant, Education Platform, Maps, Data Tools, and Notes
+1. **Apps** — Choose what to enable: Information Library, Education Platform, and AI Assistant. Notes, Data Tools and the other apps are in the [Supply Depot](/supply-depot)
 2. **Maps** — Select geographic regions for offline maps
 3. **Content** — Choose curated content collections with Essential, Standard, or Comprehensive tiers
 
 ![Content tiers — Essential, Standard, and Comprehensive](/docs/easy-setup-tiers.webp)
+
 4. **Review** — Confirm your selections and start downloading
+
+If you choose the AI Assistant, or it is already installed or pointed at another host, the wizard adds an **AI** step before the review, where you pick models to download and choose whether new content is indexed for the AI automatically.
 
 Depending on what you selected, downloads may take a while. You can monitor progress in the Settings area, continue using features that are already installed, or leave your server running overnight for large downloads.
 
@@ -86,7 +89,7 @@ The Information Library stores compressed versions of websites and references th
 - Classic books from Project Gutenberg
 
 **How to use it:**
-1. Click **Information Library** from the Command Center home screen or the [Supply Depot](/supply-depot)
+1. Click **Information Library** on the home screen or in the [Supply Depot](/supply-depot)
 2. Choose a collection (like Wikipedia)
 3. Search or browse just like the regular website
 
@@ -103,7 +106,7 @@ The Education Platform provides complete educational courses that work offline.
 - Works for all ages
 
 **How to use it:**
-1. Click **Education Platform** from the Command Center home screen or the [Supply Depot](/supply-depot)
+1. Click **Education Platform** on the home screen or in the [Supply Depot](/supply-depot)
 2. Sign in or create a learner account
 3. Browse courses and start learning
 
@@ -125,7 +128,7 @@ Nomad includes a built-in AI chat interface powered by Ollama. It runs entirely 
 - Brainstorm ideas and assist with problem-solving
 
 **How to use it:**
-1. Click **AI Chat** from the Command Center or go to [Chat](/chat)
+1. Click **AI Assistant** on the home screen (or the name you gave your assistant), or go to [Chat](/chat)
 2. Type your question or request
 3. The AI responds in conversational style
 
@@ -169,9 +172,9 @@ The Knowledge Base lets you upload documents so the AI can reference them when a
 View maps without internet. Download the regions you need before going offline.
 
 **How to use it:**
-1. Click **Maps** from the Command Center
+1. Click **Maps** on the home screen
 2. Navigate by dragging and zooming
-3. Search for locations using the search bar
+3. To jump to a place, type its coordinates (latitude, longitude) in the box above the map and press Enter
 
 **To add more map regions:**
 1. Go to **Settings → Maps Manager**
@@ -190,7 +193,7 @@ View maps without internet. Download the regions you need before going offline.
 
 As your needs change, you can add more content anytime:
 
-- **More apps:** Settings → Supply Depot
+- **More apps:** [Supply Depot](/supply-depot)
 - **More references:** Settings → Content Explorer or Content Manager
 - **More map regions:** Settings → Maps Manager
 - **More educational content:** Through Kolibri's built-in content browser
@@ -227,7 +230,7 @@ Test your hardware performance and see how your Nomad build stacks up against th
 
 While you have internet, periodically check for updates:
 
-1. Go to **Settings → Check for Updates**
+1. Go to **Settings → Updates**
 2. If updates are available, click to install
 3. Wait for the update to complete (your server will restart)
 
@@ -235,7 +238,7 @@ Content updates (Wikipedia, maps, etc.) can be managed separately from software 
 
 **Automatic updates:** Nomad can also keep itself current without you having to check. Software, installed apps, and content can each be set to update automatically on an opt-in basis, with safety checks and a time window you control. See the **[Updates guide](/docs/updates)** for the full picture.
 
-**Early Access Channel:** Want the latest features before they hit stable? Enable the Early Access Channel from the Check for Updates page to receive release candidate builds. You can switch back to stable anytime.
+**Early Access Channel:** Want the latest features before they hit stable? Enable the Early Access Channel on the Updates page to receive release candidate builds. You can switch back to stable anytime.
 
 ### Monitoring System Health
 
@@ -275,7 +278,7 @@ Check storage usage in **Settings → System**.
 
 ## Next Steps
 
-You're ready to use Nomad Here are some things to try:
+You're ready to use Nomad. Here are some things to try:
 
 1. **Look something up** — Search for a topic in the Information Library
 2. **Learn something** — Start a Khan Academy course in the Education Platform

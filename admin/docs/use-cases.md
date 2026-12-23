@@ -119,7 +119,7 @@ Some people simply prefer to keep their searches and questions private.
 **How it works:**
 - All data stays on your server
 - No search history sent to companies
-- No AI conversations leave your network — the AI chat is built into the Command Center
+- No AI conversations leave your network — the AI chat is built into Nomad
 - All Knowledge Base processing happens locally
 - You control your own information
 

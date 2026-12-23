@@ -100,7 +100,7 @@ Because Nomad relies heavily on Docker, we actually recommend against installing
    npm --prefix admin run typecheck
    npm --prefix admin run build
    ```
-   `install/` scripts run as root and manage host services. Never execute them on a development machine; test them only in an isolated Debian environment.
+   `install/` scripts run as root and manage host services. Never execute them on a development machine; test them only in an isolated Debian environment. The tests in `install/tests/`, which `npm test` runs, are safe: each works in a temp directory and replaces every command that would change the host, such as `docker`, `sudo` and `curl`, with a stub.
 
 5. **Add release notes** (see [Release Notes](#release-notes) below) and an entry under `## Unreleased` in the root `CHANGELOG.md`, in the same commit. Do not add a release heading.
 
@@ -159,7 +159,7 @@ This project uses [Conventional Commits](https://www.conventionalcommits.org/). 
 
 **Examples:**
 ```
-feat(ui): add dark mode toggle to Command Center
+feat(ui): add dark mode toggle to the app bar
 fix(api): resolve container status not updating after restart
 docs: update hardware requirements in README
 chore(deps): bump docker-compose to v2.24
@@ -169,7 +169,7 @@ chore(deps): bump docker-compose to v2.24
 
 ## Release Notes
 
-Human-readable release notes live in [`admin/docs/release-notes.md`](admin/docs/release-notes.md) and are displayed directly in the Command Center UI. Also add an entry under `## Unreleased` in the root `CHANGELOG.md`, in the same commit. Do not add a release heading.
+Human-readable release notes live in [`admin/docs/release-notes.md`](admin/docs/release-notes.md) and are displayed directly in the Nomad admin app. Also add an entry under `## Unreleased` in the root `CHANGELOG.md`, in the same commit. Do not add a release heading.
 
 When your changes include anything user-facing, **add a summary to the `## Unreleased` section** at the top of that file under the appropriate heading:
 

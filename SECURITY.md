@@ -14,7 +14,7 @@ running an older build, update before reporting an issue.
 
 **Please do not open a public issue for a security vulnerability.**
 
-- A vulnerability in the product itself (the Command Center, the installer, the
+- A vulnerability in the product itself (the Nomad admin app, the installer, the
   updater sidecar, a Supply Depot app, the benchmark submission path) is almost
   certainly also present upstream, where it will be fixed first. Report it
   privately through the upstream
@@ -40,7 +40,7 @@ running an older build, update before reporting an issue.
 Nomad is a trusted-LAN appliance with no application login. Reports covering the
 following are design decisions, not vulnerabilities:
 
-- **No authentication on the Command Center.** Access control is a network-level
+- **No authentication in the admin app.** Access control is a network-level
   concern. Nomad is not designed to be exposed directly to the internet, and
   this repository never describes it as safe for that.
 - **Access by someone already on the local network.** The local network is the
@@ -59,7 +59,7 @@ In scope: remote code execution, container escape or privilege escalation on the
 host; any path by which a party **not** on the local network can affect a Nomad
 instance, including through a user's browser; unauthenticated access to data
 outside the Nomad storage root; path traversal, SSRF beyond the intended target,
-or injection in the Command Center API; and credentials committed to this
+or injection in the admin app's API; and credentials committed to this
 repository.
 
 ## Secrets in this Repository

@@ -37,10 +37,10 @@ Nomad is now installed on your device! Open a browser and navigate to `http://lo
 For a complete step-by-step walkthrough (including Ubuntu installation), see the [Installation Guide](https://www.projectnomad.us/install). For Windows users, see the [WSL2 install guide](https://www.projectnomad.us/install/wsl2) — community-supported path covering native Docker and Docker Desktop install routes.
 
 ### Advanced Installation
-For more control over the installation process, copy and paste the [Docker Compose template](https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/management_compose.yaml) into a `docker-compose.yml` file and customize it to your liking (be sure to replace any placeholders with your actual values). Then, run `docker compose up -d` to start the Command Center and its dependencies. Note: this method is recommended for advanced users only, as it requires familiarity with Docker and manual configuration before starting.
+For more control over the installation process, copy and paste the [Docker Compose template](https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/management_compose.yaml) into `/opt/nomad/compose.yml` (the in-app updater looks for it there) and customize it to your liking (be sure to replace any placeholders with your actual values). The template builds the updater and disk-collector images from this repository's `install/sidecar-updater/` and `install/sidecar-disk-collector/` folders, so copy both folders into `/opt/nomad` too. Then, run `docker compose up -d` in `/opt/nomad` to start Nomad and its dependencies. Note: this method is recommended for advanced users only, as it requires familiarity with Docker and manual configuration before starting.
 
 ## How It Works
-Nomad is a management UI ("Command Center") and API that orchestrates a collection of containerized tools and resources via [Docker](https://www.docker.com/). It handles installation, configuration, and updates for everything — so you don't have to.
+Nomad is a management UI and API that orchestrates a collection of containerized tools and resources via [Docker](https://www.docker.com/). It handles installation, configuration, and updates for everything — so you don't have to.
 
 **Built-in capabilities include:**
 - **AI Chat with Knowledge Base** — local AI chat powered by [Ollama](https://ollama.com/) or you can use OpenAI API compatible software such as LM Studio or llama.cpp, with document upload and semantic search (RAG via [Qdrant](https://qdrant.tech/))
@@ -110,7 +110,7 @@ You are responsible for the setup of Ollama/OpenAI server on the other host.
 For answers to common questions about Nomad, please see our [FAQ](FAQ.md) page.
 
 ## About Internet Usage & Privacy
-Nomad is designed for offline usage. An internet connection is only required during the initial installation (to download dependencies) and if you (the user) decide to download additional tools and resources at a later time. Otherwise, Nomad does not require an internet connection. Nomad itself has no analytics or tracking. The log viewer it bundles, Dozzle, sends a usage beacon and checks for its own releases unless you turn them off. The **Legal Notices** page in Settings lists every network call Nomad makes and when: update checks, content catalogues, the connectivity test below, Dozzle's beacon, and the requests that only you can start, such as sharing a benchmark result.
+Nomad is designed for offline usage. An internet connection is only required during the initial installation (to download dependencies) and if you (the user) decide to download additional tools and resources at a later time. Otherwise, Nomad does not require an internet connection. Nomad itself has no analytics or tracking. On new installations it turns off the usage beacon and automatic release check of the log viewer it bundles, Dozzle (`DOZZLE_NO_ANALYTICS=true` and `DOZZLE_RELEASE_CHECK_MODE=manual` in `/opt/nomad/compose.yml`); on an older installation, check that file and add whichever of the two lines is missing, then recreate Dozzle with `sudo docker compose -p nomad -f /opt/nomad/compose.yml up -d dozzle`. Re-running the installer also adds them (stop Nomad first with `sudo bash /opt/nomad/stop_nomad.sh`, or its port check refuses to run), but it replaces any other manual edits to that file. The **Legal Notices** page in Settings lists every network call Nomad makes and when: update checks, content catalogues, the connectivity test below, and the requests that only you can start, such as sharing a benchmark result.
 
 To test internet connectivity, Nomad requests Cloudflare's utility endpoint, `https://1.1.1.1/cdn-cgi/trace`, the GitHub API and the Nomad API at the same time, and considers the connection online as soon as any of them responds. The GitHub and Nomad API endpoints are hosts the application already contacts for update checks, the AI model list and release-note subscriptions, and they keep a network that blocks `1.1.1.1` from producing a false "offline" report.
 
@@ -121,14 +121,14 @@ By design, Nomad is intended to be open and available without hurdles — it inc
 
 **Will authentication be added in the future?** Maybe. It's not currently a priority, but if there's enough demand for it, we may consider building in an optional authentication layer in a future release to support use cases where multiple users need access to the same instance but with different permission levels (e.g. family use with parental controls, classroom use with teacher/admin accounts, etc.). We have a suggestion for this on our public roadmap, so if this is something you'd like to see, please upvote it here: https://roadmap.projectnomad.us/posts/1/user-authentication-please-build-in-user-auth-with-admin-user-roles
 
-For now, we recommend using network-level controls to manage access if you're planning to expose your Nomad instance to other devices on a local network. Nomad is not designed to be exposed directly to the internet, and we strongly advise against doing so unless you really know what you're doing, have taken appropriate security measures, and understand the risks involved.
+For now, we recommend using network-level controls to manage access if you're planning to expose your Nomad instance to other devices on a local network. Nomad is not designed to be exposed directly to the internet, and we strongly advise against doing so. Anyone who can reach it can use every page, including Settings, so keep it on a network you trust.
 
 ## Contributing
 Contributions are welcome and appreciated! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on how to contribute to the project.
 
 ### Testing Auto-Updates (Dry Run)
 
-The Command Center can automatically install **minor/patch** updates of itself during a configurable window, after a cool-off period, and only when pre-flight checks pass (sufficient disk for the new image, no downloads or app installs in progress). Major versions always require a manual update.
+Nomad can automatically install **minor/patch** updates of itself during a configurable window, after a cool-off period, and only when pre-flight checks pass (sufficient disk for the new image, no downloads or app installs in progress). Major versions always require a manual update.
 
 Because exercising this logic with real version bumps is impractical, an Ace command runs the **entire decision pipeline without ever triggering an update**. Run it from the `admin/` directory:
 
@@ -176,7 +176,7 @@ It prints the resolved decision — current version, whether the clock is inside
 Nomad is licensed under the [Apache License 2.0](LICENSE).
 
 ## Helper Scripts
-Once installed, Nomad has a few helper scripts should you ever need to troubleshoot issues or perform maintenance that can't be done through the Command Center. All of these scripts are found in Nomad's install directory, `/opt/nomad`
+Once installed, Nomad has a few helper scripts should you ever need to troubleshoot issues or perform maintenance that can't be done through the Nomad admin app. All of these scripts are found in Nomad's install directory, `/opt/nomad`
 
 ###
 
@@ -192,7 +192,7 @@ sudo bash /opt/nomad/stop_nomad.sh
 ```
 ###
 
-###### Update Script - Attempts to pull the latest images for the Command Center and its dependencies (i.e. mysql) and recreate the containers. Note: this *only* updates the Command Center containers. It does not update the installable application containers - that should be done through the Command Center UI
+###### Update Script - Attempts to pull the latest images for the Nomad admin app and its dependencies (i.e. mysql) and recreate the containers. Note: this *only* updates those management containers. It does not update the installable application containers - that should be done through the Nomad admin app
 ```bash
 sudo bash /opt/nomad/update_nomad.sh
 ```

@@ -4,7 +4,7 @@ The Supply Depot is where you install extra apps onto your Nomad beyond the buil
 
 This page covers what you need to know to get up and running with each app *on Nomad specifically*: whether you log in, what the default credentials are, where your files end up, and anything you need to have on hand first. It does not cover how to use the apps themselves. Each app is its own open-source project with its own documentation, and we link out to that for every one.
 
-A quick note on logins: some of these apps have their own accounts, separate from your Nomad login. Where an app asks you to sign in, we tell you the starting credentials and whether you should change them.
+A quick note on logins: some of these apps have their own accounts; Nomad itself has no login. Where an app asks you to sign in, we tell you the starting credentials and whether you should change them.
 
 ---
 
@@ -19,7 +19,7 @@ Every app you install gets a **Manage** menu on its card. From there you can:
 
 **Seeing what version you're running:** Each app card shows the installed version right next to the app name (for example, `Kiwix · 3.7.0`). When a newer version is available, an orange **Update available** pill appears on the card so it's easy to spot at a glance.
 
-**Custom "Open" links:** By default the **Open** button points at the app on your Nomad's own address. If you run a reverse proxy or local DNS and would rather open an app at a friendlier address (for example `https://jellyfin.myhomelab.net`), use **Manage › Edit** to set a custom launch URL. Nomad keeps your original link safely on file, so you can always switch back, and the override sticks across upgrades.
+**Custom "Open" links:** By default the **Open** button points at the app on your Nomad's own address. If you run a reverse proxy or local DNS and would rather open an app at a friendlier address (for example `https://jellyfin.myhomelab.net`), use **Manage › Set custom URL** to set a custom launch URL. Nomad keeps your original link safely on file, so you can always switch back, and the override sticks across upgrades.
 
 **Keeping apps updated automatically:** Installed apps can update themselves hands-off. This is opt-in at two levels — a master switch in **Settings → Updates** and a per-app toggle in the Supply Depot — and only minor and patch updates are ever applied automatically (major versions always stay manual). See the [Updates guide](/docs/updates) for the full story.
 
@@ -34,7 +34,7 @@ Beyond the curated catalog, the Supply Depot can run **your own Docker container
 
 As you fill it in, Nomad runs a live pre-flight check and warns you about things like port conflicts or risky settings. Some warnings (an untrusted registry, or a `:latest` tag that can't be version-tracked) are advisory and you can choose **Install anyway**; genuinely unsafe configurations are blocked outright.
 
-Once installed, a custom app behaves like any other: it gets the same **Manage** menu (Edit, Logs, Stats, Update, Remove), shows its version on the card, and can opt in to automatic updates. Nomad hardens host-path binds and scopes logs and stats to its own managed containers, so a custom app can't reach outside what you give it.
+Once installed, a custom app behaves like any other: it gets the same **Manage** menu (Edit, Logs, Stats, Update, Delete), shows its version on the card, and can opt in to automatic updates. Nomad hardens host-path binds and scopes logs and stats to its own managed containers, so a custom app can't reach outside what you give it.
 
 > A custom app is exactly that — yours. Nomad runs it and gets out of the way; it doesn't provide setup docs or support for software outside the curated catalog. Check the project's own documentation for how to use it.
 
@@ -258,7 +258,7 @@ A complete offline learning platform from Learning Equality. Kolibri pulls toget
 1. Install "Education Platform (Gen 2)" from the catalog (it runs alongside the old one on a different port, so nothing is disrupted while you set it up).
 2. Launch the new one, walk through the setup wizard, then from the sidebar menu, navigate to **Device > Channels > Import**. Choose the "Local network or internet" option, and then "Add new device". In the dialog that appears, enter the IP address of your Nomad with the old Education Platform port (8300 by default, so for example `http://192.168.1.36:8300`), give it a name (anything you'd like), and click "Add", and then "Continue". 
 3. You can now select individual channels from the old Education Platform, or choose "Select entire channels instead" to import everything at once. Click "Import" when ready, and the transfer will start.
-3. Once you're happy with the new install and have any content copied over, uninstall the old Education Platform from its card (it carries a **legacy** badge). It's also recommended to choose to remove the old image and data volume when uninstalling to avoid confusion and free up space, but if you want to keep it around for a while just in case, that's totally fine too.
+4. Once you're happy with the new install and have any content copied over, uninstall the old Education Platform from its card (it carries a **legacy** badge). It's also recommended to tick **Also remove the Docker image to reclaim disk space** when uninstalling. Uninstalling leaves the old Education Platform's data in the `storage/kolibri` folder: once you're sure everything you need is in the new one, you can delete that folder to free up space, but if you want to keep it around for a while just in case, that's totally fine too.
 
 **Your data:** Your imported channels, classes, and learner progress live in the `storage/kolibri-gen2` folder on your Nomad. Backing up that folder backs up your whole Kolibri.
 

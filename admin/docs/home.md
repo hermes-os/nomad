@@ -8,7 +8,7 @@ Your personal offline knowledge server is ready to use.
 
 Think of it as having Wikipedia, Khan Academy, an AI assistant, and offline maps all in one place, running on hardware you control.
 
-![Command Center Dashboard](/docs/dashboard.webp)
+![The Nomad home screen](/docs/dashboard.webp)
 
 ## What Can You Do?
 
@@ -65,8 +65,8 @@ Or explore the **[Getting Started Guide](/docs/getting-started)** for a walkthro
 | Manage installed content | [Content Manager →](/settings/zim) |
 | Download map regions | [Maps Manager →](/settings/maps) |
 | Run a benchmark | [System Benchmark →](/settings/benchmark) |
-| Check for updates | [System Update →](/settings/update) |
-| View system status | [System Info →](/settings/system) |
+| Check for updates | [Updates →](/settings/update) |
+| View system status | [System →](/settings/system) |
 
 ---
 
@@ -82,4 +82,4 @@ When you go offline, you'll have everything you need — the last synced version
 
 You can update on demand, or turn on **automatic updates** so Nomad keeps its software, apps, and content current on its own while you have internet. See the **[Updates guide](/docs/updates)** for how it works.
 
-**[Check for Updates →](/settings/update)**
+**[Open Updates →](/settings/update)**
