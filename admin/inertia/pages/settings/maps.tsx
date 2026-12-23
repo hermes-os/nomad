@@ -127,7 +127,8 @@ export default function MapsManager(props: {
 
   async function downloadCollection(record: CollectionWithStatus) {
     try {
-      await api.downloadMapCollection(record.slug)
+      // A failed request resolves to undefined once catchInternal has shown the error.
+      if (!(await api.downloadMapCollection(record.slug))) return
       invalidateDownloads()
       addNotification({
         type: 'success',
@@ -140,7 +141,7 @@ export default function MapsManager(props: {
 
   async function downloadCustomFile(url: string) {
     try {
-      await api.downloadRemoteMapRegion(url)
+      if (!(await api.downloadRemoteMapRegion(url))) return
       invalidateDownloads()
       addNotification({
         type: 'success',
@@ -156,7 +157,7 @@ export default function MapsManager(props: {
 
     try {
       setDeletingFileKey(file.key)
-      await api.deleteMapRegionFile(file.name)
+      if (!(await api.deleteMapRegionFile(file.name))) return
       addNotification({
         type: 'success',
         message: `${file.name} has been deleted.`,
@@ -299,10 +300,10 @@ export default function MapsManager(props: {
     <SettingsLayout>
       <Head title="Maps Manager" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="flex items-center justify-between">
             <div className="flex flex-col">
-              <h1 className="text-4xl font-semibold mb-2">Maps Manager</h1>
+              <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Maps Manager</h1>
               <p className="text-text-muted">Manage your stored map files and explore new regions!</p>
             </div>
             <div className="flex space-x-4">
@@ -313,7 +314,6 @@ export default function MapsManager(props: {
             <Alert
               title="The base map assets have not been installed. Please download them first to enable map functionality."
               type="warning"
-              variant="solid"
               className="my-4"
               buttonProps={{
                 variant: 'secondary',
@@ -329,7 +329,6 @@ export default function MapsManager(props: {
               title="World base map not downloaded"
               message="The low-zoom world base map (~15 MB) hasn't been downloaded yet, so the map appears blank outside any regions you've downloaded. Connect this Nomad to the internet and download it once for offline use."
               type="warning"
-              variant="solid"
               className="my-4"
               buttonProps={{
                 variant: 'secondary',
@@ -422,7 +421,7 @@ export default function MapsManager(props: {
             </StyledButton>
           </div>
           <StyledTable<FileEntry & { actions?: any }>
-            className="font-semibold mt-4"
+            className="mt-4"
             rowLines={true}
             loading={false}
             compact

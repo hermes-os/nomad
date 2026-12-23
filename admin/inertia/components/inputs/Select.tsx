@@ -49,7 +49,13 @@ const Select = <T,>({
         htmlFor={name}
         className={classNames("block text-base/6 font-medium text-text-primary", labelClassName)}
       >
-        {label}{required ? "*" : ""}
+        {label}
+        {required && (
+          <>
+            <span aria-hidden="true">*</span>
+            <span className="sr-only"> (required)</span>
+          </>
+        )}
       </label>
       {helpText && <p className="mt-1 text-sm text-text-muted">{helpText}</p>}
       <div className={classNames("mt-1.5", containerClassName)}>
@@ -58,9 +64,9 @@ const Select = <T,>({
             <ListboxButton
               id={name}
               className={classNames(
-                "flex items-center w-full rounded-md bg-surface-primary px-3 py-2 text-base border border-border-default focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-primary sm:text-sm/6 text-left",
+                "flex items-center w-full rounded-md bg-surface px-3 py-2 text-base border border-line-strong focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 text-left",
                 selectedOption ? "text-text-primary" : "text-text-muted",
-                error ? "!border-red-500 focus:outline-red-500 !bg-red-100" : "",
+                error ? "!border-danger-fg focus:outline-danger-fg !bg-danger-bg" : "",
                 disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
                 selectClassName
               )}
@@ -75,7 +81,7 @@ const Select = <T,>({
               transition
               anchor="bottom start"
               className={classNames(
-                "z-50 w-[var(--button-width)] rounded-md bg-surface-primary border border-border-default shadow-lg max-h-60 overflow-auto",
+                "z-50 w-[var(--button-width)] rounded-md bg-surface-3 border border-line shadow-lg max-h-60 overflow-auto",
                 "transition duration-100 ease-out data-[closed]:opacity-0 data-[closed]:scale-95",
                 "mt-1 focus:outline-none"
               )}
@@ -89,7 +95,7 @@ const Select = <T,>({
                     "px-3 py-2 text-sm text-text-primary select-none",
                     option.disabled
                       ? "opacity-40 cursor-not-allowed"
-                      : "cursor-pointer data-[focus]:bg-surface-secondary data-[selected]:font-medium data-[selected]:text-primary"
+                      : "cursor-pointer data-[focus]:bg-accent-soft data-[focus]:outline-2 data-[focus]:-outline-offset-2 data-[focus]:outline-focus-ring data-[selected]:font-medium data-[selected]:text-accent-ink"
                   )}
                 >
                   {option.label}

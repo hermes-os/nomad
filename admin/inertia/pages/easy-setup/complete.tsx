@@ -20,7 +20,7 @@ export default function EasySetupWizardComplete() {
           title="No Internet Connection"
           message="It looks like you're not connected to the internet. Installing apps and downloading content will require an internet connection."
           type="warning"
-          variant="solid"
+          variant="standard"
           className="mb-8"
         />
       )}
@@ -36,7 +36,7 @@ export default function EasySetupWizardComplete() {
             title="Running in the Background"
             message='Feel free to leave this page at any time - your app installs and downloads will continue in the background! Please note, the Information Library (if installed) may be unavailable until all initial downloads complete.'
             type="info"
-            variant="solid"
+            variant="standard"
             className='mt-12'
           />
           <div className="flex justify-center mt-8 pt-4 border-t border-desert-stone-light">

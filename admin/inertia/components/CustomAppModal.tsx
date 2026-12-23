@@ -300,7 +300,7 @@ export default function CustomAppModal({
     >
       <div className="space-y-6 text-sm">
         {/* Image + Name */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             name='image'
             label="Docker Image"
@@ -320,7 +320,7 @@ export default function CustomAppModal({
         </div>
 
         {/* Category + Icon */}
-        <div className="grid grid-cols-2 gap-4 items-start">
+        <div className="grid grid-cols-1 gap-4 items-start sm:grid-cols-2">
           <Select
             name='category'
             label='Category'
@@ -355,7 +355,7 @@ export default function CustomAppModal({
             <StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addPort}>Add Port</StyledButton>
           </div>
           {ports.length === 0 && (
-            <p className="text-xs italic">No port mappings — the app won't be accessible from a browser.</p>
+            <p className="text-xs text-ink-3">No port mappings — the app won't be accessible from a browser.</p>
           )}
           <div className="space-y-2">
             {ports.map((p, idx) => (
@@ -364,7 +364,9 @@ export default function CustomAppModal({
                   name={`containerPort${idx}`}
                   label=''
                   type="number"
-                  placeholder="Container port"
+                  // Short placeholders fit a phone-width row; the aria-label keeps the full name.
+                  placeholder="Container"
+                  aria-label="Container port"
                   value={p.container}
                   onChange={(e) => updatePort(idx, 'container', e.target.value)}
                   className='w-full'
@@ -374,7 +376,8 @@ export default function CustomAppModal({
                   name={`hostPort${idx}`}
                   label=''
                   type="number"
-                  placeholder="Host port (8600+)"
+                  placeholder="Host (8600+)"
+                  aria-label="Host port"
                   value={p.host}
                   onChange={(e) => updatePort(idx, 'host', e.target.value)}
                   className='w-full'
@@ -382,7 +385,8 @@ export default function CustomAppModal({
                 <button
                   type="button"
                   onClick={() => removePort(idx)}
-                  className="hover:text-desert-red transition-colors cursor-pointer"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-colors cursor-pointer focus-visible:focus-ring"
+                  aria-label={`Remove port mapping ${idx + 1}`}
                 >
                   <IconTrash className="w-5 h-5" />
                 </button>
@@ -391,7 +395,7 @@ export default function CustomAppModal({
           </div>
           <p className="text-xs mt-2">Host ports should be in the 8600+ range. Custom apps get ports starting at {suggestedPort ?? 8600}.</p>
           {checkingPreflight && (
-            <p className="text-xs mt-1 italic text-text-muted">Checking port availability…</p>
+            <p className="text-xs mt-1 text-text-muted">Checking port availability…</p>
           )}
         </div>
 
@@ -402,7 +406,7 @@ export default function CustomAppModal({
             <StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addVolume}>Add Volume</StyledButton>
           </div>
           {volumes.length === 0 && (
-            <p className="text-xs italic">No volumes — data won't persist across restarts.</p>
+            <p className="text-xs text-ink-3">No volumes — data won't persist across restarts.</p>
           )}
           <div className="space-y-2">
             {volumes.map((v, idx) => (
@@ -429,7 +433,8 @@ export default function CustomAppModal({
                 <button
                   type="button"
                   onClick={() => removeVolume(idx)}
-                  className="hover:text-desert-red transition-colors cursor-pointer"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-colors cursor-pointer focus-visible:focus-ring"
+                  aria-label={`Remove volume mount ${idx + 1}`}
                 >
                   <IconTrash className="w-5 h-5" />
                 </button>
@@ -458,14 +463,15 @@ export default function CustomAppModal({
                 <button
                   type="button"
                   onClick={() => removeEnv(idx)}
-                  className="hover:text-desert-red transition-colors cursor-pointer"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-colors cursor-pointer focus-visible:focus-ring"
+                  aria-label={`Remove environment variable ${idx + 1}`}
                 >
                   <IconTrash className="w-5 h-5" />
                 </button>
               </div>
             ))}
             {envVars.length === 0 && (
-              <p className="text-xs italic">No environment variables provided.</p>
+              <p className="text-xs text-ink-3">No environment variables provided.</p>
             )}
           </div>
         </div>
@@ -473,7 +479,7 @@ export default function CustomAppModal({
         {/* Advanced: resource limits */}
         <div>
           <label className="text-sm font-medium">Resource Limits (optional)</label>
-          <div className="grid grid-cols-2 gap-4 mt-1">
+          <div className="grid grid-cols-1 gap-4 mt-1 sm:grid-cols-2">
             <Input
               name='memoryMb'
               label=''
@@ -493,7 +499,7 @@ export default function CustomAppModal({
               className='w-full'
             />
           </div>
-          <p className="text-xs mt-1 italic">Caps prevent a runaway container from starving the host. Leave blank to use the defaults (1024 MB / 1 CPU).</p>
+          <p className="text-xs mt-1 text-ink-3">Caps prevent a runaway container from starving the host. Leave blank to use the defaults (1024 MB / 1 CPU).</p>
         </div>
 
         {/* Hard blocks — must be resolved before installing */}

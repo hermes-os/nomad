@@ -11,8 +11,8 @@ export default function CreatorPacksPage() {
     <SettingsLayout>
       <Head title="Creator Packs" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
-          <h1 className="text-4xl font-semibold mb-2">Creator Packs</h1>
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Creator Packs</h1>
           <p className="text-text-muted mb-4">
             Install branded video collections from creators. Packs download in the background and
             play offline through Kiwix.

@@ -124,7 +124,7 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
     <AppLayout compact>
       <Head title="Compare label warnings" />
 
-      <div className="p-4 max-w-7xl mx-auto">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {/* Back nav */}
         <Link
           href="/drug-reference"
@@ -135,8 +135,8 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
         </Link>
 
         <div className="mb-5">
-          <h1 className="text-2xl font-bold mb-1">Compare label warnings</h1>
-          <p className="text-sm opacity-70">
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-1">Compare label warnings</h1>
+          <p className="text-sm text-ink-2">
             View each drug's FDA-labeled interaction warnings side by side. Select up to {MAX_COMPARE} drugs.
           </p>
         </div>
@@ -156,7 +156,7 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
           // ── Empty state (no data ingested) ─────────────────────────────────
           <div className="border-2 border-dashed border-border-default rounded-lg p-8 text-center">
             <p className="text-lg font-semibold mb-2">No FDA drug data yet</p>
-            <p className="mb-6 opacity-70">
+            <p className="mb-6 text-ink-2">
               Download the openFDA drug-label dataset to enable offline search and comparison.
             </p>
             <Link href="/drug-reference">

@@ -79,7 +79,7 @@ function StyledTable<T extends { [key: string]: any }>({
   return (
     <div
       className={classNames(
-        'w-full overflow-x-auto bg-surface-primary ring-1 ring-border-default sm:mx-0 sm:rounded-lg p-1 shadow-md',
+        'w-full overflow-x-auto bg-surface-primary ring-1 ring-border-default sm:mx-0 sm:rounded-lg p-1',
         className
       )}
       ref={ref}
@@ -138,9 +138,12 @@ function StyledTable<T extends { [key: string]: any }>({
                         )}
                         onClick={(e) => toggleRowExpansion(record, recordIdx, e)}
                       >
+                        {/* 44px target over a 20px glyph; the negative margin keeps the row height. */}
                         <button
-                          className="text-text-muted hover:text-text-primary focus:outline-none"
+                          type="button"
+                          className="-m-3 flex size-11 items-center justify-center rounded-md text-text-muted hover:text-text-primary focus-visible:focus-ring"
                           aria-label={isExpanded ? 'Collapse row' : 'Expand row'}
+                          aria-expanded={!!isExpanded}
                         >
                           <svg
                             className={classNames(

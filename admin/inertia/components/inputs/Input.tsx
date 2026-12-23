@@ -3,6 +3,7 @@ import { InputHTMLAttributes } from "react";
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   name: string;
+  /** Visible label. When empty, the placeholder (or an aria-label prop) names the field. */
   label: string;
   helpText?: string;
   className?: string;
@@ -27,15 +28,20 @@ const Input: React.FC<InputProps> = ({
   required,
   ...props
 }) => {
+  const helpId = helpText ? `${name}-help` : undefined;
+
   return (
     <div className={classNames(className)}>
-      <label
-        htmlFor={name}
-        className={classNames("block text-base/6 font-medium text-text-primary", labelClassName)}
-      >
-        {label}{required ? "*" : ""}
-      </label>
-      {helpText && <p className="mt-1 text-sm text-text-muted">{helpText}</p>}
+      {label && (
+        <label
+          htmlFor={name}
+          className={classNames("block text-base/6 font-medium text-text-primary", labelClassName)}
+        >
+          {label}
+          {required && <span aria-hidden="true">*</span>}
+        </label>
+      )}
+      {helpText && <p id={helpId} className="mt-1 text-sm text-text-muted">{helpText}</p>}
       <div className={classNames("mt-1.5", containerClassName)}>
         <div className="relative">
           {leftIcon && (
@@ -47,11 +53,16 @@ const Input: React.FC<InputProps> = ({
             id={name}
             name={name}
             placeholder={props.placeholder || label}
+            aria-label={label ? undefined : props.placeholder}
+            aria-describedby={helpId}
+            aria-invalid={error || undefined}
+            aria-required={required || undefined}
+            required={required}
             className={classNames(
               inputClassName,
-              "block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-border-default placeholder:text-text-muted focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-primary sm:text-sm/6",
+              "block w-full rounded-md bg-surface px-3 py-2 text-base text-ink border border-line-strong placeholder:text-ink-3 focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6",
               leftIcon ? "pl-10" : "pl-3",
-              error ? "!border-red-500 focus:outline-red-500 !bg-red-100" : ""
+              error ? "!border-danger-fg focus:outline-danger-fg !bg-danger-bg" : ""
             )}
             {...props}
           />

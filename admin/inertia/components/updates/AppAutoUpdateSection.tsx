@@ -29,7 +29,7 @@ export default function AppAutoUpdateSection() {
   return (
     <>
       <StyledSectionHeader title="Automatic App Updates" className="mt-8" />
-      <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden mt-6 p-6">
+      <div className="bg-surface-primary rounded-lg border overflow-hidden mt-6 p-6">
         <Switch
           checked={enabled}
           onChange={(value) => toggleMutation.mutate(value)}

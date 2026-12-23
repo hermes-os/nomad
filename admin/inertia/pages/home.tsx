@@ -7,7 +7,7 @@ import {
   IconSettings,
   IconWifiOff,
 } from '@tabler/icons-react'
-import { Head, Link, router, usePage } from '@inertiajs/react'
+import { Link, router, usePage } from '@inertiajs/react'
 import AppLayout from '~/layouts/AppLayout'
 import { getServiceLink } from '~/lib/navigation'
 import { ServiceSlim } from '../../types/services'
@@ -28,13 +28,15 @@ import { IconPlus, IconPencil, IconTrash, IconExternalLink } from '@tabler/icons
 import { useState } from 'react'
 import { linkTileColor } from '../../constants/link_tile_colors'
 
+const TILE_ICON = 'size-7 shrink-0'
+
 // Maps is a Core Capability (display_order: 4)
 const MAPS_ITEM = {
   label: 'Maps',
   to: '/maps',
   target: '',
   description: 'View offline maps',
-  icon: <IconMapRoute size={48} />,
+  icon: <IconMapRoute className={TILE_ICON} stroke={1.75} aria-hidden="true" />,
   installed: true,
   displayOrder: 4,
   poweredBy: null,
@@ -48,54 +50,38 @@ const DRUG_REFERENCE_ITEM = {
   to: '/drug-reference',
   target: '',
   description: 'Offline FDA drug labels. Search by drug name or by symptom',
-  icon: <IconPill size={48} />,
+  icon: <IconPill className={TILE_ICON} stroke={1.75} aria-hidden="true" />,
   installed: true,
   displayOrder: 5,
   poweredBy: null,
 }
 
-// System items shown after all apps
-const SYSTEM_ITEMS = [
+// The ways to manage Nomad itself: a row of their own under the apps, so an installed app
+// never sorts below Settings.
+const MANAGE_ITEMS = [
   {
     label: 'Easy Setup',
     to: '/easy-setup',
-    target: '',
-    description:
-      'Not sure where to start? Use the setup wizard to quickly configure your Nomad!',
-    icon: <IconBolt size={48} />,
-    installed: true,
-    displayOrder: 50,
-    poweredBy: null,
+    description: 'Pick apps, maps and content with the setup wizard',
+    Icon: IconBolt,
   },
   {
     label: 'Supply Depot',
     to: '/supply-depot',
-    target: '',
     description: 'Browse and install curated apps, or add your own Docker container',
-    icon: <IconBox size={48} />,
-    installed: true,
-    displayOrder: 51,
-    poweredBy: null,
+    Icon: IconBox,
   },
   {
     label: 'Docs',
     to: '/docs/home',
-    target: '',
     description: 'Read Nomad manuals and guides',
-    icon: <IconHelp size={48} />,
-    installed: true,
-    displayOrder: 52,
-    poweredBy: null,
+    Icon: IconHelp,
   },
   {
     label: 'Settings',
     to: '/settings/system',
-    target: '',
-    description: 'Configure your Nomad settings',
-    icon: <IconSettings size={48} />,
-    installed: true,
-    displayOrder: 53,
-    poweredBy: null,
+    description: 'Content, updates, system and more',
+    Icon: IconSettings,
   },
 ]
 
@@ -153,11 +139,13 @@ export default function Home(props: {
     queryClient.invalidateQueries({ queryKey: BENCHMARK_RERUN_BANNER_QUERY_KEY })
   }
 
-  // Check if user has visited Easy Setup
+  // Check if user has visited Easy Setup. An unset flag reads back as null, which is exactly
+  // the fresh install the "Start here" badge is for; only a failed or pending read hides it.
   const { data: easySetupVisited } = useSystemSetting({
     key: 'ui.hasVisitedEasySetup'
   })
-  const shouldHighlightEasySetup = easySetupVisited?.value ? String(easySetupVisited.value) !== 'true' : false
+  const shouldHighlightEasySetup =
+    easySetupVisited !== undefined && String(easySetupVisited.value) !== 'true'
 
   // Add installed services (non-dependency services only). Link tiles are user-added
   // shortcuts with no container behind them, so they are collected separately below
@@ -180,9 +168,9 @@ export default function Home(props: {
           service.description ||
           `Access the ${service.friendly_name || service.service_name} application`,
         icon: service.icon ? (
-          <DynamicIcon icon={service.icon as DynamicIconName} className="!size-12" />
+          <DynamicIcon icon={service.icon as DynamicIconName} className={TILE_ICON} stroke={1.75} />
         ) : (
-          <IconWifiOff size={48} />
+          <IconWifiOff className={TILE_ICON} stroke={1.75} aria-hidden="true" />
         ),
         installed: service.installed,
         displayOrder: service.display_order ?? 100,
@@ -199,7 +187,9 @@ export default function Home(props: {
         to: getServiceLink('', service.custom_url),
         target: '_blank',
         description: service.description || 'Opens in a new tab',
-        icon: <DynamicIcon icon={service.icon as DynamicIconName} className="!size-12" />,
+        icon: (
+          <DynamicIcon icon={service.icon as DynamicIconName} className={TILE_ICON} stroke={1.75} />
+        ),
         installed: true,
         displayOrder: service.display_order ?? 90,
         poweredBy: null,
@@ -217,190 +207,266 @@ export default function Home(props: {
     items.push(DRUG_REFERENCE_ITEM)
   }
 
-  // Add system items
-  items.push(...SYSTEM_ITEMS)
-
   // Sort all items by display order
   items.sort((a, b) => a.displayOrder - b.displayOrder)
 
+  // A fresh box: no app and no reference data yet, so the next step is Easy Setup.
+  const nothingInstalled =
+    !props.drugReferenceInstalled &&
+    !props.system.services.some((service) => service.installed && !service.is_link_tile)
+
   return (
     <AppLayout>
-      <Head title="Command Center" />
-      {
-        updateInfo?.updateAvailable && (
-          <div className='flex justify-center items-center p-4 w-full'>
-            <Alert
-              title="An update is available for Nomad!"
-              type="info-inverted"
-              variant="solid"
-              className="w-full"
-              buttonProps={{
-                variant: 'primary',
-                children: 'Go to Settings',
-                icon: 'IconSettings',
-                onClick: () => router.visit('/settings/update'),
-              }}
-            />
-          </div>
-        )
-      }
-      <WhatsNewBanner />
-      {
-        rerunBanner?.show && (
-          <div className='flex justify-center items-center px-4 pt-4 w-full'>
-            <Alert
-              title="Your benchmark can be re-scored with Score v2"
-              message="We've upgraded the benchmark scoring system. Re-run your benchmark to get an updated Score v2 result on the community leaderboard."
-              type="info-inverted"
-              variant="solid"
-              className="w-full"
-              dismissible
-              onDismiss={handleDismissRerunBanner}
-              buttonProps={{
-                variant: 'primary',
-                children: 'Re-run benchmark',
-                icon: 'IconRefresh',
-                onClick: () => router.visit('/settings/benchmark'),
-              }}
-            />
-          </div>
-        )
-      }
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
-        {items.map((item) => {
-          const isEasySetup = item.label === 'Easy Setup'
-          const shouldHighlight = isEasySetup && shouldHighlightEasySetup
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <h1 className="sr-only">Home</h1>
 
-          const isLinkTile = Boolean(item.linkTile)
-          // A flat surface color read as a stark white card next to the filled
-          // app tiles. Tint from the brand palette instead, user-chosen.
-          const tileColor = linkTileColor(item.linkTile?.link_color)
-
-          // Link tiles are deliberately not styled like managed apps: outlined
-          // rather than filled, with an external-link marker. If they looked the
-          // same, users would expect Start/Stop/Update and file bugs when those
-          // controls are not there.
-          const tileContent = (
-            <div
-              className={
-                isLinkTile
-                  ? `relative rounded border-2 border-dashed ${tileColor.border} ${tileColor.bg} text-text-primary hover:bg-surface-secondary transition-colors shadow-sm h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4`
-                  : 'relative rounded border-desert-green border-2 bg-desert-green hover:bg-transparent hover:text-text-primary text-white transition-colors shadow-sm h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4'
-              }
-            >
-              {isLinkTile && (
-                <span
-                  className={`absolute top-2 left-2 ${tileColor.marker}`}
-                  title="A shortcut you added. Nomad does not manage this."
-                >
-                  <IconExternalLink size={16} />
-                </span>
-              )}
-              {shouldHighlight && (
-                <span className="absolute top-2 right-2 flex items-center justify-center">
-                  <span
-                    className="animate-ping absolute inline-flex w-16 h-6 rounded-full bg-desert-orange-light opacity-75"
-                    style={{ animationDuration: '1.5s' }}
-                  ></span>
-                  <span className="relative inline-flex items-center rounded-full px-2.5 py-1 bg-desert-orange-light text-xs font-semibold text-white shadow-sm">
-                    Start here!
-                  </span>
-                </span>
-              )}
-              <div className="flex items-center justify-center mb-2">{item.icon}</div>
-              <h3 className="font-bold text-2xl">{item.label}</h3>
-              {item.poweredBy && <p className="text-sm opacity-80">Powered by {item.poweredBy}</p>}
-              <p className="xl:text-lg mt-2">{item.description}</p>
+        {nothingInstalled && (
+          <section
+            aria-labelledby="home-first-run"
+            className="mb-6 flex flex-col gap-4 rounded-lg border border-line bg-surface p-5 sm:flex-row sm:items-center"
+          >
+            <div className="min-w-0 flex-1">
+              <h2 id="home-first-run" className="text-base font-semibold text-ink">
+                No apps installed yet
+              </h2>
+              <p className="mt-1 text-sm text-ink-2">
+                Run Easy Setup to choose the apps, maps and offline content this Nomad serves.
+              </p>
             </div>
-          )
+            <Link
+              href="/easy-setup"
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-md bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-hover focus-visible:focus-ring"
+            >
+              Start Easy Setup
+            </Link>
+          </section>
+        )}
 
-          if (isLinkTile) {
-            const tile = item.linkTile!
-            const confirming = pendingDelete === tile.service_name
+        <section aria-labelledby="home-apps">
+          <h2 id="home-apps" className="mb-3 text-sm font-semibold text-ink-2">
+            Apps
+          </h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+            {items.map((item) => {
+              const isLinkTile = Boolean(item.linkTile)
+              const opensNewTab = item.target === '_blank'
+              // A link tile keeps its user-chosen tint and a dashed edge, so it never reads as
+              // an app Nomad manages: users would look for Start, Stop and Update on it.
+              const tileColor = linkTileColor(item.linkTile?.link_color)
 
-            return (
-              <div key={item.label} className="group relative">
-                <a href={item.to} target="_blank" rel="noopener noreferrer">
+              const tileContent = (
+                <div
+                  className={
+                    isLinkTile
+                      ? `flex h-full min-h-28 flex-col gap-3 rounded-lg border-2 border-dashed p-4 transition-colors sm:min-h-36 ${tileColor.border} ${tileColor.bg} hover:border-solid`
+                      : 'flex h-full min-h-28 flex-col gap-3 rounded-lg border border-line border-t-[3px] border-t-accent bg-surface p-4 transition-colors hover:border-line-strong hover:border-t-accent sm:min-h-36'
+                  }
+                >
+                  <span className={isLinkTile ? tileColor.marker : 'text-accent-ink'}>
+                    {item.icon}
+                  </span>
+                  <span className="mt-auto block min-w-0">
+                    <span className="flex items-center gap-1.5">
+                      <span className="line-clamp-2 min-w-0 break-words text-base font-semibold text-ink">
+                        {item.label}
+                      </span>
+                      {opensNewTab && (
+                        <>
+                          <IconExternalLink
+                            className="size-4 shrink-0 text-ink-3"
+                            stroke={1.75}
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">(opens in a new tab)</span>
+                        </>
+                      )}
+                    </span>
+                    {item.poweredBy && (
+                      <span className="hidden truncate text-xs text-ink-3 sm:block">
+                        Powered by {item.poweredBy}
+                      </span>
+                    )}
+                    <span className="mt-0.5 hidden text-sm text-ink-2 sm:line-clamp-2">
+                      {item.description}
+                    </span>
+                  </span>
+                </div>
+              )
+
+              const linkClass = 'block h-full rounded-lg focus-visible:focus-ring'
+
+              if (isLinkTile) {
+                const tile = item.linkTile!
+                const confirming = pendingDelete === tile.service_name
+
+                return (
+                  <div key={item.label} className="group relative">
+                    <a
+                      href={item.to}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={linkClass}
+                      title="A shortcut you added. Nomad does not manage this."
+                    >
+                      {tileContent}
+                    </a>
+
+                    {confirming ? (
+                      <div className="absolute right-2 top-2 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTile(tile.service_name)}
+                          className="inline-flex h-8 cursor-pointer items-center rounded-md bg-danger-solid px-2.5 text-xs font-medium text-on-accent hover:bg-danger-solid-hover focus-visible:focus-ring"
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(null)}
+                          className="inline-flex h-8 cursor-pointer items-center rounded-md border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink-2 hover:bg-surface-2 hover:text-ink focus-visible:focus-ring"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      // Shown on hover, whenever the tile or a button in it has keyboard focus,
+                      // and always on touch screens, which have no hover.
+                      <div className="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTile(tile)
+                            setLinkModalOpen(true)
+                          }}
+                          title="Edit this link"
+                          aria-label={`Edit the ${item.label} link`}
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md bg-surface text-ink-2 hover:bg-surface-2 hover:text-ink focus-visible:focus-ring"
+                        >
+                          <IconPencil className="size-4" stroke={1.75} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(tile.service_name)}
+                          title="Remove this link"
+                          aria-label={`Remove the ${item.label} link`}
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md bg-surface text-ink-2 hover:bg-surface-2 hover:text-danger-fg focus-visible:focus-ring"
+                        >
+                          <IconTrash className="size-4" stroke={1.75} aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              }
+
+              return opensNewTab ? (
+                <a
+                  key={item.label}
+                  href={item.to}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={linkClass}
+                >
                   {tileContent}
                 </a>
+              ) : (
+                <Link key={item.label} href={item.to} className={linkClass}>
+                  {tileContent}
+                </Link>
+              )
+            })}
 
-                {confirming ? (
-                  <div className="absolute top-2 right-2 flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTile(tile.service_name)}
-                      className="rounded bg-desert-red px-2 py-1 text-xs font-medium text-white hover:brightness-110"
-                    >
-                      Remove
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(null)}
-                      className="rounded border border-border-default bg-surface-primary px-2 py-1 text-xs text-text-secondary hover:bg-surface-secondary"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingTile(tile)
-                        setLinkModalOpen(true)
-                      }}
-                      title="Edit this link"
-                      aria-label="Edit this link"
-                      className="rounded p-1 text-text-muted hover:bg-surface-secondary hover:text-text-primary"
-                    >
-                      <IconPencil size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(tile.service_name)}
-                      title="Remove this link"
-                      aria-label="Remove this link"
-                      className="rounded p-1 text-text-muted hover:bg-surface-secondary hover:text-desert-red"
-                    >
-                      <IconTrash size={16} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )
-          }
+            {/* Add-a-link affordance, last in the grid so it never displaces an app. */}
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTile(null)
+                setLinkModalOpen(true)
+              }}
+              className="flex min-h-28 cursor-pointer flex-col gap-3 rounded-lg border-2 border-dashed border-line-strong p-4 text-left text-ink-2 transition-colors hover:border-accent hover:text-ink focus-visible:focus-ring sm:min-h-36"
+            >
+              <IconPlus className={TILE_ICON} stroke={1.75} aria-hidden="true" />
+              <span className="mt-auto block">
+                <span className="block text-base font-semibold">Add a Link</span>
+                <span className="mt-0.5 hidden text-sm sm:block">
+                  A shortcut to something else on your network
+                </span>
+              </span>
+            </button>
+          </div>
+        </section>
 
-          return item.target === '_blank' ? (
-            <a key={item.label} href={item.to} target="_blank" rel="noopener noreferrer">
-              {tileContent}
-            </a>
-          ) : (
-            <Link key={item.label} href={item.to}>
-              {tileContent}
-            </Link>
-          )
-        })}
+        {linkError && (
+          <Alert title={linkError} type="error" variant="solid" className="mt-4 w-full" />
+        )}
 
-        {/* Add-a-link affordance, last in the grid so it never displaces an app. */}
-        <button
-          type="button"
-          onClick={() => {
-            setEditingTile(null)
-            setLinkModalOpen(true)
-          }}
-          className="rounded border-2 border-dashed border-border-default bg-transparent text-text-muted hover:border-desert-green hover:text-text-primary transition-colors h-48 flex flex-col items-center justify-center cursor-pointer text-center px-4"
-        >
-          <IconPlus size={40} />
-          <h3 className="font-bold text-xl mt-2">Add a Link</h3>
-          <p className="text-sm mt-1">A shortcut to something else on your network</p>
-        </button>
-      </div>
-
-      {linkError && (
-        <div className="px-4 pb-4">
-          <Alert title={linkError} type="error" variant="solid" className="w-full" />
+        {updateInfo?.updateAvailable && (
+          <Alert
+            title="An update is available for Nomad"
+            type="info-inverted"
+            variant="solid"
+            className="mt-6 w-full"
+            buttonProps={{
+              variant: 'primary',
+              children: 'Go to Settings',
+              icon: 'IconSettings',
+              onClick: () => router.visit('/settings/update'),
+            }}
+          />
+        )}
+        <div className="mt-6 empty:hidden">
+          <WhatsNewBanner />
         </div>
-      )}
+        {rerunBanner?.show && (
+          <Alert
+            title="Your benchmark can be re-scored with Score v2"
+            message="We've upgraded the benchmark scoring system. Re-run your benchmark to get an updated Score v2 result on the community leaderboard."
+            type="info-inverted"
+            variant="solid"
+            className="mt-6 w-full"
+            dismissible
+            onDismiss={handleDismissRerunBanner}
+            buttonProps={{
+              variant: 'primary',
+              children: 'Re-run benchmark',
+              icon: 'IconRefresh',
+              onClick: () => router.visit('/settings/benchmark'),
+            }}
+          />
+        )}
+
+        <section aria-labelledby="home-manage" className="mt-8">
+          <h2 id="home-manage" className="mb-3 text-sm font-semibold text-ink-2">
+            Manage
+          </h2>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {MANAGE_ITEMS.map(({ label, to, description, Icon }) => (
+              <Link
+                key={label}
+                href={to}
+                className="relative flex min-h-14 items-start gap-3 rounded-lg border border-line bg-surface-2 p-4 transition-colors hover:border-line-strong focus-visible:focus-ring sm:min-h-20"
+              >
+                <Icon
+                  className="mt-0.5 size-5 shrink-0 text-accent-ink"
+                  stroke={1.75}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0">
+                  <span className="block text-base font-semibold text-ink">{label}</span>
+                  <span className="mt-0.5 hidden text-sm text-ink-2 sm:line-clamp-2">
+                    {description}
+                  </span>
+                </span>
+                {label === 'Easy Setup' && shouldHighlightEasySetup && (
+                  <span className="absolute -top-2 right-3 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-on-accent">
+                    Start here
+                  </span>
+                )}
+              </Link>
+            ))}
+          </div>
+        </section>
+      </div>
 
       <LinkTileModal
         open={linkModalOpen}

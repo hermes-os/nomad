@@ -102,7 +102,7 @@ export default function LinkTileModal({
       <div className="space-y-4 text-sm">
         <p className="text-text-muted">
           Add a shortcut to something you already run, on this machine or anywhere else on your
-          network. Nomad does not manage it, it just puts a button on your dashboard.
+          network. Nomad does not manage it, it just puts a button on your Home page.
         </p>
 
         <Input
@@ -124,7 +124,7 @@ export default function LinkTileModal({
             error={urlInvalid}
           />
           {urlInvalid ? (
-            <p className="mt-1.5 text-xs text-red-500">
+            <p className="mt-1.5 text-xs text-danger-fg">
               Enter a valid URL, for example 192.168.1.50:8080 or https://nas.local.
             </p>
           ) : (

@@ -32,7 +32,7 @@ export default function ConditionsShow({ condition, drugs, remedies, drugRowCoun
     <AppLayout compact>
       <Head title={label} />
 
-      <div className="p-4 max-w-3xl mx-auto">
+      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {/* Back nav */}
         <div className="mb-4">
           <Link
@@ -46,7 +46,7 @@ export default function ConditionsShow({ condition, drugs, remedies, drugRowCoun
 
         {/* Header */}
         <div className="mb-6">
-          <h1 className="text-2xl font-bold">{label}</h1>
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink">{label}</h1>
           {condition?.category && (
             <p className="text-sm text-gray-500 mt-0.5">{condition.category}</p>
           )}
@@ -59,7 +59,7 @@ export default function ConditionsShow({ condition, drugs, remedies, drugRowCoun
         {noData ? (
           <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
             <p className="text-lg font-semibold mb-2">No drug data yet</p>
-            <p className="mb-6 opacity-70">
+            <p className="mb-6 text-ink-2">
               Download the offline FDA drug labels from Drug Reference to see matches for this
               situation.
             </p>
@@ -70,7 +70,7 @@ export default function ConditionsShow({ condition, drugs, remedies, drugRowCoun
             </Link>
           </div>
         ) : drugs.length === 0 ? (
-          <div className="text-center py-8 opacity-60">
+          <div className="text-center py-8 text-ink-3">
             No over-the-counter drugs match &ldquo;{label}&rdquo; in the current label data. Try
             searching by drug name in{' '}
             <Link href="/drug-reference" className="text-desert-green hover:underline">

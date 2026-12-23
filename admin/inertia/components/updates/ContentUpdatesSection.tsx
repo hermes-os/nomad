@@ -101,7 +101,7 @@ export default function ContentUpdatesSection() {
     <div className="mt-8">
       <StyledSectionHeader title="Manual Content Updates" />
 
-      <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden p-6">
+      <div className="bg-surface-primary rounded-lg border overflow-hidden p-6">
         <div className="flex items-center justify-between">
           <p className="text-desert-stone-dark">
             Check if newer versions of your installed ZIM files and maps are available.

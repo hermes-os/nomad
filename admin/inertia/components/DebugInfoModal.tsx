@@ -11,13 +11,15 @@ interface DebugInfoModalProps {
 export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
   const [debugText, setDebugText] = useState('')
   const [loading, setLoading] = useState(false)
-  const [copied, setCopied] = useState(false)
+  // 'manual': neither the async clipboard API (unavailable over plain HTTP) nor the
+  // execCommand fallback copied, so the text is left selected for a manual copy.
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle')
 
   useEffect(() => {
     if (!open) return
 
     setLoading(true)
-    setCopied(false)
+    setCopyState('idle')
 
     api.getDebugInfo().then((text) => {
       if (text) {
@@ -34,18 +36,27 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
   }, [open])
 
   const handleCopy = async () => {
+    let copied = false
     try {
       await navigator.clipboard.writeText(debugText)
+      copied = true
     } catch {
-      // Fallback for older browsers
+      // Fallback for insecure origins (plain HTTP on the LAN) and older browsers.
       const textarea = document.querySelector<HTMLTextAreaElement>('#debug-info-text')
       if (textarea) {
+        textarea.focus()
         textarea.select()
-        document.execCommand('copy')
+        // iOS Safari ignores select() on a read-only textarea; set the range explicitly.
+        textarea.setSelectionRange(0, textarea.value.length)
+        try {
+          copied = document.execCommand('copy')
+        } catch {
+          copied = false
+        }
       }
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    setCopyState(copied ? 'copied' : 'manual')
+    if (copied) setTimeout(() => setCopyState('idle'), 2000)
   }
 
   return (
@@ -53,11 +64,11 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
       open={open}
       onClose={onClose}
       title="Debug Info"
-      icon={<IconBug className="size-8 text-desert-green" />}
+      icon={<IconBug className="size-8 text-accent-ink" />}
       cancelText="Close"
       onCancel={onClose}
     >
-      <p className="text-sm text-gray-500 mb-3 text-left">
+      <p id="debug-info-note" className="text-sm text-ink-2 mb-3 text-left">
         This is non-sensitive system info you can share when reporting issues.
         No passwords, IPs, or API keys are included.
       </p>
@@ -65,21 +76,29 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
       <textarea
         id="debug-info-text"
         readOnly
+        aria-label="Debug info"
+        aria-describedby="debug-info-note"
         value={loading ? 'Loading...' : debugText}
         rows={18}
-        className="w-full font-mono text-xs text-black bg-gray-50 border border-gray-200 rounded-md p-3 resize-none focus:outline-none text-left"
+        className="w-full font-mono text-xs text-ink bg-surface-2 border border-line-strong rounded-md p-3 resize-none focus-visible:focus-ring text-left"
       />
 
       <div className="mt-3 flex items-center justify-between">
         <button
           onClick={handleCopy}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-md bg-desert-green px-3 py-1.5 text-sm font-semibold text-white hover:bg-desert-green-dark transition-colors disabled:opacity-50"
+          type="button"
+          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover transition-colors focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink"
         >
-          {copied ? (
+          {copyState === 'copied' ? (
             <>
               <IconCheck className="size-4" />
               Copied!
+            </>
+          ) : copyState === 'manual' ? (
+            <>
+              <IconCopy className="size-4" />
+              Text selected: press Ctrl/Cmd+C to copy
             </>
           ) : (
             <>
@@ -93,9 +112,10 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
           href="https://github.com/hermes-os/nomad/issues"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-sm text-desert-green hover:underline"
+          className="inline-flex min-h-6 items-center rounded-sm text-sm text-accent-ink underline underline-offset-2 hover:text-ink focus-visible:focus-ring"
         >
           Open a GitHub Issue
+          <span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
     </StyledModal>

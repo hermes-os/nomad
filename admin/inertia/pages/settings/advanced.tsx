@@ -125,17 +125,17 @@ export default function AdvancedPage(props: {
 
   return (
     <SettingsLayout>
-      <Head title="Advanced Settings | Nomad" />
+      <Head title="Advanced" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
-          <h1 className="text-4xl font-semibold mb-4">Advanced</h1>
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-4">Advanced</h1>
           <p className="text-text-muted mb-4">
             Advanced configuration for operators. These settings are optional — the defaults work
             for most deployments.
           </p>
 
           <StyledSectionHeader title="Connectivity" className="mt-8 mb-4" />
-          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+          <div className="bg-surface-primary rounded-lg border border-line p-5 sm:p-6">
             <p className="text-sm text-text-secondary mb-4">
               Nomad periodically checks whether it can reach the internet. By default it probes
               Cloudflare's utility endpoint with a few fallbacks. Set a custom endpoint below if your
@@ -152,8 +152,10 @@ export default function AdvancedPage(props: {
               />
             )}
 
-            <div className="flex items-end gap-3">
-              <div className="flex-1">
+            {/* One column on phones (field, error, button); from sm the button sits beside the
+                field and the error under it, so the button never drops below the field. */}
+            <div className="grid gap-x-3 gap-y-2 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="sm:col-start-1 sm:row-start-1">
                 <Input
                   name="internetStatusTestUrl"
                   label="Internet Status Test URL"
@@ -162,19 +164,31 @@ export default function AdvancedPage(props: {
                   value={internetStatusTestUrl}
                   disabled={internetStatusTestUrlEnvOverride}
                   error={Boolean(testUrlError)}
+                  aria-describedby={
+                    testUrlError
+                      ? 'internetStatusTestUrl-help internetStatusTestUrl-error'
+                      : 'internetStatusTestUrl-help'
+                  }
                   onChange={(e) => {
                     setInternetStatusTestUrl(e.target.value)
                     setTestUrlError(null)
                   }}
                 />
-                {testUrlError && <p className="text-sm text-red-600 mt-1">{testUrlError}</p>}
               </div>
+              {testUrlError && (
+                <p
+                  id="internetStatusTestUrl-error"
+                  className="text-sm text-danger-fg sm:col-start-1 sm:row-start-2"
+                >
+                  {testUrlError}
+                </p>
+              )}
               <StyledButton
                 variant="primary"
                 onClick={handleSaveTestUrl}
                 loading={updateTestUrlMutation.isPending}
                 disabled={updateTestUrlMutation.isPending || internetStatusTestUrlEnvOverride}
-                className="mb-0.5"
+                className="mb-0.5 sm:col-start-2 sm:row-start-1"
               >
                 Save
               </StyledButton>
@@ -182,15 +196,15 @@ export default function AdvancedPage(props: {
           </div>
 
           <StyledSectionHeader title="Reverse Proxy" className="mt-8 mb-4" />
-          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+          <div className="bg-surface-primary rounded-lg border border-line p-5 sm:p-6">
             <p className="text-sm text-text-secondary mb-4">
               If you reach Nomad through a reverse proxy or a local DNS name, enter the address of
               the &ldquo;Service Logs &amp; Metrics&rdquo; page here. Leave blank to use the default
               (port 9999 on this server).
             </p>
 
-            <div className="flex items-end gap-3">
-              <div className="flex-1">
+            <div className="grid gap-x-3 gap-y-2 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="sm:col-start-1 sm:row-start-1">
                 <Input
                   name="serviceLogsUrl"
                   label="Service Logs & Metrics URL"
@@ -198,21 +212,31 @@ export default function AdvancedPage(props: {
                   placeholder="https://logs.example.com"
                   value={serviceLogsUrl}
                   error={Boolean(serviceLogsUrlError)}
+                  aria-describedby={
+                    serviceLogsUrlError
+                      ? 'serviceLogsUrl-help serviceLogsUrl-error'
+                      : 'serviceLogsUrl-help'
+                  }
                   onChange={(e) => {
                     setServiceLogsUrl(e.target.value)
                     setServiceLogsUrlError(null)
                   }}
                 />
-                {serviceLogsUrlError && (
-                  <p className="text-sm text-red-600 mt-1">{serviceLogsUrlError}</p>
-                )}
               </div>
+              {serviceLogsUrlError && (
+                <p
+                  id="serviceLogsUrl-error"
+                  className="text-sm text-danger-fg sm:col-start-1 sm:row-start-2"
+                >
+                  {serviceLogsUrlError}
+                </p>
+              )}
               <StyledButton
                 variant="primary"
                 onClick={handleSaveServiceLogsUrl}
                 loading={updateServiceLogsUrlMutation.isPending}
                 disabled={updateServiceLogsUrlMutation.isPending}
-                className="mb-0.5"
+                className="mb-0.5 sm:col-start-2 sm:row-start-1"
               >
                 Save
               </StyledButton>

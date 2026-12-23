@@ -1,4 +1,5 @@
-import { Dialog, DialogBackdrop, DialogPanel } from '@headlessui/react'
+import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react'
+import { usePage } from '@inertiajs/react'
 import Chat from './index'
 import { useSystemSetting } from '~/hooks/useSystemSetting'
 import { parseBoolean } from '../../../app/utils/misc'
@@ -9,6 +10,7 @@ interface ChatModalProps {
 }
 
 export default function ChatModal({ open, onClose }: ChatModalProps) {
+  const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
   const settings = useSystemSetting({
     key: "chat.suggestionsEnabled"
   })
@@ -25,6 +27,7 @@ export default function ChatModal({ open, onClose }: ChatModalProps) {
           transition
           className="relative bg-surface-primary rounded-xl shadow-2xl w-full max-w-7xl h-[85vh] flex overflow-hidden transition-all data-[closed]:scale-95 data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200 data-[enter]:ease-out data-[leave]:ease-in"
         >
+          <DialogTitle className="sr-only">{aiAssistantName} chat</DialogTitle>
           <Chat enabled={open} isInModal onClose={onClose} suggestionsEnabled={parseBoolean(settings.data?.value)} />
         </DialogPanel>
       </div>

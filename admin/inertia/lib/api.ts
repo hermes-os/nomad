@@ -76,7 +76,7 @@ class API {
     })()
   }
 
-  async getRemoteOllamaStatus(): Promise<{ configured: boolean; connected: boolean }> {
+  async getRemoteOllamaStatus(): Promise<{ configured: boolean; connected: boolean } | undefined> {
     return catchInternal(async () => {
       const response = await this.client.get<{ configured: boolean; connected: boolean }>(
         '/ollama/remote-status'
@@ -85,7 +85,9 @@ class API {
     })()
   }
 
-  async configureRemoteOllama(remoteUrl: string | null): Promise<{ success: boolean; message: string }> {
+  async configureRemoteOllama(
+    remoteUrl: string | null
+  ): Promise<{ success: boolean; message: string } | undefined> {
     return catchInternal(async () => {
       const response = await this.client.post<{ success: boolean; message: string }>(
         '/ollama/configure-remote',
@@ -95,7 +97,7 @@ class API {
     })()
   }
 
-  async deleteModel(model: string): Promise<{ success: boolean; message: string }> {
+  async deleteModel(model: string): Promise<{ success: boolean; message: string } | undefined> {
     return catchInternal(async () => {
       const response = await this.client.delete('/ollama/models', { data: { model } })
       return response.data
@@ -116,30 +118,39 @@ class API {
     })()
   }
 
-  async downloadMapCollection(slug: string): Promise<{
-    message: string
-    slug: string
-    resources: string[] | null
-  }> {
+  async downloadMapCollection(slug: string): Promise<
+    | {
+        message: string
+        slug: string
+        resources: string[] | null
+      }
+    | undefined
+  > {
     return catchInternal(async () => {
       const response = await this.client.post('/maps/download-collection', { slug })
       return response.data
     })()
   }
 
-  async downloadModel(model: string): Promise<{ success: boolean; message: string }> {
+  async downloadModel(model: string): Promise<{ success: boolean; message: string } | undefined> {
     return catchInternal(async () => {
       const response = await this.client.post('/ollama/models', { model })
       return response.data
     })()
   }
 
-  async downloadCategoryTier(categorySlug: string, tierSlug: string): Promise<{
-    message: string
-    categorySlug: string
+  async downloadCategoryTier(
+    categorySlug: string,
     tierSlug: string
-    resources: string[] | null
-  }> {
+  ): Promise<
+    | {
+        message: string
+        categorySlug: string
+        tierSlug: string
+        resources: string[] | null
+      }
+    | undefined
+  > {
     return catchInternal(async () => {
       const response = await this.client.post('/zim/download-category-tier', { categorySlug, tierSlug })
       return response.data
@@ -166,7 +177,7 @@ class API {
     })()
   }
 
-  async deleteMapRegionFile(filename: string): Promise<{ message: string }> {
+  async deleteMapRegionFile(filename: string): Promise<{ message: string } | undefined> {
     return catchInternal(async () => {
       const response = await this.client.delete<{ message: string }>(
         `/maps/${encodeURIComponent(filename)}`
@@ -473,6 +484,7 @@ class API {
           role: 'system' | 'user' | 'assistant'
           content: string
           timestamp: string
+          sources?: ChatSource[]
         }>
       }>(`/chat/sessions/${sessionId}`)
       return response.data
@@ -985,13 +997,24 @@ class API {
     })()
   }
 
-  async startSystemUpdate() {
-    return catchInternal(async () => {
+  async startSystemUpdate(): Promise<{ success: boolean; message: string } | undefined> {
+    try {
       const response = await this.client.post<{ success: boolean; message: string }>(
         '/system/update'
       )
       return response.data
-    })()
+    } catch (error) {
+      // The server refuses with 503 (updater sidecar missing) or 409 (update already
+      // running) and puts the reason in `error`; hand it to the page instead of a
+      // generic toast.
+      if (error instanceof AxiosError && error.response?.data) {
+        const body = error.response.data as { error?: string; message?: string }
+        const message = body.error || body.message
+        if (message) return { success: false, message }
+      }
+      console.error('Error starting system update:', error)
+      return undefined
+    }
   }
 
   async submitBenchmark(benchmark_id: string, anonymous: boolean) {

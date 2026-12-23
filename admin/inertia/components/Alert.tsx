@@ -14,6 +14,57 @@ export type AlertProps = React.HTMLAttributes<HTMLDivElement> & {
   buttonProps?: StyledButtonProps
 }
 
+type Tone = {
+  icon: DynamicIconName
+  /** Standard variant: the status tint with its edge colour. */
+  soft: string
+  /** Bordered variant: the edge colour on the card surface. */
+  edge: string
+  /** Solid variant: the filled banner (text is on-accent). */
+  solid: string
+  /** Title, message and icon on a tint or on the card surface. */
+  text: string
+}
+
+// Status quads from tokens.css; every class is written out so Tailwind sees it.
+const TONES: Record<AlertProps['type'], Tone> = {
+  'warning': {
+    icon: 'IconAlertTriangle',
+    soft: 'bg-warning-bg border-warning-border',
+    edge: 'border-warning-solid',
+    solid: 'bg-warning-solid border-warning-solid-hover',
+    text: 'text-warning-fg',
+  },
+  'error': {
+    icon: 'IconXboxX',
+    soft: 'bg-danger-bg border-danger-border',
+    edge: 'border-danger-solid',
+    solid: 'bg-danger-solid border-danger-solid-hover',
+    text: 'text-danger-fg',
+  },
+  'success': {
+    icon: 'IconCircleCheck',
+    soft: 'bg-success-bg border-success-border',
+    edge: 'border-success-solid',
+    solid: 'bg-success-solid border-success-solid-hover',
+    text: 'text-success-fg',
+  },
+  'info': {
+    icon: 'IconInfoCircle',
+    soft: 'bg-info-bg border-info-border',
+    edge: 'border-line-strong',
+    solid: 'bg-accent border-accent-hover',
+    text: 'text-info-fg',
+  },
+  'info-inverted': {
+    icon: 'IconInfoCircle',
+    soft: 'bg-info-bg border-info-border',
+    edge: 'border-info-solid',
+    solid: 'bg-info-solid border-info-solid-hover',
+    text: 'text-info-fg',
+  },
+}
+
 export default function Alert({
   title,
   message,
@@ -26,156 +77,35 @@ export default function Alert({
   buttonProps,
   ...props
 }: AlertProps) {
-  const getDefaultIcon = (): DynamicIconName => {
-    switch (type) {
-      case 'warning':
-        return 'IconAlertTriangle'
-      case 'error':
-        return 'IconXboxX'
-      case 'success':
-        return 'IconCircleCheck'
-      case 'info':
-        return 'IconInfoCircle'
-      default:
-        return 'IconInfoCircle'
-    }
-  }
+  const tone = TONES[type] ?? TONES.info
+  const isSolid = variant === 'solid'
+  const textColor = isSolid ? 'text-on-accent' : tone.text
 
-  const getIconColor = () => {
-    if (variant === 'solid') return 'text-white'
-    switch (type) {
-      case 'warning':
-        return 'text-desert-orange'
-      case 'error':
-        return 'text-desert-red'
-      case 'success':
-        return 'text-desert-olive'
-      case 'info':
-        return 'text-desert-stone'
-      default:
-        return 'text-desert-stone'
-    }
-  }
-
-  const getVariantStyles = () => {
-    const baseStyles = 'rounded-lg transition-all duration-200'
-    const variantStyles: string[] = []
-
-    switch (variant) {
-      case 'bordered':
-        variantStyles.push(
-          type === 'warning'
-            ? 'border-desert-orange'
-            : type === 'error'
-              ? 'border-desert-red'
-              : type === 'success'
-                ? 'border-desert-olive'
-                : type === 'info'
-                  ? 'border-desert-stone'
-                  : type === 'info-inverted'
-                    ? 'border-desert-tan'
-                  : ''
-        )
-        return classNames(baseStyles, 'border-2 bg-desert-white shadow-md', ...variantStyles)
-      case 'solid':
-        variantStyles.push(
-          type === 'warning'
-            ? 'bg-desert-orange text-white border border-desert-orange-dark'
-            : type === 'error'
-              ? 'bg-desert-red text-white border border-desert-red-dark'
-              : type === 'success'
-                ? 'bg-desert-olive text-white border border-desert-olive-dark'
-                : type === 'info'
-                  ? 'bg-desert-green text-white border border-desert-green-dark'
-                  : type === 'info-inverted'
-                    ? 'bg-desert-tan text-white border border-desert-tan-dark'
-                  : ''
-        )
-        return classNames(baseStyles, 'shadow-lg', ...variantStyles)
-      default:
-        variantStyles.push(
-          type === 'warning'
-            ? 'bg-desert-orange-lighter bg-opacity-20 border-desert-orange-light'
-            : type === 'error'
-              ? 'bg-desert-red-lighter bg-opacity-20 border-desert-red-light'
-              : type === 'success'
-                ? 'bg-desert-olive-lighter bg-opacity-20 border-desert-olive-light'
-                : type === 'info'
-                  ? 'bg-desert-green bg-opacity-20 border-desert-green-light'
-                  : type === 'info-inverted'
-                  ? 'bg-desert-tan bg-opacity-20 border-desert-tan-light'
-                  : ''
-        )
-        return classNames(baseStyles, 'border-l-4 border-y border-r shadow-sm', ...variantStyles)
-    }
-  }
-
-  const getTitleColor = () => {
-    if (variant === 'solid') return 'text-white'
-
-    switch (type) {
-      case 'warning':
-        return 'text-desert-orange-dark'
-      case 'error':
-        return 'text-desert-red-dark'
-      case 'success':
-        return 'text-desert-olive-dark'
-      case 'info':
-        return 'text-desert-stone-dark'
-      case 'info-inverted':
-        return 'text-desert-tan-dark'
-      default:
-        return 'text-desert-stone-dark'
-    }
-  }
-
-  const getMessageColor = () => {
-    if (variant === 'solid') return 'text-white text-opacity-90'
-
-    switch (type) {
-      case 'warning':
-        return 'text-desert-orange-dark text-opacity-80'
-      case 'error':
-        return 'text-desert-red-dark text-opacity-80'
-      case 'success':
-        return 'text-desert-olive-dark text-opacity-80'
-      case 'info':
-        return 'text-desert-stone-dark text-opacity-80'
-      default:
-        return 'text-desert-stone-dark text-opacity-80'
-    }
-  }
-
-  const getCloseButtonStyles = () => {
-    if (variant === 'solid') {
-      return 'text-white hover:text-white hover:bg-black hover:bg-opacity-20'
-    }
-
-    switch (type) {
-      case 'warning':
-        return 'text-desert-orange hover:text-desert-orange-dark hover:bg-desert-orange-lighter hover:bg-opacity-30'
-      case 'error':
-        return 'text-desert-red hover:text-desert-red-dark hover:bg-desert-red-lighter hover:bg-opacity-30'
-      case 'success':
-        return 'text-desert-olive hover:text-desert-olive-dark hover:bg-desert-olive-lighter hover:bg-opacity-30'
-      case 'info':
-        return 'text-desert-stone hover:text-desert-stone-dark hover:bg-desert-stone-lighter hover:bg-opacity-30'
-      default:
-        return 'text-desert-stone hover:text-desert-stone-dark hover:bg-desert-stone-lighter hover:bg-opacity-30'
-    }
-  }
+  const surface =
+    variant === 'solid'
+      ? classNames('border', tone.solid)
+      : variant === 'bordered'
+        ? classNames('border bg-surface', tone.edge)
+        : classNames('border-l-4 border-y border-r', tone.soft)
 
   return (
-    <div {...props} className={classNames(getVariantStyles(), 'p-5', props.className)} role="alert">
-      <div className="flex gap-4 items-center">
+    <div
+      role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
+      {...props}
+      className={classNames('rounded-lg p-5', surface, props.className)}
+    >
+      {/* Below sm a button wraps under the text, lined up with it, instead of squeezing it. */}
+      <div className="flex flex-wrap gap-4 items-center sm:flex-nowrap">
         <div className="flex-shrink-0 mt-0.5">
-          <DynamicIcon icon={icon || getDefaultIcon()} className={classNames(getIconColor(), 'size-6')} />
+          <DynamicIcon icon={icon || tone.icon} size={24} className={textColor} />
         </div>
 
-        <div className="flex-1 min-w-0">
-          <h3 className={classNames('text-base font-semibold leading-tight', getTitleColor())}>{title}</h3>
+        <div className="min-w-0 grow basis-48">
+          <h3 className={classNames('text-base font-semibold leading-tight', textColor)}>
+            {title}
+          </h3>
           {message && (
-            <div className={classNames('mt-2 text-sm leading-relaxed', getMessageColor())}>
+            <div className={classNames('mt-2 text-sm leading-relaxed', textColor)}>
               <p>{message}</p>
             </div>
           )}
@@ -183,7 +113,7 @@ export default function Alert({
         </div>
 
         {buttonProps && (
-          <div className="flex-shrink-0 ml-auto">
+          <div className="ml-10 flex-shrink-0 sm:ml-auto">
             <StyledButton {...buttonProps} />
           </div>
         )}
@@ -193,17 +123,13 @@ export default function Alert({
             type="button"
             onClick={onDismiss}
             className={classNames(
-              'flex-shrink-0 rounded-lg p-1.5 transition-all duration-200',
-              getCloseButtonStyles(),
-              'focus:outline-none focus:ring-2 focus:ring-offset-1',
-              type === 'warning' ? 'focus:ring-desert-orange' : '',
-              type === 'error' ? 'focus:ring-desert-red' : '',
-              type === 'success' ? 'focus:ring-desert-olive' : '',
-              type === 'info' ? 'focus:ring-desert-stone' : ''
+              'flex-shrink-0 rounded-lg p-1.5 transition-colors duration-150 focus-visible:focus-ring',
+              textColor,
+              isSolid ? 'hover:bg-black/20' : 'hover:bg-ink/10'
             )}
             aria-label="Dismiss alert"
           >
-            <DynamicIcon icon="IconX" className="size-4" />
+            <DynamicIcon icon="IconX" size={16} />
           </button>
         )}
       </div>

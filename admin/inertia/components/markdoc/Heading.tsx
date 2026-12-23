@@ -11,12 +11,13 @@ export function Heading({
 }) {
   const Component = `h${level}` as keyof JSX.IntrinsicElements
   const styles: Record<number, string> = {
-    1: 'text-3xl font-bold text-desert-green-darker pb-3 mb-6 mt-2 border-b-2 border-desert-orange',
-    2: 'text-2xl font-bold text-desert-green-dark pb-2 mb-5 mt-10 border-b border-desert-tan-lighter',
-    3: 'text-xl font-semibold text-desert-green-dark mb-3 mt-8',
-    4: 'text-lg font-semibold text-desert-green mb-2 mt-6',
-    5: 'text-base font-semibold text-desert-green mb-2 mt-5',
-    6: 'text-sm font-semibold text-desert-green mb-2 mt-4',
+    // The page title matches the app's other page titles; sections step down from it.
+    1: 'text-2xl font-semibold tracking-[-0.01em] text-ink pb-3 mb-6 mt-2 border-b border-line',
+    2: 'text-xl font-semibold text-ink mb-4 mt-10',
+    3: 'text-lg font-semibold text-ink mb-3 mt-8',
+    4: 'text-base font-semibold text-ink mb-2 mt-6',
+    5: 'text-base font-semibold text-ink-2 mb-2 mt-5',
+    6: 'text-sm font-semibold text-ink-2 mb-2 mt-4',
   }
 
   return (

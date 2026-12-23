@@ -24,7 +24,7 @@ npm --prefix admin ci            # first run only
 npm --prefix admin test          # export admin/.env.example values first; never commit admin/.env
                                  # needs Redis and MySQL on the .env.example ports, with the nomad database migrated
 npm --prefix admin run lint
-npm --prefix admin run typecheck
+npm --prefix admin run typecheck # server, then the React client in inertia/ (typecheck:client)
 npm --prefix admin run build
 ```
 

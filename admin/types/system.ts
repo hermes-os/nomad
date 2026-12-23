@@ -88,7 +88,16 @@ export type NomadDiskInfo = {
 }
 
 export type SystemUpdateStatus = {
-  stage: 'idle' | 'starting' | 'pulling' | 'pulled' | 'recreating' | 'complete' | 'error'
+  // The stages install/sidecar-updater/update-watcher.sh writes to its status file.
+  stage:
+    | 'idle'
+    | 'starting'
+    | 'pulling'
+    | 'pulled'
+    | 'recreating'
+    | 'pruning'
+    | 'complete'
+    | 'error'
   progress: number
   message: string
   timestamp: string

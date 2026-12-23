@@ -20,8 +20,6 @@ import {
   IconArrowsSort,
   IconChevronDown,
   IconChevronRight,
-  IconDownload,
-  IconEye,
   IconSortAscending,
   IconSortDescending,
   IconX,
@@ -34,6 +32,7 @@ import CollectionsManager from './CollectionsManager'
 import { KB_COLLECTIONS } from '../../../constants/kb_collections'
 import CollectionCombobox from './CollectionCombobox'
 import Switch from '~/components/inputs/Switch'
+import { KB_COLLECTIONS_KEY, useKnowledgeCollections } from './knowledge_collections'
 
 interface KnowledgeBaseModalProps {
   aiAssistantName?: string
@@ -234,11 +233,7 @@ export default function KnowledgeBaseModal({
     select: (data) => data || [],
   })
 
-  const { data: knownCollections = [] } = useQuery({
-    queryKey: ['kbCollections'],
-    queryFn: () => api.getKnowledgeCollections(),
-    select: (data) => data?.collections ?? [],
-  })
+  const { collections: knownCollections } = useKnowledgeCollections()
 
   const comboboxOptions = useMemo(() => {
     return Array.from(new Set([...KB_COLLECTIONS, ...knownCollections])).sort()
@@ -297,7 +292,7 @@ export default function KnowledgeBaseModal({
     onSuccess: (data) => {
       addNotification({ type: 'success', message: data?.message || 'Collection updated.' })
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
-      queryClient.invalidateQueries({ queryKey: ['kbCollections'] })
+      queryClient.invalidateQueries({ queryKey: [KB_COLLECTIONS_KEY] })
     },
     onError: (error: any) => {
       addNotification({ type: 'error', message: error?.message || 'Failed to update collection.' })

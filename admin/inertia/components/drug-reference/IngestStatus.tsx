@@ -56,20 +56,21 @@ function PhaseBlock({
   const running = state === 'running'
   const completed = state === 'completed'
   const failed = state === 'failed'
+  // Status colours from the theme tokens, so each stays readable in the dark theme too.
   const accent = failed
-    ? 'text-red-700'
+    ? 'text-danger-fg'
     : completed
-      ? 'text-green-700'
+      ? 'text-success-fg'
       : running
         ? accentRunning
         : 'text-text-secondary'
   const barColor = failed
-    ? 'bg-red-500'
+    ? 'bg-danger-solid'
     : completed
-      ? 'bg-green-500'
+      ? 'bg-success-solid'
       : running
-        ? accentRunning.replace('text-', 'bg-')
-        : 'bg-surface-elevated'
+        ? 'bg-accent'
+        : 'bg-surface-2'
 
   return (
     <div className="space-y-1">
@@ -90,7 +91,7 @@ function PhaseBlock({
       )}
 
       {(running || completed || failed) && (
-        <div className="w-full bg-surface-elevated rounded-full h-2 overflow-hidden">
+        <div className="w-full bg-surface-2 rounded-full h-2 overflow-hidden">
           <div
             className={`h-2 rounded-full transition-all duration-500 ${barColor}`}
             style={{ width: `${failed ? 100 : pct}%` }}
@@ -101,7 +102,7 @@ function PhaseBlock({
       {timing}
 
       {failed && failedReason && (
-        <p className="text-xs text-red-600 font-mono break-words bg-red-50 rounded px-2 py-1">
+        <p className="text-xs text-danger-fg font-mono break-words bg-danger-bg rounded px-2 py-1">
           {failedReason}
         </p>
       )}
@@ -232,7 +233,7 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
         state={download.state}
         pct={dlPct}
         explainer={downloadExplainer(download)}
-        accentRunning="text-blue-700"
+        accentRunning="text-accent-ink"
         timing={downloadTiming}
         failedReason={download.failedReason}
       />
@@ -243,7 +244,7 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
         state={ingest.state}
         pct={ingPct}
         explainer={ingestExplainer(ingest, status.rowCount)}
-        accentRunning="text-indigo-700"
+        accentRunning="text-accent-ink"
         counterLeft={
           ingest.state === 'running' || ingest.state === 'completed' ? (
             <span>

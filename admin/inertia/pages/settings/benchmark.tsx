@@ -7,6 +7,7 @@ import InfoCard from '~/components/systeminfo/InfoCard'
 import Alert from '~/components/Alert'
 import StyledButton from '~/components/StyledButton'
 import InfoTooltip from '~/components/InfoTooltip'
+import StyledSectionHeader from '~/components/StyledSectionHeader'
 import BuilderTagSelector from '~/components/BuilderTagSelector'
 import {
   IconRobot,
@@ -36,7 +37,7 @@ export default function BenchmarkPage(props: {
 }) {
   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
   const queryClient = useQueryClient()
-  const aiInstalled = useServiceInstalledStatus(SERVICE_NAMES.OLLAMA)
+  const { isInstalled: aiInstalled } = useServiceInstalledStatus(SERVICE_NAMES.OLLAMA)
   const [isRunning, setIsRunning] = useState(props.benchmark.status !== 'idle')
   const [revealing, setRevealing] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -215,9 +216,9 @@ export default function BenchmarkPage(props: {
     <SettingsLayout>
       <Head title="System Benchmark" />
       <div className="xl:pl-72 w-full">
-        <main className="px-6 lg:px-12 py-6 lg:py-8">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="mb-8">
-            <h1 className="text-4xl font-bold text-desert-green mb-2">System Benchmark</h1>
+            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">System Benchmark</h1>
             <p className="text-desert-stone-dark">
               Measure your server's performance and compare with the Nomad community
             </p>
@@ -225,10 +226,7 @@ export default function BenchmarkPage(props: {
 
           {/* Run Benchmark Section */}
           <section className="mb-12">
-            <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-              <div className="w-1 h-6 bg-desert-green" />
-              Run Benchmark
-            </h2>
+            <StyledSectionHeader title="Run Benchmark" />
 
             {isRunning ? (
               <BenchmarkRunView run={run} />
@@ -241,7 +239,7 @@ export default function BenchmarkPage(props: {
                 return ready ? (
                   <ScoreReveal result={latestResult} onDone={() => setRevealing(false)} />
                 ) : (
-                  <div className="bg-desert-white rounded-lg p-8 border border-desert-stone-light shadow-sm">
+                  <div className="bg-desert-white rounded-lg p-8 border border-line">
                     <div className="flex items-center justify-center gap-3 text-desert-green animate-pulse">
                       <div className="animate-spin h-6 w-6 border-2 border-desert-green border-t-transparent rounded-full" />
                       <span className="text-lg font-medium">Compiling report...</span>
@@ -250,7 +248,7 @@ export default function BenchmarkPage(props: {
                 )
               })()
             ) : (
-              <div className="bg-desert-white rounded-lg p-8 border border-desert-stone-light shadow-sm">
+              <div className="bg-desert-white rounded-lg p-8 border border-line">
                 <div className="space-y-6">
                   {errorMsg && (
                     <Alert
@@ -315,11 +313,11 @@ export default function BenchmarkPage(props: {
                   </div>
                   {!aiInstalled && (
                     <p className="text-sm text-desert-stone-dark">
-                      <span className="text-amber-600">Note:</span> {aiAssistantName} is not
+                      <span className="font-medium text-warning-fg">Note:</span> {aiAssistantName} is not
                       installed.
                       <Link
                         href="/settings/apps"
-                        className="text-desert-green hover:underline ml-1"
+                        className="text-link underline underline-offset-2 hover:text-ink ml-1"
                       >
                         Install it
                       </Link>{' '}
@@ -335,17 +333,20 @@ export default function BenchmarkPage(props: {
           {latestResult && (
             <>
               <section className="mb-12">
-                <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-                  <div className="w-1 h-6 bg-desert-green" />
-                  {scoreInfo?.label ?? 'Nomad Score'}
-                  {scoreInfo?.isPartial && (
-                    <span className="ml-1 px-2 py-0.5 rounded-full bg-desert-stone-light text-desert-stone-dark text-xs font-semibold uppercase tracking-wide">
-                      Partial
-                    </span>
-                  )}
-                </h2>
+                <StyledSectionHeader
+                  title={
+                    <>
+                      {scoreInfo?.label ?? 'Nomad Score'}
+                      {scoreInfo?.isPartial && (
+                        <span className="ml-1 px-2 py-0.5 rounded-full bg-surface-2 text-ink-2 text-xs font-medium">
+                          Partial
+                        </span>
+                      )}
+                    </>
+                  }
+                />
 
-                <div className="bg-desert-white rounded-lg p-8 border border-desert-stone-light shadow-sm">
+                <div className="bg-desert-white rounded-lg p-8 border border-line">
                   <div className="flex flex-col md:flex-row items-center gap-8">
                     <div className="shrink-0">
                       <CircularGauge
@@ -390,7 +391,7 @@ export default function BenchmarkPage(props: {
                               {latestResult.nomad_score.toFixed(1)}
                             </div>
                         {scoreInfo?.isPartial && (
-                          <span className="px-2 py-1 rounded-md bg-desert-stone-light text-desert-stone-dark text-xs font-semibold uppercase tracking-wide">
+                          <span className="px-2 py-1 rounded-md bg-surface-2 text-ink-2 text-xs font-medium">
                             Partial
                           </span>
                         )}
@@ -498,13 +499,10 @@ export default function BenchmarkPage(props: {
               </section>
 
               <section className="mb-12">
-                <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-                  <div className="w-1 h-6 bg-desert-green" />
-                  System Performance
-                </h2>
+                <StyledSectionHeader title="System Performance" />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm">
+                  <div className="bg-desert-white rounded-lg p-6 border border-line">
                     <CircularGauge
                       value={latestResult.cpu_score * 100}
                       label="CPU"
@@ -513,7 +511,7 @@ export default function BenchmarkPage(props: {
                       icon={<IconCpu className="w-6 h-6" />}
                     />
                   </div>
-                  <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm">
+                  <div className="bg-desert-white rounded-lg p-6 border border-line">
                     <CircularGauge
                       value={latestResult.memory_score * 100}
                       label="Memory"
@@ -522,7 +520,7 @@ export default function BenchmarkPage(props: {
                       icon={<IconDatabase className="w-6 h-6" />}
                     />
                   </div>
-                  <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm">
+                  <div className="bg-desert-white rounded-lg p-6 border border-line">
                     <CircularGauge
                       value={latestResult.disk_read_score * 100}
                       label="Disk Read"
@@ -531,7 +529,7 @@ export default function BenchmarkPage(props: {
                       icon={<IconServer className="w-6 h-6" />}
                     />
                   </div>
-                  <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm">
+                  <div className="bg-desert-white rounded-lg p-6 border border-line">
                     <CircularGauge
                       value={latestResult.disk_write_score * 100}
                       label="Disk Write"
@@ -545,14 +543,11 @@ export default function BenchmarkPage(props: {
 
               {/* AI Performance Section */}
               <section className="mb-12">
-                <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-                  <div className="w-1 h-6 bg-desert-green" />
-                  AI Performance
-                </h2>
+                <StyledSectionHeader title="AI Performance" />
 
                 {latestResult.ai_tokens_per_second ? (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm">
+                    <div className="bg-desert-white rounded-lg p-6 border border-line">
                       <CircularGauge
                         value={getAIScore(latestResult.ai_tokens_per_second)}
                         label="AI Score"
@@ -561,7 +556,7 @@ export default function BenchmarkPage(props: {
                         icon={<IconRobot className="w-6 h-6" />}
                       />
                     </div>
-                    <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm flex items-center justify-center">
+                    <div className="bg-desert-white rounded-lg p-6 border border-line flex items-center justify-center">
                       <div className="flex items-center gap-4">
                         <IconRobot className="w-10 h-10 text-desert-green" />
                         <div>
@@ -575,7 +570,7 @@ export default function BenchmarkPage(props: {
                         </div>
                       </div>
                     </div>
-                    <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm flex items-center justify-center">
+                    <div className="bg-desert-white rounded-lg p-6 border border-line flex items-center justify-center">
                       <div className="flex items-center gap-4">
                         <IconRobot className="w-10 h-10 text-desert-green" />
                         <div>
@@ -591,7 +586,7 @@ export default function BenchmarkPage(props: {
                     </div>
                   </div>
                 ) : (
-                  <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm">
+                  <div className="bg-desert-white rounded-lg p-6 border border-line">
                     <div className="text-center text-desert-stone-dark">
                       <IconRobot className="w-12 h-12 mx-auto mb-3 opacity-40" />
                       <p className="font-medium">No AI Benchmark Data</p>
@@ -605,10 +600,7 @@ export default function BenchmarkPage(props: {
               </section>
 
               <section className="mb-12">
-                <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-                  <div className="w-1 h-6 bg-desert-green" />
-                  Hardware Information
-                </h2>
+                <StyledSectionHeader title="Hardware Information" />
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <InfoCard
@@ -635,12 +627,9 @@ export default function BenchmarkPage(props: {
               </section>
 
               <section>
-                <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-                  <div className="w-1 h-6 bg-desert-green" />
-                  Benchmark Details
-                </h2>
+                <StyledSectionHeader title="Benchmark Details" />
 
-                <div className="bg-desert-white rounded-lg border border-desert-stone-light shadow-sm overflow-hidden">
+                <div className="bg-desert-white rounded-lg border border-line overflow-hidden">
                   {/* Summary row - always visible */}
                   <button
                     onClick={() => setShowDetails(!showDetails)}
@@ -683,7 +672,7 @@ export default function BenchmarkPage(props: {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         {/* Raw Scores */}
                         <div>
-                          <h4 className="font-semibold text-desert-green mb-3">Raw Scores</h4>
+                          <h4 className="font-semibold text-ink mb-3">Raw Scores</h4>
                           <div className="space-y-2 text-sm">
                             <div className="flex justify-between">
                               <span className="text-desert-stone-dark">CPU Score</span>
@@ -732,7 +721,7 @@ export default function BenchmarkPage(props: {
 
                         {/* Benchmark Info */}
                         <div>
-                          <h4 className="font-semibold text-desert-green mb-3">Benchmark Info</h4>
+                          <h4 className="font-semibold text-ink mb-3">Benchmark Info</h4>
                           <div className="space-y-2 text-sm">
                             <div className="flex justify-between">
                               <span className="text-desert-stone-dark">Full Benchmark ID</span>
@@ -784,7 +773,7 @@ export default function BenchmarkPage(props: {
                       {latestResult.cpu_events_multi != null && (
                         <div className="mt-6 pt-6 border-t border-desert-stone-light grid grid-cols-1 md:grid-cols-2 gap-6">
                           <div>
-                            <h4 className="font-semibold text-desert-green mb-3">
+                            <h4 className="font-semibold text-ink mb-3">
                               Measured Performance (v2)
                             </h4>
                             <div className="space-y-2 text-sm">
@@ -830,7 +819,7 @@ export default function BenchmarkPage(props: {
                           </div>
 
                           <div>
-                            <h4 className="font-semibold text-desert-green mb-3">Environment</h4>
+                            <h4 className="font-semibold text-ink mb-3">Environment</h4>
                             <div className="space-y-2 text-sm">
                               <div className="flex justify-between">
                                 <span className="text-desert-stone-dark">Run environment</span>
@@ -882,12 +871,9 @@ export default function BenchmarkPage(props: {
               {/* Benchmark History */}
               {benchmarkHistory && benchmarkHistory.length > 1 && (
                 <section className="mb-12">
-                  <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-                    <div className="w-1 h-6 bg-desert-green" />
-                    Benchmark History
-                  </h2>
+                  <StyledSectionHeader title="Benchmark History" />
 
-                  <div className="bg-desert-white rounded-lg border border-desert-stone-light shadow-sm overflow-hidden">
+                  <div className="bg-desert-white rounded-lg border border-line overflow-hidden">
                     <button
                       onClick={() => setShowHistory(!showHistory)}
                       className="w-full p-4 flex items-center justify-between hover:bg-desert-stone-lighter/30 transition-colors"

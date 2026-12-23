@@ -1,6 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import AppLayout from '~/layouts/AppLayout'
 import StyledButton from '~/components/StyledButton'
 import api from '~/lib/api'
@@ -23,6 +23,7 @@ import classNames from 'classnames'
 import type { CategoryWithStatus, SpecTier, SpecResource } from '../../../types/collections'
 import { resolveTierResources } from '~/lib/collections'
 import { SERVICE_NAMES } from '../../../constants/service_names'
+import { sendSetupRequests, type SetupFailure, type SetupRequest } from './setup_results'
 
 // Capability definitions - maps user-friendly categories to services
 interface Capability {
@@ -126,6 +127,13 @@ export default function EasySetupWizard(props: {
   // policy and doesn't ask again.
   const [ingestPolicy, setIngestPolicy] = useState<'Always' | 'Manual'>('Manual')
   const [isProcessing, setIsProcessing] = useState(false)
+  // Requests from the last Complete Setup attempt that the appliance refused or that
+  // failed; shown on the review step so the user knows what to retry.
+  const [setupFailures, setSetupFailures] = useState<SetupFailure[]>([])
+  const setupFailuresRef = useRef<HTMLDivElement>(null)
+  // Keys of the requests the appliance accepted on an earlier press of Complete
+  // Setup; pressing it again sends only the rest (see sendSetupRequests).
+  const acceptedSetupRequestsRef = useRef(new Set<string>())
   const [remoteOllamaEnabled, setRemoteOllamaEnabled] = useState(
     () => !!props.system.remoteOllamaUrl
   )
@@ -373,6 +381,7 @@ export default function EasySetupWizard(props: {
   const handleBack = () => {
     const prev = [...activeSteps].reverse().find((s) => s < currentStep)
     if (prev !== undefined) setCurrentStep(prev)
+    setSetupFailures([])
   }
 
   const handleFinish = async () => {
@@ -385,6 +394,7 @@ export default function EasySetupWizard(props: {
     }
 
     setIsProcessing(true)
+    setSetupFailures([])
 
     try {
       // Persist the auto-index policy choice before kicking off downloads so
@@ -414,33 +424,67 @@ export default function EasySetupWizard(props: {
         }
       }
 
-      // All of these ops don't actually wait for completion, they just kick off the process, so we can run them in parallel without awaiting each one sequentially
+      // None of these requests waits for the work to finish; each only kicks it off,
+      // so they run in parallel (installs first, then downloads). None of them throws
+      // for an ordinary failure either (see setup_results.ts), so every result is
+      // read and the wizard only moves on once everything was accepted. Requests
+      // accepted on an earlier press are not sent again.
+
       // Exclude Ollama from local install when using remote mode
       const servicesToInstall = remoteOllamaEnabled
         ? selectedServices.filter((s) => s !== SERVICE_NAMES.OLLAMA)
         : selectedServices
-      const installPromises = servicesToInstall.map((serviceName) => api.installService(serviceName))
+      const installs: SetupRequest[] = servicesToInstall.map((serviceName) => ({
+        key: `install:${serviceName}`,
+        item: `Install ${CORE_CAPABILITIES.find((cap) => cap.services.includes(serviceName))?.name ?? serviceName}`,
+        run: () => api.installService(serviceName),
+      }))
 
-      await Promise.all(installPromises)
+      // Download collections, category tiers, creator packs, AI models and Wikipedia
+      const downloads: SetupRequest[] = [
+        ...selectedMapCollections.map((slug) => ({
+          key: `map:${slug}`,
+          item: `Map region: ${mapCollections?.find((c) => c.slug === slug)?.name ?? slug}`,
+          run: () => api.downloadMapCollection(slug),
+        })),
+        ...Array.from(selectedTiers, ([categorySlug, tier]) => ({
+          key: `tier:${categorySlug}:${tier.slug}`,
+          item: `Content: ${categories?.find((c) => c.slug === categorySlug)?.name ?? categorySlug} - ${tier.name}`,
+          run: () => api.downloadCategoryTier(categorySlug, tier.slug),
+        })),
+        ...selectedCreatorPacks.map((id) => ({
+          key: `pack:${id}`,
+          item: `Creator pack: ${creatorPacks.find((p) => p.id === id)?.name ?? id}`,
+          run: () => api.installCreatorPack(id),
+        })),
+        ...selectedAiModels.map((modelName) => ({
+          key: `model:${modelName}`,
+          item: `AI model: ${modelName}`,
+          run: () => api.downloadModel(modelName),
+        })),
+      ]
+      if (selectedWikipedia && selectedWikipedia !== wikipediaState?.currentSelection?.optionId) {
+        const optionId = selectedWikipedia
+        downloads.push({
+          key: `wikipedia:${optionId}`,
+          item: `Wikipedia: ${wikipediaState?.options.find((o) => o.id === optionId)?.name ?? optionId}`,
+          run: () => api.selectWikipedia(optionId),
+        })
+      }
 
-      // Download collections, category tiers, and AI models
-      const categoryTierPromises: Promise<any>[] = []
-      selectedTiers.forEach((tier, categorySlug) => {
-        categoryTierPromises.push(api.downloadCategoryTier(categorySlug, tier.slug))
-      })
-
-      const downloadPromises = [
-        ...selectedMapCollections.map((slug) => api.downloadMapCollection(slug)),
-        ...categoryTierPromises,
-        ...selectedCreatorPacks.map((id) => api.installCreatorPack(id)),
-        ...selectedAiModels.map((modelName) => api.downloadModel(modelName)),
+      const accepted = acceptedSetupRequestsRef.current
+      const failures = [
+        ...(await sendSetupRequests(installs, accepted)),
+        ...(await sendSetupRequests(downloads, accepted)),
       ]
 
-      await Promise.all(downloadPromises)
-
-      // Select Wikipedia option if one was chosen
-      if (selectedWikipedia && selectedWikipedia !== wikipediaState?.currentSelection?.optionId) {
-        await api.selectWikipedia(selectedWikipedia)
+      if (failures.length > 0) {
+        setSetupFailures(failures)
+        addNotification({
+          type: 'error',
+          message: `${failures.length} setup ${failures.length === 1 ? 'request was' : 'requests were'} not accepted. See the review step for details.`,
+        })
+        return
       }
 
       addNotification({
@@ -473,6 +517,14 @@ export default function EasySetupWizard(props: {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [currentStep])
 
+  // Complete Setup sits at the bottom of a long review step, and the failures are
+  // listed at its top: bring them into view.
+  useEffect(() => {
+    if (setupFailures.length > 0) {
+      setupFailuresRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [setupFailures])
+
   // Refresh manifests on mount to ensure we have latest data
   useEffect(() => {
     if (!refreshManifests.isPending) {
@@ -504,22 +556,39 @@ export default function EasySetupWizard(props: {
       label: STEP_LABELS[step],
       displayNumber: idx + 1,
     }))
+    const current = steps.find((s) => s.step === currentStep)
 
+    // Below lg the rail would stack into one row per step, so phones and tablets get one line
+    // and a progress rule instead.
     return (
       <nav aria-label="Progress" className="px-6 pt-6">
+        {current && (
+          <div className="lg:hidden">
+            <p className="text-sm text-ink-2">
+              Step {current.displayNumber} of {steps.length}:{' '}
+              <span className="font-medium text-ink">{current.label}</span>
+            </p>
+            <div className="mt-2 h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
+              <div
+                className="h-full rounded-full bg-accent"
+                style={{ width: `${(current.displayNumber / steps.length) * 100}%` }}
+              />
+            </div>
+          </div>
+        )}
         <ol
           role="list"
-          className="divide-y divide-border-default rounded-md md:flex md:divide-y-0 md:justify-between border border-desert-green"
+          className="hidden divide-y divide-border-default rounded-md lg:flex md:divide-y-0 md:justify-between border border-line"
         >
           {steps.map((step, stepIdx) => (
             <li key={step.step} className="relative md:flex-1 md:flex md:justify-center">
               {currentStep > step.step ? (
                 <div className="group flex w-full items-center md:justify-center">
                   <span className="flex items-center px-6 py-2 text-sm font-medium">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-desert-green">
-                      <IconCheck aria-hidden="true" className="size-6 text-white" />
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-desert-green">
+                      <IconCheck aria-hidden="true" className="size-5 text-white" />
                     </span>
-                    <span className="ml-4 text-lg font-medium text-text-primary">{step.label}</span>
+                    <span className="ml-3 text-sm font-medium text-text-primary">{step.label}</span>
                   </span>
                 </div>
               ) : currentStep === step.step ? (
@@ -527,18 +596,18 @@ export default function EasySetupWizard(props: {
                   aria-current="step"
                   className="flex items-center px-6 py-2 text-sm font-medium md:justify-center"
                 >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-desert-green border-2 border-desert-green">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-desert-green border-2 border-desert-green">
                     <span className="text-white">{step.displayNumber}</span>
                   </span>
-                  <span className="ml-4 text-lg font-medium text-desert-green">{step.label}</span>
+                  <span className="ml-3 text-sm font-semibold text-desert-green">{step.label}</span>
                 </div>
               ) : (
                 <div className="group flex items-center md:justify-center">
                   <span className="flex items-center px-6 py-2 text-sm font-medium">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-border-default">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border-2 border-border-default">
                       <span className="text-text-muted">{step.displayNumber}</span>
                     </span>
-                    <span className="ml-4 text-lg font-medium text-text-muted">{step.label}</span>
+                    <span className="ml-3 text-sm font-medium text-text-muted">{step.label}</span>
                   </span>
                 </div>
               )}
@@ -643,71 +712,45 @@ export default function EasySetupWizard(props: {
     // Determine visual state: installed (locked), selected (user chose it), or default
     const isChecked = installed || selected
 
+    // The name is a toggle button stretched over the card, so the card works from the
+    // keyboard as well as by clicking anywhere on it.
     return (
       <div
         key={capability.id}
-        onClick={() => toggleCapability(capability)}
         className={classNames(
-          'p-6 rounded-lg border-2 transition-all',
-          installed
-            ? 'border-desert-green bg-desert-green/20 cursor-default'
-            : selected
-              ? 'border-desert-green bg-desert-green shadow-md cursor-pointer'
-              : 'border-desert-stone-light bg-surface-primary hover:border-desert-green hover:shadow-sm cursor-pointer'
+          'relative p-6 rounded-lg border transition-colors has-[button:focus-visible]:focus-ring',
+          isChecked
+            ? 'border-accent-ink bg-accent-soft'
+            : 'border-line bg-surface-primary hover:border-line-strong'
         )}
       >
         <div className="flex items-start justify-between">
           <div className="flex-1">
             <div className="flex items-center gap-2">
-              <h3
-                className={classNames(
-                  'text-xl font-bold',
-                  installed ? 'text-text-primary' : selected ? 'text-white' : 'text-text-primary'
-                )}
-              >
-                {capability.name}
+              <h3 className="text-lg font-semibold text-ink">
+                <button
+                  type="button"
+                  aria-pressed={isChecked}
+                  disabled={installed}
+                  onClick={() => toggleCapability(capability)}
+                  className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-lg disabled:cursor-default"
+                >
+                  {capability.name}
+                </button>
               </h3>
               {installed && (
-                <span className="text-xs bg-desert-green text-white px-2 py-0.5 rounded-full">
+                <span className="text-xs bg-success-solid text-on-accent px-2 py-0.5 rounded-full">
                   Installed
                 </span>
               )}
             </div>
-            <p
-              className={classNames(
-                'text-sm mt-0.5',
-                installed ? 'text-text-muted' : selected ? 'text-green-100' : 'text-text-muted'
-              )}
-            >
-              Powered by {capability.technicalName}
-            </p>
-            <p
-              className={classNames(
-                'text-sm mt-3',
-                installed ? 'text-text-secondary' : selected ? 'text-white' : 'text-text-secondary'
-              )}
-            >
-              {capability.description}
-            </p>
+            <p className="text-sm mt-0.5 text-text-muted">Powered by {capability.technicalName}</p>
+            <p className="text-sm mt-3 text-text-secondary">{capability.description}</p>
             {isCore && (
-              <ul
-                className={classNames(
-                  'mt-3 space-y-1',
-                  installed ? 'text-text-secondary' : selected ? 'text-white' : 'text-text-secondary'
-                )}
-              >
+              <ul className="mt-3 space-y-1 text-text-secondary">
                 {capability.features.map((feature, idx) => (
                   <li key={idx} className="flex items-start text-sm">
-                    <span
-                      className={classNames(
-                        'mr-2',
-                        installed
-                          ? 'text-desert-green'
-                          : selected
-                            ? 'text-white'
-                            : 'text-desert-green'
-                      )}
-                    >
+                    <span className="mr-2 text-accent-ink" aria-hidden="true">
                       •
                     </span>
                     {feature}
@@ -718,17 +761,11 @@ export default function EasySetupWizard(props: {
           </div>
           <div
             className={classNames(
-              'ml-4 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0',
-              isChecked
-                ? installed
-                  ? 'border-desert-green bg-desert-green'
-                  : 'border-white bg-white'
-                : 'border-desert-stone'
+              'ml-4 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-colors flex-shrink-0',
+              isChecked ? 'border-accent-ink bg-accent-ink' : 'border-line-strong'
             )}
           >
-            {isChecked && (
-              <IconCheck size={20} className={installed ? 'text-white' : 'text-desert-green'} />
-            )}
+            {isChecked && <IconCheck size={20} className="text-surface" aria-hidden="true" />}
           </div>
         </div>
       </div>
@@ -747,7 +784,7 @@ export default function EasySetupWizard(props: {
     return (
       <div className="space-y-8">
         <div className="text-center mb-6">
-          <h2 className="text-3xl font-bold text-text-primary mb-2">What do you want Nomad to do?</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">What do you want Nomad to do?</h2>
           <p className="text-text-secondary">
             Select the capabilities you need. You can always add more later.
           </p>
@@ -781,7 +818,7 @@ export default function EasySetupWizard(props: {
                           {renderCapabilityCard(capability, true)}
                           {isAiSelected && !isCapabilityInstalled(capability) && (
                             <div
-                              className="mt-2 p-4 bg-gray-50 rounded-lg border border-gray-200"
+                              className="mt-2 p-4 bg-surface-2 rounded-lg border border-line"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -794,7 +831,7 @@ export default function EasySetupWizard(props: {
                                   }}
                                   className="w-4 h-4 accent-desert-green"
                                 />
-                                <span className="text-sm font-medium text-gray-700">Use remote Ollama instance</span>
+                                <span className="text-sm font-medium text-ink-2">Use remote Ollama instance</span>
                               </label>
                               {remoteOllamaEnabled && (
                                 <div className="mt-3">
@@ -806,10 +843,11 @@ export default function EasySetupWizard(props: {
                                       setRemoteOllamaUrlError(null)
                                     }}
                                     placeholder="http://192.168.1.100:11434"
-                                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-desert-green"
+                                    aria-label="Remote Ollama URL"
+                                    className="w-full px-3 py-2 text-sm bg-surface text-ink border border-line-strong rounded-md focus-visible:focus-ring"
                                   />
                                   {remoteOllamaUrlError && (
-                                    <p className="mt-1 text-xs text-red-600">{remoteOllamaUrlError}</p>
+                                    <p className="mt-1 text-xs text-danger-fg">{remoteOllamaUrlError}</p>
                                   )}
                                 </div>
                               )}
@@ -827,7 +865,7 @@ export default function EasySetupWizard(props: {
             {/* Everything beyond the core capabilities lives in Supply Depot,
                 the browsable app catalog. Keep onboarding focused and point
                 users there for Notes, Data Tools, and the rest. */}
-            <div className="border-t border-desert-stone-light pt-6">
+            <div className="border-t border-line pt-6">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-lg bg-surface-secondary p-4">
                 <div>
                   <h3 className="text-md font-medium text-text-primary mb-1">
@@ -856,7 +894,7 @@ export default function EasySetupWizard(props: {
   const renderStep2 = () => (
     <div className="space-y-6">
       <div className="text-center mb-6">
-        <h2 className="text-3xl font-bold text-text-primary mb-2">Choose Map Regions</h2>
+        <h2 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Choose Map Regions</h2>
         <p className="text-text-secondary">
           Select map region collections to download for offline use. You can always download more
           regions later.
@@ -885,21 +923,16 @@ export default function EasySetupWizard(props: {
           {mapCollections.map((collection) => (
             <div
               key={collection.slug}
-              onClick={() =>
-                isOnline && !collection.all_installed && toggleMapCollection(collection.slug)
-              }
-              className={classNames(
-                'relative',
-                selectedMapCollections.includes(collection.slug) &&
-                'ring-4 ring-desert-green rounded-lg',
-                collection.all_installed && 'opacity-75',
-                !isOnline && 'opacity-50 cursor-not-allowed'
-              )}
+              className={classNames('relative', !isOnline && 'opacity-50')}
             >
-              <CuratedCollectionCard collection={collection} />
+              <CuratedCollectionCard
+                collection={collection}
+                selected={selectedMapCollections.includes(collection.slug)}
+                onClick={() => isOnline && toggleMapCollection(collection.slug)}
+              />
               {selectedMapCollections.includes(collection.slug) && (
-                <div className="absolute top-2 right-2 bg-desert-green rounded-full p-1">
-                  <IconCheck size={32} className="text-white" />
+                <div className="pointer-events-none absolute top-2 right-2 bg-accent-ink rounded-full p-1">
+                  <IconCheck size={20} className="text-surface" aria-hidden="true" />
                 </div>
               )}
             </div>
@@ -924,7 +957,7 @@ export default function EasySetupWizard(props: {
     return (
       <div className="space-y-6">
         <div className="text-center mb-6">
-          <h2 className="text-3xl font-bold text-text-primary mb-2">Choose Content</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Choose Content</h2>
           <p className="text-text-secondary">
             {isInformationSelected
               ? 'Select content categories for offline knowledge.'
@@ -958,8 +991,8 @@ export default function EasySetupWizard(props: {
             <hr className="my-8 border-border-subtle" />
 
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-surface-primary border border-border-subtle flex items-center justify-center shadow-sm">
-                <IconBooks className="w-6 h-6 text-text-primary" />
+              <div className="w-10 h-10 rounded-full bg-surface-2 flex items-center justify-center">
+                <IconBooks className="w-6 h-6 text-text-primary" aria-hidden="true" />
               </div>
               <div>
                 <h3 className="text-xl font-semibold text-text-primary">Additional Content</h3>
@@ -1022,7 +1055,7 @@ export default function EasySetupWizard(props: {
     return (
       <div className="space-y-6">
         <div className="text-center mb-6">
-          <h2 className="text-3xl font-bold text-text-primary mb-2">Stock Creator Packs</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Stock Creator Packs</h2>
           <p className="text-text-secondary">
             Branded video collections from creators, downloaded for offline viewing in Kiwix.
           </p>
@@ -1058,15 +1091,15 @@ export default function EasySetupWizard(props: {
     return (
       <div className="space-y-6">
         <div className="text-center mb-6">
-          <h2 className="text-3xl font-bold text-text-primary mb-2">Configure {aiAssistantName}</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Configure {aiAssistantName}</h2>
           <p className="text-text-secondary">
             Choose models to download and set how {aiAssistantName} handles new content.
           </p>
         </div>
 
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-full bg-surface-primary border border-border-subtle flex items-center justify-center shadow-sm">
-            <IconCpu className="w-6 h-6 text-text-primary" />
+          <div className="w-10 h-10 rounded-full bg-surface-2 flex items-center justify-center">
+            <IconCpu className="w-6 h-6 text-text-primary" aria-hidden="true" />
           </div>
           <div>
             <h3 className="text-xl font-semibold text-text-primary">AI Models</h3>
@@ -1086,76 +1119,56 @@ export default function EasySetupWizard(props: {
           </div>
         ) : recommendedModels && recommendedModels.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {recommendedModels.map((model) => (
-              <div
-                key={model.name}
-                onClick={() => isOnline && toggleAiModel(model.name)}
-                className={classNames(
-                  'p-4 rounded-lg border-2 transition-all cursor-pointer',
-                  selectedAiModels.includes(model.name)
-                    ? 'border-desert-green bg-desert-green shadow-md'
-                    : 'border-desert-stone-light bg-surface-primary hover:border-desert-green hover:shadow-sm',
-                  !isOnline && 'opacity-50 cursor-not-allowed'
-                )}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <h4
+            {recommendedModels.map((model) => {
+              const modelSelected = selectedAiModels.includes(model.name)
+              return (
+                <div
+                  key={model.name}
+                  className={classNames(
+                    'relative p-4 rounded-lg border transition-colors has-[button:focus-visible]:focus-ring',
+                    modelSelected
+                      ? 'border-accent-ink bg-accent-soft'
+                      : 'border-line bg-surface-primary hover:border-line-strong',
+                    !isOnline && 'opacity-50'
+                  )}
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <h4 className="text-lg font-semibold mb-1 text-ink">
+                        <button
+                          type="button"
+                          aria-pressed={modelSelected}
+                          disabled={!isOnline}
+                          onClick={() => toggleAiModel(model.name)}
+                          className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-lg disabled:cursor-not-allowed"
+                        >
+                          {model.name}
+                        </button>
+                      </h4>
+                      <p className="text-sm mb-2 text-text-secondary">{model.description}</p>
+                      {model.tags?.[0]?.size && (
+                        <div className="text-xs text-text-muted">Size: {model.tags[0].size}</div>
+                      )}
+                      {model.tags?.[0]?.input.toLowerCase().includes('image') && (
+                        <div className="mt-1 text-xs font-medium text-accent-ink">
+                          Supports images
+                        </div>
+                      )}
+                    </div>
+                    <div
                       className={classNames(
-                        'text-lg font-semibold mb-1',
-                        selectedAiModels.includes(model.name) ? 'text-white' : 'text-text-primary'
+                        'ml-4 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors flex-shrink-0',
+                        modelSelected ? 'border-accent-ink bg-accent-ink' : 'border-line-strong'
                       )}
                     >
-                      {model.name}
-                    </h4>
-                    <p
-                      className={classNames(
-                        'text-sm mb-2',
-                        selectedAiModels.includes(model.name) ? 'text-white' : 'text-text-secondary'
+                      {modelSelected && (
+                        <IconCheck size={16} className="text-surface" aria-hidden="true" />
                       )}
-                    >
-                      {model.description}
-                    </p>
-                    {model.tags?.[0]?.size && (
-                      <div
-                        className={classNames(
-                          'text-xs',
-                          selectedAiModels.includes(model.name)
-                            ? 'text-green-100'
-                            : 'text-text-muted'
-                        )}
-                      >
-                        Size: {model.tags[0].size}
-                      </div>
-                    )}
-                    {model.tags?.[0]?.input.toLowerCase().includes('image') && (
-                      <div
-                        className={classNames(
-                          'mt-1 text-xs font-medium',
-                          selectedAiModels.includes(model.name)
-                            ? 'text-green-100'
-                            : 'text-desert-green'
-                        )}
-                      >
-                        Supports images
-                      </div>
-                    )}
-                  </div>
-                  <div
-                    className={classNames(
-                      'ml-4 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0',
-                      selectedAiModels.includes(model.name)
-                        ? 'border-white bg-white'
-                        : 'border-desert-stone'
-                    )}
-                  >
-                    {selectedAiModels.includes(model.name) && (
-                      <IconCheck size={16} className="text-desert-green" />
-                    )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         ) : (
           <div className="text-center py-8 bg-surface-secondary rounded-lg">
@@ -1176,6 +1189,7 @@ export default function EasySetupWizard(props: {
           <div className="inline-flex rounded-md border border-border-default overflow-hidden" role="group">
             <button
               type="button"
+              aria-pressed={ingestPolicy === 'Always'}
               onClick={() => setIngestPolicy('Always')}
               className={classNames(
                 'px-5 py-2 text-sm font-medium transition-colors',
@@ -1188,6 +1202,7 @@ export default function EasySetupWizard(props: {
             </button>
             <button
               type="button"
+              aria-pressed={ingestPolicy === 'Manual'}
               onClick={() => setIngestPolicy('Manual')}
               className={classNames(
                 'px-5 py-2 text-sm font-medium transition-colors border-l border-border-default',
@@ -1219,9 +1234,28 @@ export default function EasySetupWizard(props: {
     return (
       <div className="space-y-6">
         <div className="text-center mb-6">
-          <h2 className="text-3xl font-bold text-text-primary mb-2">Review Your Selections</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Review Your Selections</h2>
           <p className="text-text-secondary">Review your choices before starting the setup process.</p>
         </div>
+
+        {setupFailures.length > 0 && (
+          <div ref={setupFailuresRef} className="scroll-mt-4">
+            <Alert
+              title="Some requests were not accepted"
+              message="The items below were not started; everything else was accepted and is running in the background. Press Complete Setup again to retry only these items, or go to Home and start them later from the Apps and content pages."
+              type="error"
+              variant="bordered"
+            >
+              <ul className="list-disc list-inside space-y-1 text-sm">
+                {setupFailures.map((failure) => (
+                  <li key={failure.key}>
+                    <span className="font-medium">{failure.item}</span>: {failure.message}
+                  </li>
+                ))}
+              </ul>
+            </Alert>
+          </div>
+        )}
 
         {!hasSelections ? (
           <Alert
@@ -1233,7 +1267,7 @@ export default function EasySetupWizard(props: {
         ) : (
           <div className="space-y-6">
             {selectedServices.length > 0 && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-4">
                   Capabilities to Install
                 </h3>
@@ -1256,7 +1290,7 @@ export default function EasySetupWizard(props: {
             )}
 
             {selectedMapCollections.length > 0 && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-4">
                   Map Collections to Download ({selectedMapCollections.length})
                 </h3>
@@ -1275,7 +1309,7 @@ export default function EasySetupWizard(props: {
             )}
 
             {selectedCreatorPacks.length > 0 && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-4">
                   Creator Packs to Install ({selectedCreatorPacks.length})
                 </h3>
@@ -1294,7 +1328,7 @@ export default function EasySetupWizard(props: {
             )}
 
             {selectedTiers.size > 0 && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-4">
                   Content Categories ({selectedTiers.size})
                 </h3>
@@ -1327,7 +1361,7 @@ export default function EasySetupWizard(props: {
             )}
 
             {selectedWikipedia && selectedWikipedia !== 'none' && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-4">Wikipedia</h3>
                 {(() => {
                   const option = wikipediaState?.options.find((o) => o.id === selectedWikipedia)
@@ -1349,7 +1383,7 @@ export default function EasySetupWizard(props: {
             )}
 
             {selectedAiModels.length > 0 && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-4">
                   AI Models to Download ({selectedAiModels.length})
                 </h3>
@@ -1373,7 +1407,7 @@ export default function EasySetupWizard(props: {
             )}
 
             {isAiInSetup && (
-              <div className="bg-surface-primary rounded-lg border-2 border-desert-stone-light p-6">
+              <div className="bg-surface-primary rounded-lg border border-line p-6">
                 <h3 className="text-xl font-semibold text-text-primary mb-2">
                   Auto-index Setting
                 </h3>
@@ -1395,7 +1429,7 @@ export default function EasySetupWizard(props: {
               title="Ready to Start"
               message="Click 'Complete Setup' to begin installing apps and downloading content. This may take some time depending on your internet connection and the size of the downloads."
               type="info"
-              variant="solid"
+              variant="standard"
             />
           </div>
         )}
@@ -1405,18 +1439,20 @@ export default function EasySetupWizard(props: {
 
   return (
     <AppLayout>
-      <Head title="Easy Setup Wizard" />
-      {!isOnline && (
-        <Alert
-          title="No Internet Connection"
-          message="You'll need an internet connection to proceed. Please connect to the internet and try again."
-          type="warning"
-          variant="solid"
-          className="mb-8"
-        />
-      )}
+      <Head title="Easy Setup" />
       <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="bg-surface-primary rounded-md shadow-md">
+        {/* Each step's question is its visible heading (h2); the bar names the page. */}
+        <h1 className="sr-only">Easy Setup</h1>
+        {!isOnline && (
+          <Alert
+            title="No Internet Connection"
+            message="You'll need an internet connection to proceed. Please connect to the internet and try again."
+            type="warning"
+            variant="standard"
+            className="mb-6"
+          />
+        )}
+        <div className="bg-surface rounded-lg border border-line">
           {renderStepIndicator()}
           {storageInfo && (
             <div className="px-6 pt-4">
@@ -1435,46 +1471,48 @@ export default function EasySetupWizard(props: {
             {currentStep === 5 && isAiInSetup && renderStep4()}
             {currentStep === 6 && renderStep5()}
 
-            <div className="flex justify-between mt-8 pt-4 border-t border-desert-stone-light">
-              <div className="flex space-x-4 items-center">
+            {/* Stacks on phones: the summary on its own line, then the buttons, which
+                wrap onto a second row rather than pushing past a 390px viewport. */}
+            <div className="mt-8 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="min-w-0 text-sm text-text-secondary">
+                {(() => {
+                  const count = CORE_CAPABILITIES.filter((cap) =>
+                    cap.services.some((s) => selectedServices.includes(s))
+                  ).length
+                  return `${count} ${count === 1 ? 'capability' : 'capabilities'}`
+                })()}
+                , {selectedMapCollections.length} map region
+                {selectedMapCollections.length !== 1 && 's'}, {selectedTiers.size}{' '}
+                content categor{selectedTiers.size !== 1 ? 'ies' : 'y'},{' '}
+                {creatorPacksConfigured && (
+                  <>
+                    {selectedCreatorPacks.length} creator pack
+                    {selectedCreatorPacks.length !== 1 && 's'},{' '}
+                  </>
+                )}
+                {selectedAiModels.length} AI model{selectedAiModels.length !== 1 && 's'} selected
+              </p>
+
+              <div className="flex flex-wrap gap-3 sm:shrink-0 sm:flex-nowrap">
                 {currentStep > 1 && (
                   <StyledButton
                     onClick={handleBack}
                     disabled={isProcessing}
                     variant="outline"
                     icon="IconChevronLeft"
+                    className="flex-auto sm:flex-none"
                   >
                     Back
                   </StyledButton>
                 )}
 
-                <p className="text-sm text-text-secondary">
-                  {(() => {
-                    const count = CORE_CAPABILITIES.filter((cap) =>
-                      cap.services.some((s) => selectedServices.includes(s))
-                    ).length
-                    return `${count} ${count === 1 ? 'capability' : 'capabilities'}`
-                  })()}
-                  , {selectedMapCollections.length} map region
-                  {selectedMapCollections.length !== 1 && 's'}, {selectedTiers.size}{' '}
-                  content categor{selectedTiers.size !== 1 ? 'ies' : 'y'},{' '}
-                  {creatorPacksConfigured && (
-                    <>
-                      {selectedCreatorPacks.length} creator pack
-                      {selectedCreatorPacks.length !== 1 && 's'},{' '}
-                    </>
-                  )}
-                  {selectedAiModels.length} AI model{selectedAiModels.length !== 1 && 's'} selected
-                </p>
-              </div>
-
-              <div className="flex space-x-4">
                 <StyledButton
                   onClick={() => router.visit('/home')}
                   disabled={isProcessing}
                   variant="outline"
+                  className="flex-auto sm:flex-none"
                 >
-                  Cancel & Go to Home
+                  Cancel
                 </StyledButton>
 
                 {currentStep < finalStep ? (
@@ -1482,7 +1520,7 @@ export default function EasySetupWizard(props: {
                     onClick={handleNext}
                     disabled={!canProceedToNextStep() || isProcessing}
                     variant="primary"
-                    icon="IconChevronRight"
+                    className="flex-auto sm:flex-none"
                   >
                     Next
                   </StyledButton>
@@ -1493,6 +1531,7 @@ export default function EasySetupWizard(props: {
                     loading={isProcessing}
                     variant="success"
                     icon="IconCheck"
+                    className="flex-auto sm:flex-none"
                   >
                     Complete Setup
                   </StyledButton>

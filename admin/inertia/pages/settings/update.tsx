@@ -30,6 +30,7 @@ const STAGE_LABELS: Record<SystemUpdateStatus['stage'], string> = {
   pulling: 'Pulling Images',
   pulled: 'Images Pulled',
   recreating: 'Recreating Containers',
+  pruning: 'Removing Old Images',
   complete: 'Update Complete',
   error: 'Update Failed',
 }
@@ -38,15 +39,30 @@ const ADVANCED_STAGES: ReadonlySet<SystemUpdateStatus['stage']> = new Set([
   'pulling',
   'pulled',
   'recreating',
+  'pruning',
   'complete',
 ])
+
+// Stages an update can be found in when the page (re)loads mid-run. 'pruning' comes
+// after every container, admin included, has been recreated, which is exactly when
+// a reload is likely. 'error' and 'complete' are left out: the sidecar holds either
+// for only 5 seconds before writing 'idle', and the poll already reports them.
+const IN_PROGRESS_STAGES: ReadonlySet<SystemUpdateStatus['stage']> = new Set([
+  'starting',
+  'pulling',
+  'pulled',
+  'recreating',
+  'pruning',
+])
+
+type PageError = { title: string; message: string }
 
 export default function SystemUpdatePage(props: { system: Props }) {
   const { addNotification } = useNotifications()
 
   const [isUpdating, setIsUpdating] = useState(false)
   const [updateStatus, setUpdateStatus] = useState<SystemUpdateStatus | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<PageError | null>(null)
   const [showLogs, setShowLogs] = useState(false)
   const [logs, setLogs] = useState<string>('')
   const [email, setEmail] = useState('')
@@ -105,7 +121,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
           }, 2000)
         } else if (response.stage === 'error') {
           setIsUpdating(false)
-          setError(response.message)
+          setError({ title: 'Update Failed', message: response.message })
         }
       } catch (err) {
         // During container restart, we'll lose connection - this is expected
@@ -119,18 +135,37 @@ export default function SystemUpdatePage(props: { system: Props }) {
     return () => clearInterval(interval)
   }, [isUpdating])
 
+  // A reload mid-update (likely while the admin container restarts) must land back
+  // on the progress view, so pick up an update already in flight once on mount and
+  // let the poll above take over.
+  useEffect(() => {
+    let cancelled = false
+    api.getSystemUpdateStatus().then((status) => {
+      if (cancelled || !status || !IN_PROGRESS_STAGES.has(status.stage)) return
+      if (ADVANCED_STAGES.has(status.stage)) {
+        seenAdvancedStageRef.current = true
+      }
+      setUpdateStatus(status)
+      setIsUpdating(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const handleStartUpdate = async () => {
     try {
       setError(null)
       seenAdvancedStageRef.current = false
       setIsUpdating(true)
       const response = await api.startSystemUpdate()
-      if (!response || !response.success) {
-        throw new Error('Failed to start update')
+      if (!response?.success) {
+        // The server's reason (updater sidecar missing, update already running).
+        throw new Error(response?.message || 'Failed to start update')
       }
     } catch (err: any) {
       setIsUpdating(false)
-      setError(err.response?.data?.error || err.message || 'Failed to start update')
+      setError({ title: 'Update Failed', message: err.message || 'Failed to start update' })
     }
   }
 
@@ -143,7 +178,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
       setLogs(response.logs)
       setShowLogs(true)
     } catch (err) {
-      setError('Failed to fetch update logs')
+      setError({ title: 'Update Failed', message: 'Failed to fetch update logs' })
     }
   }
 
@@ -151,26 +186,34 @@ export default function SystemUpdatePage(props: { system: Props }) {
     mutationKey: ['checkLatestVersion'],
     mutationFn: () => api.checkLatestVersion(true),
     onSuccess: (data) => {
-      if (data) {
-        setVersionInfo({
-          updateAvailable: data.updateAvailable,
-          latestVersion: data.latestVersion,
-          currentVersion: data.currentVersion,
-        })
-        if (data.updateAvailable) {
-          addNotification({
-            type: 'success',
-            message: `Update available: ${data.latestVersion}`,
-          })
-        } else {
-          addNotification({ type: 'success', message: 'System is up to date' })
-        }
-        setError(null)
+      // The server answers 200 with success:false (and empty versions) when it could
+      // not reach the release feed; that is not "up to date". Keep the previous
+      // version info and say so.
+      if (!data || !data.success) {
+        const message = data?.message || 'Could not reach the update server.'
+        setError({ title: 'Update Check Failed', message })
+        // A missing body means the request itself failed and already raised a toast.
+        if (data) addNotification({ type: 'error', message: 'Could not reach the update server' })
+        return
       }
+      setVersionInfo({
+        updateAvailable: data.updateAvailable,
+        latestVersion: data.latestVersion,
+        currentVersion: data.currentVersion,
+      })
+      if (data.updateAvailable) {
+        addNotification({
+          type: 'success',
+          message: `Update available: ${data.latestVersion}`,
+        })
+      } else {
+        addNotification({ type: 'success', message: 'System is up to date' })
+      }
+      setError(null)
     },
     onError: (error: any) => {
       const errorMessage = error?.message || 'Failed to check for updates'
-      setError(errorMessage)
+      setError({ title: 'Update Check Failed', message: errorMessage })
       addNotification({ type: 'error', message: errorMessage })
     },
   })
@@ -233,11 +276,11 @@ export default function SystemUpdatePage(props: { system: Props }) {
 
   return (
     <SettingsLayout>
-      <Head title="System Update" />
+      <Head title="Updates" />
       <div className="xl:pl-72 w-full">
-        <main className="px-6 lg:px-12 py-6 lg:py-8">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="mb-8">
-            <h1 className="text-4xl font-bold text-desert-green mb-2">System Update</h1>
+            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Updates</h1>
             <p className="text-desert-stone-dark">
               Keep your Nomad instance up to date with the latest features and
               improvements.
@@ -248,8 +291,8 @@ export default function SystemUpdatePage(props: { system: Props }) {
             <div className="mb-6">
               <Alert
                 type="error"
-                title="Update Failed"
-                message={error}
+                title={error.title}
+                message={error.message}
                 variant="bordered"
                 dismissible
                 onDismiss={() => setError(null)}
@@ -262,7 +305,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                 type="info"
                 title="Container Restarting"
                 message="The admin container is restarting. This page will reload automatically when the update is complete."
-                variant="solid"
+                variant="standard"
               />
             </div>
           )}
@@ -272,30 +315,30 @@ export default function SystemUpdatePage(props: { system: Props }) {
                 type="info"
                 title="Connection Temporarily Lost (Expected)"
                 message="You may see error notifications while the backend restarts during the update. This is completely normal and expected. Connection should be restored momentarily."
-                variant="solid"
+                variant="standard"
               />
             </div>
           )}
-          <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden">
-            <div className="p-8 text-center">
+          <div className="bg-surface-primary rounded-lg border overflow-hidden">
+            <div className="p-5 sm:p-8 text-center">
               <div className="flex justify-center mb-4">{getStatusIcon()}</div>
 
               {!isUpdating && (
                 <>
-                  <h2 className="text-2xl font-bold text-desert-green mb-2">
+                  <h2 className="text-xl font-semibold text-ink mb-2">
                     {versionInfo.updateAvailable ? 'Update Available' : 'System Up to Date'}
                   </h2>
                   <p className="text-desert-stone-dark mb-6">
                     {versionInfo.updateAvailable
                       ? `A new version (${versionInfo.latestVersion}) is available for your Nomad instance.`
-                      : 'Your system is running the latest version!'}
+                      : 'Your system is running the latest version.'}
                   </p>
                 </>
               )}
 
               {isUpdating && updateStatus && (
                 <>
-                  <h2 className="text-2xl font-bold text-desert-green mb-2">
+                  <h2 className="text-xl font-semibold text-ink mb-2">
                     {STAGE_LABELS[updateStatus.stage] ?? updateStatus.stage}
                   </h2>
                   <p className="text-desert-stone-dark mb-6">{updateStatus.message}</p>
@@ -305,7 +348,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
               <div className="flex justify-center gap-8 mb-6">
                 <div className="text-center">
                   <p className="text-sm text-desert-stone mb-1">Current Version</p>
-                  <p className="text-xl font-bold text-desert-green">
+                  <p className="text-xl font-semibold tabular-nums text-ink">
                     {versionInfo.currentVersion}
                   </p>
                 </div>
@@ -328,7 +371,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                     </div>
                     <div className="text-center">
                       <p className="text-sm text-desert-stone mb-1">Latest Version</p>
-                      <p className="text-xl font-bold text-desert-olive">
+                      <p className="text-xl font-semibold tabular-nums text-accent-ink">
                         {versionInfo.latestVersion}
                       </p>
                     </div>
@@ -349,7 +392,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                 </div>
               )}
               {!isUpdating && (
-                <div className="flex justify-center gap-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
                   <StyledButton
                     variant="primary"
                     size="lg"
@@ -372,12 +415,12 @@ export default function SystemUpdatePage(props: { system: Props }) {
               )}
             </div>
             <div className="border-t bg-surface-primary p-6">
-              <h3 className="text-lg font-semibold text-desert-green mb-4">
+              <h3 className="text-base font-semibold text-ink mb-4">
                 What happens during an update?
               </h3>
               <div className="space-y-3">
                 <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-desert-green text-white flex items-center justify-center text-sm font-bold">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-accent-soft text-accent-ink flex items-center justify-center text-sm font-semibold">
                     1
                   </div>
                   <div>
@@ -388,7 +431,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-desert-green text-white flex items-center justify-center text-sm font-bold">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-accent-soft text-accent-ink flex items-center justify-center text-sm font-semibold">
                     2
                   </div>
                   <div>
@@ -399,7 +442,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-desert-green text-white flex items-center justify-center text-sm font-bold">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-accent-soft text-accent-ink flex items-center justify-center text-sm font-semibold">
                     3
                   </div>
                   <div>
@@ -431,17 +474,17 @@ export default function SystemUpdatePage(props: { system: Props }) {
               type="info"
               title="Backup Reminder"
               message="While updates are designed to be safe, it's always recommended to backup any critical data before proceeding."
-              variant="solid"
+              variant="standard"
             />
             <Alert
               type="warning"
               title="Temporary Downtime"
               message="Services will be briefly unavailable during the update process. This typically takes 2-5 minutes depending on your internet connection."
-              variant="solid"
+              variant="standard"
             />
           </div>
           <StyledSectionHeader title="Early Access" className="mt-8" />
-          <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden mt-6 p-6">
+          <div className="bg-surface-primary rounded-lg border overflow-hidden mt-6 p-6">
             <Switch
               checked={earlyAccessSetting.data?.value || false}
               onChange={(newVal) => {
@@ -456,13 +499,14 @@ export default function SystemUpdatePage(props: { system: Props }) {
           <AppAutoUpdateSection />
           <ContentAutoUpdateSection />
           <ContentUpdatesSection />
-          <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden py-6 mt-12">
-            <div className="flex flex-col md:flex-row justify-between items-center p-8 gap-y-8 md:gap-y-0 gap-x-8">
+          <div className="bg-surface-primary rounded-lg border overflow-hidden mt-12">
+            <div className="flex flex-col md:flex-row justify-between md:items-center p-5 sm:p-8 gap-y-6 md:gap-y-0 gap-x-8">
               <div>
-                <h2 className="max-w-xl text-lg font-bold text-desert-green sm:text-xl lg:col-span-7">
-                  Want to stay updated with the latest from Nomad? Subscribe to receive
-                  release notes directly to your inbox. Unsubscribe anytime.
-                </h2>
+                <h2 className="text-base font-semibold text-ink">Release notes by email</h2>
+                <p className="mt-1 max-w-xl text-sm text-ink-2">
+                  Want to stay updated with the latest from Nomad? Subscribe to receive release
+                  notes directly to your inbox. Unsubscribe anytime.
+                </p>
               </div>
               <div className="flex flex-col">
                 <div className="flex gap-x-3">
@@ -495,15 +539,17 @@ export default function SystemUpdatePage(props: { system: Props }) {
           </div>
 
           {showLogs && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
               <div className="bg-surface-primary rounded-lg shadow-2xl max-w-4xl w-full max-h-[80vh] flex flex-col">
                 <div className="p-6 border-b border-desert-stone-light flex justify-between items-center">
-                  <h3 className="text-xl font-bold text-desert-green">Update Logs</h3>
+                  <h3 className="text-lg font-semibold text-ink">Update Logs</h3>
                   <button
+                    type="button"
                     onClick={() => setShowLogs(false)}
-                    className="text-desert-stone hover:text-desert-green transition-colors"
+                    aria-label="Close update logs"
+                    className="rounded-md p-1 text-ink-3 hover:text-ink transition-colors focus-visible:focus-ring"
                   >
-                    <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -514,7 +560,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                   </button>
                 </div>
                 <div className="p-6 overflow-auto flex-1">
-                  <pre className="bg-black text-green-400 p-4 rounded text-xs font-mono whitespace-pre-wrap">
+                  <pre className="bg-code-surface text-code-ink p-4 rounded text-xs font-mono whitespace-pre-wrap">
                     {logs || 'No logs available yet...'}
                   </pre>
                 </div>

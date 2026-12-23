@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react'
+import { Head, router } from '@inertiajs/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import StyledTable from '~/components/StyledTable'
@@ -35,7 +35,7 @@ export default function ZimPage() {
 
   async function getFiles() {
     const res = await api.listZimFiles()
-    return res.data.files
+    return res?.data.files ?? []
   }
 
   const sortedData = useMemo(() => {
@@ -73,10 +73,10 @@ export default function ZimPage() {
       <button
         type="button"
         onClick={() => toggleSort(key)}
-        className="flex items-center gap-1 font-semibold text-text-primary hover:text-desert-orange"
+        className="flex min-h-6 cursor-pointer items-center gap-1 rounded-sm font-semibold text-text-primary hover:text-accent-ink focus-visible:focus-ring"
       >
         {label}
-        <Icon className="size-4" />
+        <Icon className="size-4" aria-hidden="true" />
       </button>
     )
   }
@@ -130,15 +130,16 @@ export default function ZimPage() {
     <SettingsLayout>
       <Head title="Content Manager | Nomad" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
-          <div className="flex items-center justify-between gap-4">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
+          {/* The actions go under the title on phones, so neither is squeezed. */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col">
-              <h1 className="text-4xl font-semibold mb-2">Content Manager</h1>
+              <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Content Manager</h1>
               <p className="text-text-muted">
                 Manage your stored content files.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StyledButton
                 variant="secondary"
                 icon={showUploader ? 'IconX' : 'IconUpload'}
@@ -184,14 +185,19 @@ export default function ZimPage() {
           )}
           {!isInstalled && (
             <Alert
-              title="The Kiwix application is not installed. Please install it to view downloaded ZIM files"
+              title="Kiwix is not installed"
+              message="Install it from Supply Depot to read downloaded content."
               type="warning"
-              variant='solid'
               className="!mt-6"
+              buttonProps={{
+                variant: 'secondary',
+                children: 'Open Supply Depot',
+                onClick: () => router.visit('/supply-depot'),
+              }}
             />
           )}
           <StyledTable<ZimFileWithMetadata & { actions?: any }>
-            className="font-semibold mt-4"
+            className="mt-4"
             rowLines={true}
             loading={isLoading}
             compact

@@ -1,87 +1,97 @@
 import { useState } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import Alert from '~/components/Alert'
+import { releaseLine } from '~/hooks/release_line'
 
 /**
- * Post-upgrade "what's new" highlights shown once on the dashboard.
+ * Post-upgrade "what's new" banner shown on the dashboard.
  *
- * `version` is the release line (major.minor) these highlights describe. The
- * banner only renders when the running build's major.minor matches, so it
- * appears after a user upgrades into the line and every patch within it, then
- * disappears on the next minor. Dismissal is remembered per-line in
- * localStorage, so dismissing v1.34 won't suppress a future v1.35 note.
+ * It compares the running build's release line (major.minor) with the line the
+ * user last saw, remembered in localStorage, so it appears after any upgrade to a
+ * new line, including a jump over several lines, and stays until dismissed. Patch
+ * releases within a line already seen do not bring it back. A browser with no
+ * stored line (a fresh install, or the first upgrade from a build that predates
+ * this banner) shows it too, pointing at the release notes.
  *
- * To surface a new release's highlights: bump `version` and replace
- * `highlights`. No schema or migration needed.
+ * `HIGHLIGHTS` holds a short list for the lines worth calling out. A line without
+ * an entry still gets the banner with the release-notes link, so nothing has to be
+ * bumped on release; add an entry when a release deserves one.
  */
-const WHATS_NEW = {
-  version: '1.34',
-  title: "What's new in v1.34",
-  highlights: [
-    'Creator Packs - install curated video packs from your favorite creators and watch them fully offline.',
-    'Medication Reference - offline FDA drug-label lookup for quick, reliable medication information.',
-    'Benchmark Score v2 - a rebuilt scoring model, with live telemetry while the test runs and your score revealed at the end.',
-    'Nomad.md - give your AI assistant standing instructions it follows in every conversation.',
-    'Knowledge Base collections - group what the assistant searches by subject, so answers stay on topic.',
+const HIGHLIGHTS: Record<string, string[]> = {
+  '1.35': [
+    'Supply Depot - install curated apps or your own Docker containers.',
+    'Automatic updates - Nomad, its apps and your content can keep themselves current (opt-in).',
+    'Drug Reference and Translate - offline FDA drug labels, and machine translation for the Information Library.',
+    'AI chat - attach images for vision models, see source citations under answers, and give the assistant standing instructions in Nomad.md.',
+    'Knowledge Base collections and regional map downloads.',
   ],
 }
 
-/** Extract the major.minor line (e.g. "1.34.2" -> "1.34"). Returns null for
- *  non-numeric versions like the dev server's "dev". */
-function majorMinor(version: string | undefined | null): string | null {
-  const match = (version ?? '').match(/^(\d+)\.(\d+)/)
-  return match ? `${match[1]}.${match[2]}` : null
-}
+const LAST_SEEN_KEY = 'nomad:whatsnew-last-seen'
 
 export default function WhatsNewBanner() {
   const { appVersion } = usePage<{ appVersion: string }>().props
-  const storageKey = `nomad:whatsnew-dismissed:${WHATS_NEW.version}`
+  // Null for builds that name no release ("dev", the "0.0.0" placeholder): no banner.
+  const currentLine = releaseLine(appVersion)
 
-  const [dismissed, setDismissed] = useState(() => {
+  const [lastSeenLine, setLastSeenLine] = useState<string | null>(() => {
     try {
-      return localStorage.getItem(storageKey) === 'true'
+      return localStorage.getItem(LAST_SEEN_KEY)
     } catch {
-      return false
+      return null
     }
   })
 
-  // Only surface highlights for the release they describe, and only until the
-  // user dismisses that line.
-  if (dismissed || majorMinor(appVersion) !== WHATS_NEW.version) {
+  // Only surface highlights until the user has seen this release line.
+  if (!currentLine || lastSeenLine === currentLine) {
     return null
   }
 
-  const handleDismiss = () => {
-    setDismissed(true)
+  const markSeen = () => {
+    setLastSeenLine(currentLine)
     try {
-      localStorage.setItem(storageKey, 'true')
+      localStorage.setItem(LAST_SEEN_KEY, currentLine)
     } catch {
       // localStorage unavailable (private mode, etc.) — banner just re-shows
       // next load, which is acceptable.
     }
   }
 
+  const highlights = HIGHLIGHTS[currentLine]
+
   return (
     <div className="flex justify-center items-center p-4 w-full">
       <Alert
-        title={WHATS_NEW.title}
+        title={`What's new in v${currentLine}`}
         type="info-inverted"
         variant="solid"
         className="w-full"
         dismissible
-        onDismiss={handleDismiss}
+        onDismiss={markSeen}
         buttonProps={{
           variant: 'primary',
           children: 'See release notes',
           icon: 'IconBook',
-          onClick: () => router.visit('/docs/release-notes'),
+          onClick: () => {
+            markSeen()
+            router.visit('/docs/release-notes')
+          },
         }}
       >
-        <ul className="mt-1 list-disc list-inside space-y-1 text-white text-opacity-90 text-sm leading-relaxed">
-          {WHATS_NEW.highlights.map((highlight) => (
-            <li key={highlight}>{highlight}</li>
-          ))}
-        </ul>
+        {highlights ? (
+          <ul className="mt-1 list-disc list-inside space-y-1 text-white text-opacity-90 text-sm leading-relaxed">
+            {highlights.map((highlight) => (
+              <li key={highlight}>{highlight}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-white text-opacity-90 text-sm leading-relaxed">
+            {/* No stored line also means a fresh install, so only claim an update when one is known. */}
+            {lastSeenLine
+              ? `Nomad has been updated from v${lastSeenLine}. The release notes list everything that changed.`
+              : `You are running Nomad v${currentLine}. The release notes list what is new.`}
+          </p>
+        )}
       </Alert>
     </div>
   )

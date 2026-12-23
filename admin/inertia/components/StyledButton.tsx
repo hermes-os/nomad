@@ -1,17 +1,55 @@
-import { useMemo } from 'react'
 import clsx from 'clsx'
-import DynamicIcon, { DynamicIconName} from './DynamicIcon'
+import DynamicIcon, { DynamicIconName } from './DynamicIcon'
 import { IconRefresh } from '@tabler/icons-react'
 
-export interface StyledButtonProps extends React.HTMLAttributes<HTMLButtonElement> {
+export interface StyledButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children: React.ReactNode
   icon?: DynamicIconName
   disabled?: boolean
+  /** 'action' and 'success' render as 'primary', and 'outline' as 'secondary'; the names stay
+   * for existing call sites. */
   variant?: 'primary' | 'secondary' | 'danger' | 'action' | 'success' | 'ghost' | 'outline'
   size?: 'sm' | 'md' | 'lg'
   loading?: boolean
   fullWidth?: boolean
 }
+
+const ICON_SIZE = { sm: 14, md: 16, lg: 20 } as const
+
+const ICON_GAP = { sm: 'mr-1.5', md: 'mr-2', lg: 'mr-2.5' } as const
+
+// Control heights 32, 36 and 44px; min-h so a label that wraps on a phone still fits.
+const SIZE_CLASSES = {
+  sm: 'min-h-8 px-2.5 py-1 text-xs',
+  md: 'min-h-9 px-3 py-1.5 text-sm',
+  lg: 'min-h-11 px-4 py-2 text-base',
+} as const
+
+const PRIMARY = clsx(
+  'border-transparent bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active',
+  'disabled:bg-disabled-bg disabled:text-disabled-ink'
+)
+
+const SECONDARY = clsx(
+  'border-line-strong bg-surface text-ink hover:bg-surface-2 active:bg-surface-2',
+  'disabled:bg-disabled-bg disabled:text-disabled-ink'
+)
+
+const VARIANT_CLASSES = {
+  primary: PRIMARY,
+  action: PRIMARY,
+  success: PRIMARY,
+  secondary: SECONDARY,
+  outline: SECONDARY,
+  danger: clsx(
+    'border-transparent bg-danger-solid text-on-accent hover:bg-danger-solid-hover active:bg-danger-solid-hover',
+    'disabled:bg-disabled-bg disabled:text-disabled-ink'
+  ),
+  ghost: clsx(
+    'border-transparent bg-transparent text-accent-ink hover:bg-accent-soft active:bg-accent-soft',
+    'disabled:bg-transparent disabled:text-disabled-ink'
+  ),
+} as const
 
 const StyledButton: React.FC<StyledButtonProps> = ({
   children,
@@ -23,122 +61,14 @@ const StyledButton: React.FC<StyledButtonProps> = ({
   className,
   ...props
 }) => {
-  const isDisabled = useMemo(() => {
-    return props.disabled || loading
-  }, [props.disabled, loading])
-
-  const getIconSize = () => {
-    switch (size) {
-      case 'sm':
-        return 'h-3.5 w-3.5 mr-1.5'
-      case 'lg':
-        return 'h-5 w-5 mr-2.5'
-      default:
-        return 'h-4 w-4 mr-2'
-    }
-  }
-
-  const getSizeClasses = () => {
-    switch (size) {
-      case 'sm':
-        return 'px-2.5 py-1.5 text-xs'
-      case 'lg':
-        return 'px-4 py-3 text-base'
-      default:
-        return 'px-3 py-2 text-sm'
-    }
-  }
-
-  const getVariantClasses = () => {
-    const baseTransition = 'transition-all duration-200 ease-in-out'
-    const baseHover = 'hover:shadow-md active:scale-[0.98]'
-
-    switch (variant) {
-      case 'primary':
-        return clsx(
-          'bg-desert-green text-white',
-          'hover:bg-btn-green-hover hover:shadow-lg',
-          'active:bg-btn-green-active',
-          'disabled:bg-desert-green-light disabled:text-desert-stone-light',
-          baseTransition,
-          baseHover
-        )
-
-      case 'secondary':
-        return clsx(
-          'bg-desert-tan text-white',
-          'hover:bg-desert-tan-dark hover:shadow-lg',
-          'active:bg-desert-tan-dark',
-          'disabled:bg-desert-tan-lighter disabled:text-desert-stone-light',
-          baseTransition,
-          baseHover
-        )
-
-      case 'danger':
-        return clsx(
-          'bg-desert-red text-white',
-          'hover:bg-desert-red-dark hover:shadow-lg',
-          'active:bg-desert-red-dark',
-          'disabled:bg-desert-red-lighter disabled:text-desert-stone-light',
-          baseTransition,
-          baseHover
-        )
-
-      case 'action':
-        return clsx(
-          'bg-desert-orange text-white',
-          'hover:bg-desert-orange-light hover:shadow-lg',
-          'active:bg-desert-orange-dark',
-          'disabled:bg-desert-orange-lighter disabled:text-desert-stone-light',
-          baseTransition,
-          baseHover
-        )
-
-      case 'success':
-        return clsx(
-          'bg-desert-olive text-white',
-          'hover:bg-desert-olive-dark hover:shadow-lg',
-          'active:bg-desert-olive-dark',
-          'disabled:bg-desert-olive-lighter disabled:text-desert-stone-light',
-          baseTransition,
-          baseHover
-        )
-
-      case 'ghost':
-        return clsx(
-          'bg-transparent text-desert-green',
-          'hover:bg-desert-sand hover:text-desert-green-dark',
-          'active:bg-desert-green-lighter',
-          'disabled:text-desert-stone-light',
-          baseTransition
-        )
-
-      case 'outline':
-        return clsx(
-          'bg-transparent border-2 border-desert-green text-desert-green',
-          'hover:bg-desert-green hover:text-white hover:border-btn-green-hover',
-          'active:bg-btn-green-hover active:border-btn-green-active',
-          'disabled:border-desert-green-lighter disabled:text-desert-stone-light',
-          baseTransition,
-          baseHover
-        )
-
-      default:
-        return ''
-    }
-  }
-
-  const getLoadingSpinner = () => {
-    const spinnerSize = size === 'sm' ? 'h-3.5 w-3.5' : size === 'lg' ? 'h-5 w-5' : 'h-4 w-4'
-    return (
-      <IconRefresh
-        className={clsx(spinnerSize, 'animate-spin')}
-      />
-    )
-  }
+  // A loading button is never natively disabled, even when the caller also passes disabled: a
+  // disabled button drops keyboard focus to <body>. The click guard below stops a second click or
+  // an Enter-key form submit, and aria-disabled, aria-busy and pointer-events-none say the rest.
+  const isBlocked = props.disabled || loading
+  const iconSize = ICON_SIZE[size]
 
   const onClickHandler = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (isDisabled) {
+    if (isBlocked) {
       e.preventDefault()
       return
     }
@@ -148,23 +78,35 @@ const StyledButton: React.FC<StyledButtonProps> = ({
   return (
     <button
       type="button"
+      {...props}
       className={clsx(
         fullWidth ? 'flex w-full' : 'inline-flex',
-        getSizeClasses(),
-        getVariantClasses(),
-        isDisabled ? 'pointer-events-none opacity-60' : 'cursor-pointer',
-        'items-center justify-center rounded-md font-semibold focus:outline-none focus:ring-2 focus:ring-desert-green-light focus:ring-offset-2 focus:ring-offset-desert-sand disabled:cursor-not-allowed disabled:shadow-none',
+        SIZE_CLASSES[size],
+        VARIANT_CLASSES[variant],
+        loading
+          ? 'pointer-events-none opacity-60'
+          : isBlocked
+            ? 'cursor-not-allowed'
+            : 'cursor-pointer',
+        'items-center justify-center rounded-md border font-medium',
+        // Not transition-colors: it would fade the focus outline in from currentColor.
+        'transition-[color,background-color,border-color] duration-150',
+        'focus-visible:focus-ring',
         className
       )}
-      {...props}
-      disabled={isDisabled}
+      disabled={props.disabled && !loading}
+      aria-disabled={isBlocked || undefined}
+      aria-busy={loading || undefined}
       onClick={onClickHandler}
     >
       {loading ? (
-        getLoadingSpinner()
+        <>
+          <IconRefresh size={iconSize} className="animate-spin" aria-hidden="true" />
+          <span className="sr-only">{children}</span>
+        </>
       ) : (
         <>
-          {icon && <DynamicIcon icon={icon} className={getIconSize()} />}
+          {icon && <DynamicIcon icon={icon} size={iconSize} className={ICON_GAP[size]} />}
           {children}
         </>
       )}

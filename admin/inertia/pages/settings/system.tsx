@@ -3,14 +3,22 @@ import SettingsLayout from '~/layouts/SettingsLayout'
 import { SystemInformationResponse } from '../../../types/system'
 import { formatBytes } from '~/lib/util'
 import { getAllDiskDisplayItems } from '~/hooks/useDiskDisplayData'
-import CircularGauge from '~/components/systeminfo/CircularGauge'
+import CircularGauge, { usageLevel } from '~/components/systeminfo/CircularGauge'
 import HorizontalBarChart from '~/components/HorizontalBarChart'
 import InfoCard from '~/components/systeminfo/InfoCard'
 import Alert from '~/components/Alert'
 import GpuPassthroughAlert from '~/components/GpuPassthroughAlert'
 import { useSystemInfo } from '~/hooks/useSystemInfo'
 import StatusCard from '~/components/systeminfo/StatusCard'
+import StyledSectionHeader from '~/components/StyledSectionHeader'
 import { IconCpu, IconDatabase, IconServer, IconDeviceDesktop, IconComponents } from '@tabler/icons-react'
+
+// The memory bar follows the Memory Usage gauge's scale, in the storage bars' fills.
+const MEMORY_BAR_FILL = {
+  success: 'bg-success-solid',
+  warning: 'bg-warning-solid',
+  danger: 'bg-danger-solid',
+} as const
 
 export default function SettingsPage(props: {
   system: { info: SystemInformationResponse | undefined }
@@ -31,6 +39,8 @@ export default function SettingsPage(props: {
   const swapUsagePercent = info?.mem.swaptotal
     ? ((info.mem.swapused / info.mem.swaptotal) * 100).toFixed(1)
     : 0
+  // A host without swap would show an empty 0 of 0 gauge, so the gauge is left out.
+  const hasSwap = (info?.mem.swaptotal ?? 0) > 0
 
   const uptimeSeconds = info?.uptime.uptime || 0
   const uptimeDays = Math.floor(uptimeSeconds / 86400)
@@ -47,12 +57,12 @@ export default function SettingsPage(props: {
 
   return (
     <SettingsLayout>
-      <Head title="System Information" />
+      <Head title="System" />
       <div className="xl:pl-72 w-full">
-        <main className="px-6 lg:px-12 py-6 lg:py-8">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="mb-8">
-            <h1 className="text-4xl font-bold text-desert-green mb-2">System Information</h1>
-            <p className="text-desert-stone-dark">
+            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">System</h1>
+            <p className="text-ink-2">
               Real-time monitoring and diagnostics • Last updated: {new Date().toLocaleString()} •
               Refreshing data every 30 seconds
             </p>
@@ -68,54 +78,50 @@ export default function SettingsPage(props: {
             </div>
           )}
           <section className="mb-12">
-            <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-              <div className="w-1 h-6 bg-desert-green" />
-              Resource Usage
-            </h2>
+            <StyledSectionHeader title="Resource Usage" />
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm hover:shadow-lg transition-shadow">
+            <div className={`grid grid-cols-1 md:grid-cols-2 gap-8 ${hasSwap ? 'lg:grid-cols-3' : ''}`}>
+              <div className="bg-surface rounded-lg p-6 border border-line">
                 <CircularGauge
                   value={info?.currentLoad.currentLoad || 0}
                   label="CPU Usage"
                   size="lg"
-                  variant="cpu"
+                  scale="usage"
                   subtext={`${info?.cpu.cores || 0} cores`}
                   icon={<IconCpu className="w-8 h-8" />}
                 />
               </div>
-              <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm hover:shadow-lg transition-shadow">
+              <div className="bg-surface rounded-lg p-6 border border-line">
                 <CircularGauge
                   value={Number(memoryUsagePercent)}
                   label="Memory Usage"
                   size="lg"
-                  variant="memory"
+                  scale="usage"
                   subtext={`${formatBytes(memoryUsed)} / ${formatBytes(info?.mem.total || 0)}`}
                   icon={<IconDatabase className="w-8 h-8" />}
                 />
               </div>
-              <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light shadow-sm hover:shadow-lg transition-shadow">
-                <CircularGauge
-                  value={Number(swapUsagePercent)}
-                  label="Swap Usage"
-                  size="lg"
-                  variant="disk"
-                  subtext={`${formatBytes(info?.mem.swapused || 0)} / ${formatBytes(info?.mem.swaptotal || 0)}`}
-                  icon={<IconServer className="w-8 h-8" />}
-                />
-              </div>
+              {hasSwap && (
+                <div className="bg-surface rounded-lg p-6 border border-line">
+                  <CircularGauge
+                    value={Number(swapUsagePercent)}
+                    label="Swap Usage"
+                    size="lg"
+                    scale="usage"
+                    subtext={`${formatBytes(info?.mem.swapused || 0)} / ${formatBytes(info?.mem.swaptotal || 0)}`}
+                    icon={<IconServer className="w-8 h-8" />}
+                  />
+                </div>
+              )}
             </div>
           </section>
           <section className="mb-12">
-            <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-              <div className="w-1 h-6 bg-desert-green" />
-              System Details
-            </h2>
+            <StyledSectionHeader title="System Details" />
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <InfoCard
                 title="Operating System"
-                icon={<IconDeviceDesktop className="w-6 h-6" />}
+                icon={<IconDeviceDesktop className="w-5 h-5" />}
                 variant="elevated"
                 data={[
                   { label: 'Distribution', value: info?.os.distro },
@@ -127,7 +133,7 @@ export default function SettingsPage(props: {
               />
               <InfoCard
                 title="Processor"
-                icon={<IconCpu className="w-6 h-6" />}
+                icon={<IconCpu className="w-5 h-5" />}
                 variant="elevated"
                 data={[
                   { label: 'Manufacturer', value: info?.cpu.manufacturer },
@@ -160,7 +166,7 @@ export default function SettingsPage(props: {
               {info?.graphics?.controllers && info.graphics.controllers.length > 0 && (
                 <InfoCard
                   title="Graphics"
-                  icon={<IconComponents className="w-6 h-6" />}
+                  icon={<IconComponents className="w-5 h-5" />}
                   variant="elevated"
                   data={info.graphics.controllers.map((gpu, i) => {
                     const prefix = info.graphics.controllers.length > 1 ? `GPU ${i + 1} ` : ''
@@ -175,57 +181,51 @@ export default function SettingsPage(props: {
             </div>
           </section>
           <section className="mb-12">
-            <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-              <div className="w-1 h-6 bg-desert-green" />
-              Memory Allocation
-            </h2>
-            <div className="bg-desert-white rounded-lg p-8 border border-desert-stone-light shadow-sm hover:shadow-lg transition-shadow">
+            <StyledSectionHeader title="Memory Allocation" />
+            <div className="bg-surface rounded-lg p-8 border border-line">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
                 <div className="text-center">
-                  <div className="text-3xl font-bold text-desert-green mb-1">
+                  <div className="text-3xl font-semibold text-ink mb-1">
                     {formatBytes(info?.mem.total || 0)}
                   </div>
-                  <div className="text-sm text-desert-stone-dark uppercase tracking-wide">
+                  <div className="text-sm text-ink-2">
                     Total RAM
                   </div>
                 </div>
                 <div className="text-center">
-                  <div className="text-3xl font-bold text-desert-green mb-1">
+                  <div className="text-3xl font-semibold text-ink mb-1">
                     {formatBytes(memoryUsed)}
                   </div>
-                  <div className="text-sm text-desert-stone-dark uppercase tracking-wide">
+                  <div className="text-sm text-ink-2">
                     Used RAM
                   </div>
                 </div>
                 <div className="text-center">
-                  <div className="text-3xl font-bold text-desert-green mb-1">
+                  <div className="text-3xl font-semibold text-ink mb-1">
                     {formatBytes(info?.mem.available || 0)}
                   </div>
-                  <div className="text-sm text-desert-stone-dark uppercase tracking-wide">
+                  <div className="text-sm text-ink-2">
                     Available RAM
                   </div>
                 </div>
               </div>
-              <div className="relative h-12 bg-desert-stone-lighter rounded-lg overflow-hidden border border-desert-stone-light">
+              <div className="mb-2 text-right text-sm font-medium text-ink">
+                {memoryUsagePercent}% utilized
+              </div>
+              <div className="relative h-3 bg-surface-2 rounded-full overflow-hidden border border-line">
                 <div
-                  className="absolute left-0 top-0 h-full bg-desert-orange transition-all duration-1000"
+                  className={`absolute left-0 top-0 h-full transition-all duration-1000 ${
+                    MEMORY_BAR_FILL[usageLevel(Number(memoryUsagePercent))]
+                  }`}
                   style={{ width: `${memoryUsagePercent}%` }}
                 ></div>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-sm font-bold text-white drop-shadow-md z-10">
-                    {memoryUsagePercent}% Utilized
-                  </span>
-                </div>
               </div>
             </div>
           </section>
           <section className="mb-12">
-            <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-              <div className="w-1 h-6 bg-desert-green" />
-              Storage Devices
-            </h2>
+            <StyledSectionHeader title="Storage Devices" />
 
-            <div className="bg-desert-white rounded-lg p-8 border border-desert-stone-light shadow-sm hover:shadow-lg transition-shadow">
+            <div className="bg-surface rounded-lg p-8 border border-line">
               {storageItems.length > 0 ? (
                 <HorizontalBarChart
                   items={storageItems}
@@ -249,18 +249,15 @@ export default function SettingsPage(props: {
                   ]}
                 />
               ) : (
-                <div className="text-center text-desert-stone-dark py-8">
+                <div className="text-center text-ink-2 py-8">
                   No storage devices detected
                 </div>
               )}
             </div>
           </section>
           <section>
-            <h2 className="text-2xl font-bold text-desert-green mb-6 flex items-center gap-2">
-              <div className="w-1 h-6 bg-desert-green" />
-              System Status
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StyledSectionHeader title="System Status" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <StatusCard title="System Uptime" value={uptimeDisplay} />
               <StatusCard title="CPU Cores" value={info?.cpu.cores || 0} />
               <StatusCard title="Storage Devices" value={storageItems.length} />

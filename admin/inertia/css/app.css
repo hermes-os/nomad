@@ -121,6 +121,9 @@ body {
   color-scheme: dark;
 }
 
+/* Fork: role tokens, aliases, fonts, the dark variant and print live in tokens.css. */
+@import './tokens.css';
+
 /* Keep foreground accents readable without lightening green button backgrounds. */
 [data-theme="dark"] .text-desert-green {
   color: var(--color-desert-green-foreground);

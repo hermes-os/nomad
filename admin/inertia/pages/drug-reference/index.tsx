@@ -457,12 +457,12 @@ export default function DrugReferenceIndex({
     return (
       <AppLayout compact>
         <Head title="Drug Reference" />
-        <div className="p-4 max-w-4xl mx-auto">
+        <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <PageHeader rowCount={rowCount} />
           <DrugDisclaimerModal open={showDisclaimer} onAcknowledge={() => setShowDisclaimer(false)} />
-          <div className="border-2 border-dashed border-desert-stone-lighter rounded-2xl p-8 text-center bg-desert-white">
-            <p className="text-lg font-semibold mb-2 text-desert-green-darker">No FDA drug data yet</p>
-            <p className="mb-6 opacity-70">
+          <div className="rounded-lg border border-line bg-surface p-8 text-center">
+            <p className="text-lg font-semibold mb-2 text-ink">No FDA drug data yet</p>
+            <p className="mb-6 text-ink-2">
               Download the openFDA drug-label dataset to enable offline search. Requires ~1.7 GB
               compressed download (~8–10 GB after ingestion).
             </p>
@@ -488,7 +488,7 @@ export default function DrugReferenceIndex({
               )}
             </div>
             {status && (
-              <div className="mt-6">
+              <div className="mx-auto mt-6 max-w-md text-left">
                 <IngestStatus status={status} onRefresh={handleStatusRefresh} />
               </div>
             )}
@@ -500,7 +500,7 @@ export default function DrugReferenceIndex({
   }
 
   const tabClass = ({ selected }: { selected: boolean }) =>
-    `flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus:outline-none ${
+    `flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:focus-ring ${
       selected
         ? 'border-desert-green text-desert-green-darker'
         : 'border-transparent text-desert-stone hover:text-desert-green-darker hover:border-desert-stone-lighter'
@@ -509,7 +509,7 @@ export default function DrugReferenceIndex({
   return (
     <AppLayout compact>
       <Head title="Drug Reference" />
-      <div className="p-4 max-w-4xl mx-auto">
+      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <PageHeader rowCount={rowCount} />
         <DrugDisclaimerModal open={showDisclaimer} onAcknowledge={() => setShowDisclaimer(false)} />
 
@@ -614,7 +614,7 @@ export default function DrugReferenceIndex({
               </div>
 
               {drugLoading && drugResults.length === 0 && (
-                <div className="text-center py-8 opacity-60">Searching…</div>
+                <div className="text-center py-8 text-ink-3">Searching…</div>
               )}
 
               {!drugSearched && (
@@ -658,7 +658,7 @@ export default function DrugReferenceIndex({
               )}
 
               {drugNothing && (
-                <div className="text-center py-8 opacity-60">
+                <div className="text-center py-8 text-ink-3">
                   No medicines match &ldquo;{query}&rdquo;.
                 </div>
               )}
@@ -750,7 +750,7 @@ export default function DrugReferenceIndex({
               )}
 
               {situationLoading && (
-                <div className="text-center py-6 opacity-60">Finding options…</div>
+                <div className="text-center py-6 text-ink-3">Finding options…</div>
               )}
 
               {/* Intersection — treats ALL selected situations */}
@@ -880,18 +880,20 @@ export default function DrugReferenceIndex({
 
 function PageHeader({ rowCount }: { rowCount: number }) {
   return (
-    <div className="mb-4">
+    <div className="mb-6">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-1">
-        <h1 className="text-2xl font-bold text-desert-green-darker">Drug Reference</h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink">Drug Reference</h1>
         {rowCount > 0 && (
-          <Link href="/drug-reference/interactions">
-            <StyledButton variant="outline" size="sm" onClick={() => {}}>
-              Compare label warnings
-            </StyledButton>
+          // A link styled as a small secondary button: a button inside a link is two tab stops.
+          <Link
+            href="/drug-reference/interactions"
+            className="inline-flex min-h-8 items-center rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-2 focus-visible:focus-ring"
+          >
+            Compare label warnings
           </Link>
         )}
       </div>
-      <p className="text-sm opacity-70">
+      <p className="text-sm text-ink-2">
         Look up a medicine by name, or start from a symptom to find over-the-counter options — all from
         offline FDA drug labels.
       </p>

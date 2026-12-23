@@ -2,23 +2,46 @@ import classNames from 'classnames'
 import { JSX } from 'react'
 
 export interface StyledSectionHeaderProps {
-  title: string
+  title: React.ReactNode
   level?: 1 | 2 | 3 | 4 | 5 | 6
   className?: string
+  /** Controls beside the heading, such as a refresh button. They wrap under it on phones. */
+  actions?: React.ReactNode
 }
 
-const StyledSectionHeader = ({ title, level = 2, className }: StyledSectionHeaderProps) => {
+const SIZE_BY_LEVEL: Record<number, string> = { 1: 'text-2xl', 2: 'text-xl' }
+
+const StyledSectionHeader = ({
+  title,
+  level = 2,
+  className,
+  actions,
+}: StyledSectionHeaderProps) => {
   const Heading = `h${level}` as keyof JSX.IntrinsicElements
-  return (
+  const heading = (
     <Heading
       className={classNames(
-        'text-2xl font-bold text-desert-green mb-6 flex items-center gap-2',
+        SIZE_BY_LEVEL[level] ?? 'text-base',
+        'font-semibold text-ink flex items-center gap-2',
+        !actions && ['mb-6', className]
+      )}
+    >
+      {title}
+    </Heading>
+  )
+
+  if (!actions) return heading
+
+  return (
+    <div
+      className={classNames(
+        'mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
         className
       )}
     >
-      <div className="w-1 h-6 bg-desert-green" />
-      {title}
-    </Heading>
+      {heading}
+      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+    </div>
   )
 }
 

@@ -1,31 +1,29 @@
-import { useState } from 'react'
-import { usePage } from '@inertiajs/react'
-import { UsePageProps } from '../../types/system'
-import ThemeToggle from '~/components/ThemeToggle'
-import { IconBug } from '@tabler/icons-react'
-import DebugInfoModal from './DebugInfoModal'
+import { Link } from '@inertiajs/react'
 
+/**
+ * One quiet line under the pages without a sidebar. The version, the build details and Debug
+ * Info live on the About page (Settings > About Nomad), so the chrome carries no build string.
+ */
 export default function Footer() {
-  const { appVersion } = usePage().props as unknown as UsePageProps
-  const [debugModalOpen, setDebugModalOpen] = useState(false)
-
   return (
-    <footer>
-      <div className="flex items-center justify-center gap-3 border-t border-border-subtle py-4">
-        <p className="text-sm/6 text-text-secondary">
-          Nomad Command Center v{appVersion}
-        </p>
-        <span className="text-gray-300">|</span>
-        <button
-          onClick={() => setDebugModalOpen(true)}
-          className="text-sm/6 text-gray-500 hover:text-desert-green flex items-center gap-1 cursor-pointer"
+    <footer className="border-t border-line">
+      <nav
+        aria-label="Footer"
+        className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 px-4 py-3 text-sm text-ink-2"
+      >
+        <Link
+          href="/about"
+          className="whitespace-nowrap rounded-sm py-2 hover:text-ink hover:underline focus-visible:focus-ring"
         >
-          <IconBug className="size-3.5" />
-          Debug Info
-        </button>
-        <ThemeToggle />
-      </div>
-      <DebugInfoModal open={debugModalOpen} onClose={() => setDebugModalOpen(false)} />
+          About Nomad
+        </Link>
+        <Link
+          href="/settings/legal"
+          className="whitespace-nowrap rounded-sm py-2 hover:text-ink hover:underline focus-visible:focus-ring"
+        >
+          Legal Notices
+        </Link>
+      </nav>
     </footer>
   )
 }

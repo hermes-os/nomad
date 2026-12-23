@@ -2,15 +2,14 @@ import { Head, router } from '@inertiajs/react'
 import { useEffect, useRef, useState } from 'react'
 import {
   IconAlertTriangle,
-  IconArrowRight,
   IconArrowUp,
   IconBook,
-  IconBox,
   IconBrandDocker,
   IconChartBar,
   IconClockBolt,
   IconCloudDownload,
   IconFileText,
+  IconLock,
   IconPackage,
   IconPencil,
   IconPlayerPlay,
@@ -65,17 +64,6 @@ const CATEGORIES = [
   { id: 'education', label: 'Education' },
   { id: 'custom', label: 'Custom' },
 ]
-
-const CATEGORY_COLORS: Record<string, string> = {
-  productivity: 'border border-desert-green-light bg-desert-green-lighter text-desert-green-dark',
-  media: 'border border-desert-tan-light bg-desert-tan-lighter text-desert-tan-dark',
-  security: 'border border-desert-red-light bg-desert-red-lighter text-desert-red-dark',
-  networking: 'border border-desert-stone-light bg-desert-stone-lighter text-desert-stone-dark',
-  utility: 'border border-desert-olive-light bg-desert-olive-lighter text-desert-olive-dark',
-  ai: 'border border-desert-green bg-desert-green-light text-desert-green-darker',
-  education: 'border border-desert-orange-light bg-desert-orange-lighter text-desert-orange-dark',
-  custom: 'border border-border-subtle bg-surface-secondary text-text-secondary',
-}
 
 type Modal =
   | { type: 'install'; service: ServiceSlim }
@@ -368,45 +356,22 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
             title="No internet connection. You may not be able to download files."
             message=""
             type="warning"
-            variant="solid"
+            variant="standard"
             className="!mb-4"
           />
         )}
 
-        {/* ── Hero / controls panel ─────────────────────────────────────────── */}
-        <div className="rounded-lg overflow-hidden bg-desert-white border border-desert-stone-light shadow-sm mb-8">
-          {/* Green header band */}
-          <div className="relative bg-desert-green px-6 py-5 overflow-hidden">
-            {/* Diagonal line pattern */}
-            <div
-              className="absolute inset-0 opacity-10"
-              style={{
-                backgroundImage: `repeating-linear-gradient(
-                  45deg,
-                  transparent,
-                  transparent 10px,
-                  rgba(255, 255, 255, 0.1) 10px,
-                  rgba(255, 255, 255, 0.1) 20px
-                )`,
-              }}
-            />
-            <div className="absolute top-0 right-0 w-24 h-24 transform translate-x-8 -translate-y-8">
-              <div className="w-full h-full bg-desert-green-dark opacity-30 transform rotate-45" />
-            </div>
-            <div className="relative flex items-center gap-3">
-              <IconBox className="text-white opacity-90 flex-shrink-0" size={28} />
-              <div>
-                <h1 className="text-2xl font-bold text-white uppercase tracking-wide leading-tight">
-                  Supply Depot
-                </h1>
-                <p className="text-sm text-white/70 mt-1 max-w-xl">
-                  Browse and install curated apps, or add your own custom apps by providing a Docker
-                  image.
-                </p>
-              </div>
-            </div>
-          </div>
+        {/* The app bar already says where you are, so the page opens with a plain title. */}
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink">Supply Depot</h1>
+          <p className="mt-1 max-w-2xl text-base text-ink-2">
+            Browse and install curated apps, or add your own custom apps by providing a Docker
+            image.
+          </p>
+        </div>
 
+        {/* ── Controls panel ───────────────────────────────────────────────── */}
+        <div className="rounded-lg border border-line bg-surface mb-8">
           {/* Controls body */}
           <div className="p-6 space-y-4">
             {/* Activity feed (shown only while installing) */}
@@ -419,11 +384,12 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
               <div className="relative flex-1">
                 <IconSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted h-4 w-4" />
                 <input
-                  type="text"
+                  type="search"
+                  aria-label="Search apps"
                   placeholder="Search apps..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 rounded-md bg-surface-secondary border border-desert-stone-lighter text-text-primary text-sm focus:outline-none focus:ring-1 focus:ring-desert-green placeholder:text-text-muted/50"
+                  className="w-full pl-9 pr-4 py-2 rounded-md bg-surface border border-line-strong text-ink text-sm focus-visible:focus-ring placeholder:text-ink-3"
                 />
               </div>
               <StyledButton
@@ -449,10 +415,12 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
+                  type="button"
+                  aria-pressed={activeCategory === cat.id}
                   onClick={() => setActiveCategory(cat.id)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer border ${activeCategory === cat.id
-                    ? 'bg-desert-green text-white border-desert-green'
-                    : 'bg-surface-secondary text-text-muted border-desert-stone-lighter hover:text-text-primary hover:border-desert-stone-light'
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer border focus-visible:focus-ring ${activeCategory === cat.id
+                    ? 'bg-accent-soft text-accent-ink border-accent-ink'
+                    : 'bg-surface text-ink-2 border-line-strong hover:text-ink'
                     }`}
                 >
                   {cat.label}
@@ -460,9 +428,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
               ))}
             </div>
           </div>
-
-          {/* Bottom accent bar */}
-          <div className="h-1 bg-desert-green" />
         </div>
 
         {/* App cards */}
@@ -876,7 +841,8 @@ function AppCard({
 }: AppCardProps) {
   const isRunning = service.status === 'running'
   const isStopped = service.installed && !isRunning
-  const catColor = service.category ? CATEGORY_COLORS[service.category] ?? CATEGORY_COLORS.custom : CATEGORY_COLORS.custom
+  const categoryLabel =
+    CATEGORIES.find((cat) => cat.id === service.category)?.label ?? toTitleCase(service.category ?? '')
   const isDropdownOpen = openDropdown === service.service_name
   // Port pill: an ui_location may carry an explicit scheme ("https:8480") — show just the port,
   // with a lock when it's served over HTTPS, rather than the raw "https:8480" string.
@@ -907,29 +873,29 @@ function AppCard({
 
   return (
     <div
-      className={`relative flex flex-col rounded-xl border p-4 bg-surface-primary shadow-sm transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5 ${service.installed
-        ? 'border-desert-stone-light'
-        : 'border-desert-stone-lighter hover:border-desert-stone-light'
+      className={`relative flex flex-col rounded-lg border p-4 bg-surface transition-colors ${service.installed
+        ? 'border-line-strong'
+        : 'border-line hover:border-line-strong'
         }`}
     >
       {/* Installed accent spine (rounded to follow the card corners — the card no longer clips
           overflow so the Manage dropdown can open above the card without being cut off) */}
       {service.installed ? (
-        <div className="absolute left-0 top-0 bottom-0 w-1 bg-desert-green rounded-l-xl" />
+        <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-accent-ink rounded-l-lg" />
       ) : null}
 
       {/* Top row: icon + status badge */}
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg bg-desert-green-lighter border border-desert-green-light flex items-center justify-center flex-shrink-0">
+          <div className="w-10 h-10 rounded-lg bg-surface-2 flex items-center justify-center flex-shrink-0">
             {service.icon ? (
-              <DynamicIcon icon={service.icon as DynamicIconName} className="h-7 w-7 text-desert-green" />
+              <DynamicIcon icon={service.icon as DynamicIconName} className="h-6 w-6 text-accent-ink" />
             ) : (
-              <IconBrandDocker className="h-7 w-7 text-text-muted" />
+              <IconBrandDocker className="h-6 w-6 text-ink-3" />
             )}
           </div>
           <div className="min-w-0">
-            <p className="font-semibold text-text-primary text-sm leading-tight truncate">
+            <p className="font-semibold text-ink text-base leading-tight truncate">
               {service.friendly_name ?? service.service_name}
             </p>
             {subtitle}
@@ -959,7 +925,7 @@ function AppCard({
 
       {/* Description */}
       {service.description && (
-        <p className="text-xs text-text-muted leading-relaxed mb-3 flex-1 line-clamp-2">
+        <p className="text-sm text-ink-2 leading-relaxed mb-3 flex-1 line-clamp-2">
           {service.description}
         </p>
       )}
@@ -967,8 +933,8 @@ function AppCard({
       {/* Metadata row: category badge + port pill */}
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         {service.category && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${catColor}`}>
-            {toTitleCase(service.category)}
+          <span className="text-xs px-2 py-0.5 rounded-full font-medium border border-line bg-surface-2 text-ink-2">
+            {categoryLabel}
           </span>
         )}
         {service.is_custom ? (
@@ -993,8 +959,14 @@ function AppCard({
           </span>
         ) : null}
         {uiPort && (
-          <span className="text-xs px-2 py-0.5 rounded-full bg-surface-secondary text-text-muted font-mono">
-            {uiIsHttps ? '🔒 ' : ''}:{uiPort}
+          <span className="inline-flex items-center gap-1 text-xs tabular-nums text-ink-3">
+            {uiIsHttps ? (
+              <>
+                <IconLock className="h-3 w-3" aria-hidden="true" />
+                <span className="sr-only">HTTPS</span>
+              </>
+            ) : null}
+            :{uiPort}
           </span>
         )}
         {service.available_update_version && !service.is_custom && (
@@ -1002,7 +974,7 @@ function AppCard({
             type="button"
             onClick={onUpdateVersion}
             title={`Update to ${service.available_update_version}`}
-            className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-semibold bg-desert-orange text-white shadow-sm cursor-pointer transition-colors hover:bg-desert-orange-dark"
+            className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-desert-orange text-white cursor-pointer transition-colors hover:bg-desert-orange-dark focus-visible:focus-ring"
           >
             <IconArrowUp className="h-3 w-3" />
             Update available
@@ -1011,14 +983,13 @@ function AppCard({
       </div>
 
       {/* Action buttons */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-end gap-2">
         {!service.installed && service.installation_status !== 'installing' && (
           <StyledButton
             size="sm"
-            variant="primary"
+            variant="secondary"
             icon="IconDownload"
             onClick={onInstall}
-            fullWidth
           >
             Install
           </StyledButton>

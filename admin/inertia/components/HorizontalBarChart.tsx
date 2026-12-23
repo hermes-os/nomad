@@ -27,15 +27,7 @@ export default function HorizontalBarChart({
     if (!progressiveBarColor) return 'bg-desert-green'
     if (value >= 90) return 'bg-desert-red'
     if (value >= 75) return 'bg-desert-orange'
-    if (value >= 50) return 'bg-desert-tan'
     return 'bg-desert-olive'
-  }
-
-  const getGlowColor = (value: number) => {
-    if (value >= 90) return 'shadow-desert-red/50'
-    if (value >= 75) return 'shadow-desert-orange/50'
-    if (value >= 50) return 'shadow-desert-tan/50'
-    return 'shadow-desert-olive/50'
   }
 
   const getStatusLabel = (value: number) => {
@@ -64,25 +56,23 @@ export default function HorizontalBarChart({
         <div key={index} className="space-y-2">
           <div className="flex justify-between items-baseline">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-desert-green">{item.label}</span>
+              <span className="font-medium text-ink">{item.label}</span>
               {item.type && (
                 <span className="text-xs px-2 py-0.5 rounded bg-desert-stone-lighter text-desert-stone-dark font-mono">
                   {item.type}
                 </span>
               )}
             </div>
-            <div className="text-sm text-desert-stone-dark font-mono">
+            <div className="text-sm text-ink-2 tabular-nums">
               {item.used} / {item.total}
             </div>
           </div>
           <div className="relative">
-            <div className="h-8 bg-desert-green-lighter bg-opacity-20 rounded-lg border border-desert-stone-light overflow-hidden">
+            <div className="h-8 bg-surface-2 rounded-lg border border-line-strong overflow-hidden">
               <div
                 className={classNames(
                   'h-full rounded-lg transition-all duration-1000 ease-out relative overflow-hidden',
-                  getBarColor(item.value),
-                  'shadow-lg',
-                  getGlowColor(item.value)
+                  getBarColor(item.value)
                 )}
                 style={{
                   width: `${item.value}%`,
@@ -92,9 +82,9 @@ export default function HorizontalBarChart({
             </div>
             <div
               className={classNames(
-                'absolute top-1/2 -translate-y-1/2 font-bold text-sm',
+                'absolute top-1/2 -translate-y-1/2 font-semibold text-sm tabular-nums',
                 item.value > 15
-                  ? 'left-3 text-white drop-shadow-md'
+                  ? 'left-3 text-white'
                   : 'right-3 text-desert-green'
               )}
             >
@@ -105,7 +95,7 @@ export default function HorizontalBarChart({
             <div className="flex items-center gap-2">
               <div
                 className={classNames(
-                  'w-2 h-2 rounded-full animate-pulse',
+                  'w-2 h-2 rounded-full',
                   getStatusColor(item.value)
                 )}
               />

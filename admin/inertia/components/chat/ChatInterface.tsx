@@ -9,9 +9,13 @@ import BouncingDots from '../BouncingDots'
 import { usePage } from '@inertiajs/react'
 import InfoTooltip from '../InfoTooltip'
 import { visionAttachmentGuidance } from '../../lib/vision_guidance'
+import { useNotifications } from '~/context/NotificationContext'
+import { replyActivity } from './reply_state'
 
 interface ChatInterfaceProps {
   messages: ChatMessage[]
+  /** Changes when the transcript is replaced rather than extended; remounts the live log. */
+  transcriptKey?: number
   onSendMessage: (message: string, images: ChatImageAttachment[]) => void
   visionCapability: ModelVisionCapability
   isLoading?: boolean
@@ -31,6 +35,7 @@ const SUPPORTED_VISION_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']
 
 export default function ChatInterface({
   messages,
+  transcriptKey,
   onSendMessage,
   visionCapability,
   isLoading = false,
@@ -39,6 +44,7 @@ export default function ChatInterface({
   chatSuggestionsLoading = false,
 }: ChatInterfaceProps) {
   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
+  const { addNotification } = useNotifications()
   const [input, setInput] = useState('')
   const [images, setImages] = useState<ChatImageAttachment[]>([])
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -153,11 +159,26 @@ export default function ChatInterface({
     e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`
   }
 
+  const activity = replyActivity(messages, isLoading)
+
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-surface-primary shadow-sm">
-      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
+      {/* The transcript is a live log: messages added to it are announced. It is
+          remounted when the conversation is replaced (transcriptKey), because a fresh
+          live region does not read out the content it starts with. It stays busy from
+          the request until the reply is complete, so the reply is read once, whole,
+          instead of its first words; the status below says what is happening meanwhile. */}
+      <div
+        key={transcriptKey}
+        className="flex-1 overflow-y-auto px-6 py-4 space-y-6"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-busy={activity !== null}
+      >
         {messages.length === 0 ? (
-          <div className="h-full flex items-center justify-center">
+          // Not a message: loading the suggestions must not be read out unprompted.
+          <div className="h-full flex items-center justify-center" aria-live="off">
             <div className="text-center max-w-md">
               <IconWand className="h-16 w-16 text-desert-green mx-auto mb-4 opacity-50" />
               <h3 className="text-lg font-medium text-text-primary mb-2">Start a conversation</h3>
@@ -236,11 +257,15 @@ export default function ChatInterface({
           </>
         )}
       </div>
+      {/* Present from the start and outside the busy log, so its changes are announced. */}
+      <p role="status" className="sr-only">
+        {activity ? `${aiAssistantName} is ${activity}` : ''}
+      </p>
       <div className="border-t border-border-subtle bg-surface-primary px-6 py-4 flex-shrink-0 min-h-[90px]">
         {images.length > 0 && (
-          <div className="mb-3 flex flex-wrap gap-3" aria-label="Attached images">
+          <ul className="mb-3 flex flex-wrap gap-3" aria-label="Attached images">
             {images.map((image) => (
-              <div
+              <li
                 key={image.id}
                 className="relative h-20 w-20 overflow-hidden rounded-lg border border-border-default bg-surface-secondary"
               >
@@ -254,9 +279,9 @@ export default function ChatInterface({
                 >
                   <IconX className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
         <form onSubmit={handleSubmit} className="flex gap-3 items-end">
           <input

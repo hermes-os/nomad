@@ -3,7 +3,11 @@ import StyledButton, { StyledButtonProps } from './StyledButton'
 import React from 'react'
 import classNames from '~/lib/classNames'
 
+export type StyledModalSize = 'sm' | 'md' | 'lg' | 'xl'
+
 export type StyledModalProps = {
+  /** Escape and backdrop clicks. Defaults to onCancel, so every dialog with a Cancel button
+   * also closes the usual way. Neither closes the dialog while confirm or cancel is loading. */
   onClose?: () => void
   title: string
   cancelText?: string
@@ -19,7 +23,17 @@ export type StyledModalProps = {
   onConfirm?: () => void
   children: React.ReactNode
   icon?: React.ReactNode
+  /** Panel width: sm 400px, md 560px (default), lg 800px, xl 1100px. */
+  size?: StyledModalSize
+  /** Same as size="xl"; kept for existing call sites. */
   large?: boolean
+}
+
+const SIZE_CLASSES: Record<StyledModalSize, string> = {
+  sm: 'sm:max-w-[25rem]',
+  md: 'sm:max-w-[35rem]',
+  lg: 'sm:max-w-[50rem]',
+  xl: 'sm:max-w-[68.75rem]',
 }
 
 const StyledModal: React.FC<StyledModalProps> = ({
@@ -32,19 +46,31 @@ const StyledModal: React.FC<StyledModalProps> = ({
   cancelLoading = false,
   confirmText = 'Confirm',
   confirmIcon,
-  confirmVariant = 'action',
+  confirmVariant = 'primary',
   confirmLoading = false,
   confirmDisabled = false,
   onCancel,
   onConfirm,
   icon,
+  size,
   large = false,
 }) => {
+  const dismiss = onClose ?? onCancel
+  const busy = confirmLoading || cancelLoading
+  const panelSize = size ?? (large ? 'xl' : 'md')
+
   return (
     <Dialog
       open={open}
       onClose={() => {
-        if (onClose) onClose()
+        // Escape and backdrop clicks wait for a running confirm or cancel to finish.
+        if (busy) return
+        dismiss?.()
+      }}
+      onKeyDown={(event: React.KeyboardEvent) => {
+        // Headless UI blurs the focused element before it calls onClose, so a busy dialog stops
+        // Escape first: Headless UI skips a keydown whose default is already prevented.
+        if (event.key === 'Escape' && busy) event.preventDefault()
       }}
       className="relative z-50"
     >
@@ -53,32 +79,30 @@ const StyledModal: React.FC<StyledModalProps> = ({
         className="fixed inset-0 bg-black/50 transition-opacity data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200 data-[enter]:ease-out data-[leave]:ease-in"
       />
       <div className="fixed inset-0 z-10 w-screen overflow-y-auto">
-        <div
-          className={classNames(
-            'flex min-h-full items-end justify-center p-4 text-center sm:items-center !w-screen',
-            large ? 'sm:px-4' : 'sm:p-0'
-          )}
-        >
+        <div className="flex min-h-full items-end justify-center p-4 sm:items-center sm:px-4 !w-screen">
           <DialogPanel
             transition
             className={classNames(
-              'relative transform overflow-hidden rounded-lg bg-surface-primary px-4 pb-4 pt-5 text-left shadow-xl transition-all data-[closed]:translate-y-4 data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200 data-[enter]:ease-out data-[leave]:ease-in sm:my-8  sm:p-6 data-[closed]:sm:translate-y-0 data-[closed]:sm:scale-95',
-              large ? 'sm:max-w-7xl !w-full' : 'sm:max-w-lg'
+              // Never taller than the screen: the header and the buttons stay in view and only the
+              // body scrolls.
+              'relative flex max-h-[calc(100dvh-2rem)] w-full transform flex-col overflow-hidden rounded-xl border border-line bg-surface-3 px-4 pb-4 pt-5 text-left shadow-xl transition-all data-[closed]:translate-y-4 data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200 data-[enter]:ease-out data-[leave]:ease-in sm:p-6 data-[closed]:sm:translate-y-0 data-[closed]:sm:scale-95',
+              SIZE_CLASSES[panelSize]
             )}
           >
-            <div>
-              {icon && <div className="flex items-center justify-center">{icon}</div>}
-              <div className="mt-3 text-center sm:mt-5">
-                <DialogTitle as="h3" className="text-base font-semibold text-text-primary">
-                  {title}
-                </DialogTitle>
-                <div className="mt-2 !h-fit">{children}</div>
-              </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {/* Header icons are 24px whatever size the caller drew them at. */}
+              {icon && <div className="flex-shrink-0 [&>svg]:size-6">{icon}</div>}
+              <DialogTitle as="h3" className="text-lg font-semibold text-ink">
+                {title}
+              </DialogTitle>
             </div>
-            <div className="mt-5 sm:mt-6 sm:grid sm:grid-flow-row-dense sm:grid-cols-2 sm:gap-3">
+            {/* The 4px padding, taken back by the negative margin, keeps focus rings inside the
+                scroll box. */}
+            <div className="-mx-1 mt-2 min-h-0 overflow-y-auto p-1">{children}</div>
+            <div className="mt-4 flex shrink-0 flex-col-reverse gap-3 sm:mt-5 sm:flex-row sm:justify-end">
               {cancelText && onCancel && (
                 <StyledButton
-                  variant="outline"
+                  variant="secondary"
                   onClick={() => {
                     if (onCancel) onCancel()
                   }}

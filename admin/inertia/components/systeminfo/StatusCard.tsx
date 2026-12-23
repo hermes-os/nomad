@@ -5,12 +5,11 @@ export type StatusCardProps = {
 
 export default function StatusCard({ title, value }: StatusCardProps) {
   return (
-    <div className="bg-desert-white rounded-lg p-6 border border-desert-stone-light">
+    <div className="bg-surface rounded-lg p-5 border border-line">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-sm font-medium text-desert-stone-dark">{title}</span>
-        <div className="w-2 h-2 bg-desert-olive rounded-full animate-pulse" />
+        <span className="text-sm font-medium text-ink-2">{title}</span>
       </div>
-      <div className="text-2xl font-bold text-desert-green">{value}</div>
+      <div className="text-2xl font-semibold text-ink">{value}</div>
     </div>
   )
 }

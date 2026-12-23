@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import StyledModal from '../StyledModal'
 import StyledButton from '~/components/StyledButton'
 import { useNotifications } from '~/context/NotificationContext'
 import api from '~/lib/api'
+import { KB_COLLECTIONS_KEY, useKnowledgeCollections } from './knowledge_collections'
 
 interface CollectionsManagerProps {
   onClose: () => void
@@ -16,14 +17,10 @@ export default function CollectionsManager({ onClose }: CollectionsManagerProps)
   const [editValue, setEditValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
-  const { data: collections = [], isLoading } = useQuery({
-    queryKey: ['kbCollections'],
-    queryFn: () => api.getKnowledgeCollections(),
-    select: (data) => data?.collections ?? [],
-  })
+  const { collections, isLoading } = useKnowledgeCollections()
 
   const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['kbCollections'] })
+    queryClient.invalidateQueries({ queryKey: [KB_COLLECTIONS_KEY] })
     queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
   }
 

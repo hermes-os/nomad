@@ -20,99 +20,87 @@ export default function StorageProjectionBar({
   const remainingAfter = totalSize - projectedTotal
   const willExceed = projectedTotal > totalSize
 
-  // Determine warning level based on projected total
+  // The same three steps as the disk bars and gauges: danger from 90%, warning from 75%.
   const getProjectedColor = () => {
-    if (willExceed) return 'bg-desert-red'
-    if (projectedTotalPercent >= 90) return 'bg-desert-orange'
-    if (projectedTotalPercent >= 75) return 'bg-desert-tan'
+    if (willExceed || projectedTotalPercent >= 90) return 'bg-desert-red'
+    if (projectedTotalPercent >= 75) return 'bg-desert-orange'
     return 'bg-desert-olive'
   }
 
-  const getProjectedGlow = () => {
-    if (willExceed) return 'shadow-desert-red/50'
-    if (projectedTotalPercent >= 90) return 'shadow-desert-orange/50'
-    if (projectedTotalPercent >= 75) return 'shadow-desert-tan/50'
-    return 'shadow-desert-olive/50'
-  }
-
   return (
-    <div className="bg-desert-stone-lighter/30 rounded-lg p-4 border border-desert-stone-light">
-      <div className="flex items-center justify-between mb-3">
+    <div className="rounded-lg border border-line bg-surface-2 p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-2">
-          <IconServer size={20} className="text-desert-green" />
-          <span className="font-semibold text-desert-green">Storage</span>
+          <IconServer size={20} className="text-accent-ink" aria-hidden="true" />
+          <span className="font-semibold text-ink">Storage</span>
         </div>
-        <div className="text-sm text-desert-stone-dark font-mono">
-          {formatBytes(projectedTotal, 1)} / {formatBytes(totalSize, 1)}
+        {/* The percentage sits here rather than on the bar, so no text is drawn over a fill. */}
+        <div className="text-sm text-ink-2 tabular-nums">
+          <span className="font-semibold text-ink">{Math.round(projectedTotalPercent)}%</span>
+          <span className="ml-2">
+            {formatBytes(projectedTotal, 1)} / {formatBytes(totalSize, 1)}
+          </span>
           {projectedAddition > 0 && (
-            <span className="text-desert-stone ml-2">
+            <span className="ml-2 whitespace-nowrap text-ink-3">
               (+{formatBytes(projectedAddition, 1)} selected)
             </span>
           )}
         </div>
       </div>
 
-      {/* Progress bar */}
-      <div className="relative">
-        <div className="h-8 bg-desert-green-lighter/20 rounded-lg border border-desert-stone-light overflow-hidden">
-          {/* Current usage - darker/subdued */}
-          <div
-            className="absolute h-full bg-desert-stone transition-all duration-300"
-            style={{ width: `${Math.min(currentPercent, 100)}%` }}
-          />
-          {/* Projected addition - highlighted */}
-          {projectedAddition > 0 && (
-            <div
-              className={classNames(
-                'absolute h-full transition-all duration-300 shadow-lg',
-                getProjectedColor(),
-                getProjectedGlow()
-              )}
-              style={{
-                left: `${Math.min(currentPercent, 100)}%`,
-                width: `${Math.min(projectedPercent, 100 - currentPercent)}%`,
-              }}
-            />
-          )}
-        </div>
-
-        {/* Percentage label */}
+      {/* Progress bar. The text above and the legend below say the same, so it is hidden from
+          screen readers. */}
+      <div
+        aria-hidden="true"
+        className="relative h-3 overflow-hidden rounded-full border border-line-strong bg-surface"
+      >
+        {/* Current usage */}
         <div
-          className={classNames(
-            'absolute top-1/2 -translate-y-1/2 font-bold text-sm',
-            projectedTotalPercent > 15
-              ? 'left-3 text-white drop-shadow-md'
-              : 'right-3 text-desert-green'
-          )}
-        >
-          {Math.round(projectedTotalPercent)}%
-        </div>
+          className="absolute inset-y-0 left-0 bg-desert-stone transition-all duration-300"
+          style={{ width: `${Math.min(currentPercent, 100)}%` }}
+        />
+        {/* Projected addition, set off from the current usage by a thin gap */}
+        {projectedAddition > 0 && (
+          <div
+            className={classNames(
+              'absolute inset-y-0 border-l-2 border-surface transition-all duration-300',
+              getProjectedColor()
+            )}
+            style={{
+              left: `${Math.min(currentPercent, 100)}%`,
+              width: `${Math.min(projectedPercent, 100 - currentPercent)}%`,
+              // A small selection still shows a sliver of colour past the gap.
+              minWidth: '6px',
+            }}
+          />
+        )}
       </div>
 
       {/* Legend and warnings */}
-      <div className="flex items-center justify-between mt-3">
-        <div className="flex items-center gap-4 text-xs">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
           <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded bg-desert-stone" />
-            <span className="text-desert-stone-dark">Current ({formatBytes(currentUsed, 1)})</span>
+            <div className="h-3 w-3 rounded-sm bg-desert-stone" aria-hidden="true" />
+            <span>Current ({formatBytes(currentUsed, 1)})</span>
           </div>
           {projectedAddition > 0 && (
             <div className="flex items-center gap-1.5">
-              <div className={classNames('w-3 h-3 rounded', getProjectedColor())} />
-              <span className="text-desert-stone-dark">
-                Selected (+{formatBytes(projectedAddition, 1)})
-              </span>
+              <div
+                className={classNames('h-3 w-3 rounded-sm', getProjectedColor())}
+                aria-hidden="true"
+              />
+              <span>Selected (+{formatBytes(projectedAddition, 1)})</span>
             </div>
           )}
         </div>
 
         {willExceed ? (
-          <div className="flex items-center gap-1.5 text-desert-red text-xs font-medium">
-            <IconAlertTriangle size={14} />
+          <div className="flex items-center gap-1.5 text-xs font-medium text-danger-fg">
+            <IconAlertTriangle size={14} aria-hidden="true" />
             <span>Exceeds available space by {formatBytes(projectedTotal - totalSize, 1)}</span>
           </div>
         ) : (
-          <div className="text-xs text-desert-stone">
+          <div className="text-xs text-ink-3 tabular-nums">
             {formatBytes(remainingAfter, 1)} will remain free
           </div>
         )}

@@ -18,7 +18,7 @@ import Select from '~/components/inputs/Select'
 import StyledSectionHeader from '~/components/StyledSectionHeader'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Input from '~/components/inputs/Input'
-import { IconSearch, IconRefresh } from '@tabler/icons-react'
+import { IconSearch } from '@tabler/icons-react'
 import { formatBytes } from '~/lib/util'
 import useDebounce from '~/hooks/useDebounce'
 import ActiveModelDownloads from '~/components/ActiveModelDownloads'
@@ -140,7 +140,7 @@ export default function ModelsPage(props: {
   async function handleInstallModel(modelName: string) {
     try {
       const res = await api.downloadModel(modelName)
-      if (res.success) {
+      if (res?.success) {
         addNotification({
           message: `Model download initiated for ${modelName}. It may take some time to complete.`,
           type: 'success',
@@ -158,7 +158,7 @@ export default function ModelsPage(props: {
   async function handleDeleteModel(modelName: string) {
     try {
       const res = await api.deleteModel(modelName)
-      if (res.success) {
+      if (res?.success) {
         addNotification({
           message: `Model deleted: ${modelName}.`,
           type: 'success',
@@ -273,10 +273,10 @@ export default function ModelsPage(props: {
 
   return (
     <SettingsLayout>
-      <Head title={`${aiAssistantName} Settings | Nomad`} />
+      <Head title={aiAssistantName} />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
-          <h1 className="text-4xl font-semibold mb-4">{aiAssistantName}</h1>
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-4">{aiAssistantName}</h1>
           <p className="text-text-muted mb-4">
             Easily manage the {aiAssistantName}'s settings and installed models. We recommend
             starting with smaller models first to see how they perform on your system before moving
@@ -284,10 +284,15 @@ export default function ModelsPage(props: {
           </p>
           {!isInstalled && (
             <Alert
-              title={`${aiAssistantName}'s dependencies are not installed. Please install them to manage AI models.`}
+              title={`${aiAssistantName} is not installed`}
+              message="Install it from Supply Depot to manage AI models."
               type="warning"
-              variant="solid"
               className="!mt-6"
+              buttonProps={{
+                variant: 'secondary',
+                children: 'Open Supply Depot',
+                onClick: () => router.visit('/supply-depot'),
+              }}
             />
           )}
           {isInstalled && (
@@ -299,7 +304,7 @@ export default function ModelsPage(props: {
           )}
 
           <StyledSectionHeader title="Settings" className="mt-8 mb-4" />
-          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+          <div className="bg-surface-primary rounded-lg border border-border-subtle p-6">
             <div className="space-y-4">
               <Switch
                 checked={chatSuggestionsEnabled}
@@ -419,7 +424,7 @@ export default function ModelsPage(props: {
           </div>
 
           <StyledSectionHeader title="Installed Models" className="mt-12 mb-4" />
-          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+          <div className="bg-surface-primary rounded-lg border border-border-subtle p-6">
             {props.models.installedModels.length === 0 ? (
               <p className="text-text-muted">
                 No models installed. Browse the model catalog below to get started.
@@ -476,7 +481,7 @@ export default function ModelsPage(props: {
           </div>
 
           <StyledSectionHeader title="Remote Connection" className="mt-8 mb-4" />
-          <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+          <div className="bg-surface-primary rounded-lg border border-border-subtle p-6">
             <p className="text-sm text-text-secondary mb-4">
               Connect to any OpenAI-compatible API server — Ollama, LM Studio, llama.cpp, and others are all supported.
               For remote Ollama instances, the host must be started with <code className="bg-surface-secondary px-1 rounded">OLLAMA_HOST=0.0.0.0</code>.
@@ -554,7 +559,7 @@ export default function ModelsPage(props: {
             </StyledButton>
           </div>
           <StyledTable<NomadOllamaModel>
-            className="font-semibold mt-4"
+            className="mt-4"
             rowLines={true}
             columns={[
               {
@@ -563,8 +568,10 @@ export default function ModelsPage(props: {
                 render(record) {
                   return (
                     <div className="flex flex-col">
-                      <p className="text-lg font-semibold">{record.name}</p>
-                      <p className="text-sm text-text-muted">{record.description}</p>
+                      <p className="text-base font-semibold text-ink">{record.name}</p>
+                      <p className="text-sm text-text-muted truncate" title={record.description}>
+                        {record.description}
+                      </p>
                     </div>
                   )
                 },

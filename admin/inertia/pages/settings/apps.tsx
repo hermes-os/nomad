@@ -352,10 +352,10 @@ export default function SettingsPage(props: { system: { services: ServiceSlim[] 
     <SettingsLayout>
       <Head title="App Settings" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h1 className="text-4xl font-semibold">Apps</h1>
+              <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink">Apps</h1>
               <p className="text-text-muted mt-1">
                 Manage the applications that are available in your Nomad instance. Nightly update checks will automatically detect when new versions of these apps are available.
               </p>

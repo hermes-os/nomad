@@ -77,7 +77,7 @@ export default function CoreAutoUpdateSection() {
   return (
     <>
       <StyledSectionHeader title="Automatic Core Updates" className="mt-8" />
-      <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden mt-6 p-6">
+      <div className="bg-surface-primary rounded-lg border overflow-hidden mt-6 p-6">
         {autoDisabled && (
           <Alert
             type="warning"
@@ -128,7 +128,7 @@ export default function CoreAutoUpdateSection() {
               value={cooloff}
               onChange={(e) => setCooloff(Number(e.target.value))}
               disabled={!enabled}
-              className="mt-1.5 block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-border-default focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-primary sm:text-sm/6 disabled:opacity-50"
+              className="mt-1.5 block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-line-strong focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 disabled:opacity-50"
             >
               {COOLOFF_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

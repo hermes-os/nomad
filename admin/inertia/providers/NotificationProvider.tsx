@@ -37,13 +37,13 @@ const NotificationsProvider = ({ children }: { children: React.ReactNode }) => {
   const Icon = ({ type }: { type: string }) => {
     switch (type) {
       case 'error':
-        return <IconExclamationCircle className="h-5 w-5 text-red-500" />
+        return <IconExclamationCircle className="h-5 w-5 text-danger-fg" aria-hidden="true" />
       case 'success':
-        return <IconCircleCheck className="h-5 w-5 text-green-500" />
+        return <IconCircleCheck className="h-5 w-5 text-success-fg" aria-hidden="true" />
       case 'info':
-        return <IconInfoCircle className="h-5 w-5 text-blue-500" />
+        return <IconInfoCircle className="h-5 w-5 text-info-fg" aria-hidden="true" />
       default:
-        return <IconInfoCircle className="h-5 w-5 text-blue-500" />
+        return <IconInfoCircle className="h-5 w-5 text-info-fg" aria-hidden="true" />
     }
   }
 
@@ -57,11 +57,12 @@ const NotificationsProvider = ({ children }: { children: React.ReactNode }) => {
       }}
     >
       {children}
-      <div className="!fixed bottom-16 right-0 p-4 z-[9999]">
+      {/* The empty stack must not catch clicks in the page's bottom-right corner. */}
+      <div className="!fixed bottom-16 right-0 p-4 z-[9999] pointer-events-none" aria-live="polite">
         {notifications.map((notification) => (
           <div
             key={notification.id}
-            className={`mb-4 p-4 rounded shadow-md border border-border-default bg-surface-primary max-w-96`}
+            className={`mb-4 p-4 rounded-lg shadow-md border border-line bg-surface text-ink max-w-96 pointer-events-auto`}
             onClick={() => removeNotification(notification.id)}
           >
             <div className="flex flex-row items-start gap-3">

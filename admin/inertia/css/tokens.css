@@ -1,0 +1,440 @@
+/*
+ * Nomad role tokens (the Field Manual look).
+ *
+ * app.css is upstream's file and stays byte-identical apart from the @import that pulls this
+ * file in after upstream's theme. Everything the fork adds to the theme lives here:
+ *
+ *  1. role tokens: light values in @theme, dark values under [data-theme="dark"];
+ *  2. upstream's desert-*, surface-*, text-*, border-* and btn-* names kept alive as aliases
+ *     of the roles (@theme inline, so `text-desert-stone/80` compiles to color-mix() over the
+ *     role variable and re-tones with the theme without touching the call sites), plus interim
+ *     shims for the few upstream classes that use one step in two roles (text and fill);
+ *  3. the dark variant, fonts, type scale, focus ring, theme-switch fade, print, reduced motion.
+ *
+ * Upstream's [data-theme="dark"] block in app.css remaps the desert-* literals. It is inert:
+ * utilities read the role variables, and every name it sets is re-declared as an alias below.
+ * tests/unit/dark_mode_contrast.spec.ts checks the contrast matrix and the alias coverage.
+ */
+
+@import '@fontsource-variable/ibm-plex-sans';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+
+/* dark: utilities follow the theme toggle, not the OS colour scheme, and are off in print. */
+@custom-variant dark {
+  @media screen {
+    &:where([data-theme="dark"], [data-theme="dark"] *) {
+      @slot;
+    }
+  }
+}
+
+@theme {
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  --text-base: 0.9375rem;
+  --text-base--line-height: calc(23 / 15);
+
+  /* Surfaces: one canvas, one card white, a sunken tint, and white for modals and popovers. */
+  --color-canvas: #f4ecdb;
+  --color-surface: #fffdf8;
+  --color-surface-2: #f0e7d2;
+  --color-surface-3: #ffffff;
+
+  /* Ink: body, secondary and help text; every step is at least 4.5:1 on every surface. */
+  --color-ink: #1f1f16;
+  --color-ink-2: #55554a;
+  --color-ink-3: #63635a;
+
+  /* Lines: card borders and dividers are decorative; line-strong is for control edges (3:1). */
+  --color-line: #d6d0c2;
+  --color-line-2: #e8e1cf;
+  --color-line-strong: #85806f;
+
+  /* Accent (olive): fills, the current item, and as text (accent-ink). */
+  --color-accent: #424420;
+  --color-accent-hover: #353518;
+  --color-accent-active: #2a2a15;
+  --color-accent-ink: #424420;
+  --color-accent-soft: #e6e4d1;
+  --color-on-accent: #ffffff;
+
+  /* Signal (blaze orange): progress, badges, focus in the dark; on-signal is text on a signal
+     fill. Link: prose links. */
+  --color-signal: #a84a12;
+  --color-on-signal: #ffffff;
+  --color-link: #9a4210;
+  --color-focus-ring: var(--color-accent);
+
+  /* Status quads: bg for soft panels, border for their edge, fg for text on bg or on a surface,
+     solid for filled banners and buttons with on-accent text, solid-hover for their hover and
+     pressed fill. Info is neutral; no blue anywhere. */
+  --color-info-bg: var(--color-surface-2);
+  --color-info-border: #c4bba5;
+  --color-info-fg: var(--color-ink-2);
+  --color-info-solid: #6b5d4f;
+  --color-info-solid-hover: #5c4f42;
+  --color-success-bg: #e3e6cf;
+  --color-success-border: #c3c8a0;
+  --color-success-fg: #4f5230;
+  --color-success-solid: #6d7042;
+  --color-success-solid-hover: #5a5c3a;
+  --color-warning-bg: #f7dfc9;
+  --color-warning-border: #e6b58f;
+  --color-warning-fg: #9a4210;
+  --color-warning-solid: #a84a12;
+  --color-warning-solid-hover: #8a3d0f;
+  --color-danger-bg: #f3d9d6;
+  --color-danger-border: #e0a9a4;
+  --color-danger-fg: #8a3535;
+  --color-danger-solid: #994444;
+  --color-danger-solid-hover: #7a2e2e;
+
+  /* Code blocks (the only dark block in the light theme), tooltips, disabled controls, link tiles. */
+  --color-code-surface: #2a2a15;
+  --color-code-ink: #d4d4c8;
+  --color-tooltip-bg: var(--color-ink);
+  --color-tooltip-fg: var(--color-canvas);
+  --color-disabled-bg: #e9e4d6;
+  --color-disabled-ink: #6f6b60;
+  --color-tile-sand: #c9b99f;
+}
+
+/* Upstream names as aliases of the roles. Status families: the base name is the fill, -dark the
+   text, -light the border and -lighter the tint. New code uses the role names directly. */
+@theme inline {
+  --color-desert-sand: var(--color-canvas);
+  --color-desert-white: var(--color-surface);
+  --color-surface-primary: var(--color-surface);
+  --color-surface-secondary: var(--color-surface-2);
+  --color-surface-elevated: var(--color-surface-3);
+
+  --color-text-primary: var(--color-ink);
+  --color-text-secondary: var(--color-ink-2);
+  --color-text-muted: var(--color-ink-3);
+  --color-desert-green-darker: var(--color-ink);
+  --color-desert-green-dark: var(--color-ink);
+  --color-desert-stone-dark: var(--color-ink-2);
+  --color-desert-stone: var(--color-ink-3);
+  --color-desert-tan-dark: var(--color-ink-2);
+
+  --color-border-default: var(--color-line);
+  --color-border-subtle: var(--color-line-2);
+  --color-desert-stone-light: var(--color-line-strong);
+  --color-desert-stone-lighter: var(--color-line);
+  --color-desert-tan-light: var(--color-line-strong);
+  --color-desert-tan-lighter: var(--color-line);
+  --color-desert-green-light: var(--color-line);
+
+  --color-desert-green: var(--color-accent);
+  --color-desert-green-lighter: var(--color-accent-soft);
+  --color-btn-green-hover: var(--color-accent-hover);
+  --color-btn-green-active: var(--color-accent-active);
+
+  --color-desert-orange: var(--color-warning-solid);
+  --color-desert-orange-dark: var(--color-warning-fg);
+  --color-desert-orange-light: var(--color-signal);
+  --color-desert-orange-lighter: var(--color-warning-bg);
+  --color-desert-red: var(--color-danger-solid);
+  --color-desert-red-dark: var(--color-danger-fg);
+  --color-desert-red-light: var(--color-danger-border);
+  --color-desert-red-lighter: var(--color-danger-bg);
+  --color-desert-olive: var(--color-success-solid);
+  --color-desert-olive-dark: var(--color-success-fg);
+  --color-desert-olive-light: var(--color-success-border);
+  --color-desert-olive-lighter: var(--color-success-bg);
+  --color-desert-tan: var(--color-info-solid);
+}
+
+:root {
+  color-scheme: light;
+  accent-color: var(--color-accent-ink);
+}
+
+body {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-variant-numeric: tabular-nums;
+  transition: none;
+}
+
+/* Dark theme: role values only. Screen-only so a printed page always uses the light roles. */
+@media screen {
+  [data-theme="dark"] {
+    color-scheme: dark;
+
+    --color-canvas: #171714;
+    --color-surface: #222220;
+    --color-surface-2: #2b2b27;
+    --color-surface-3: #34342f;
+
+    --color-ink: #f3efe4;
+    --color-ink-2: #c4c0b4;
+    --color-ink-3: #a7a397;
+
+    --color-line: #3f3f38;
+    --color-line-2: #30302b;
+    --color-line-strong: #828276;
+
+    --color-accent: #5c6236;
+    --color-accent-hover: #6b7240;
+    --color-accent-active: #4f5430;
+    --color-accent-ink: #b9c27a;
+    --color-accent-soft: #33351f;
+
+    --color-signal: #f0a05a;
+    --color-on-signal: #171714;
+    --color-link: #f0a05a;
+    --color-focus-ring: var(--color-signal);
+
+    --color-info-border: #504f46;
+    --color-info-solid: #7d6d5c;
+    --color-info-solid-hover: #6b5d4f;
+    --color-success-bg: #2f3222;
+    --color-success-border: #474b2c;
+    --color-success-fg: #b6c08a;
+    --color-success-solid: #5c6236;
+    --color-success-solid-hover: #6b7240;
+    --color-warning-bg: #3d2a19;
+    --color-warning-border: #6a3f1c;
+    --color-warning-fg: #f0a05a;
+    --color-warning-solid: #b24f12;
+    --color-warning-solid-hover: #9a4210;
+    --color-danger-bg: #3d2222;
+    --color-danger-border: #6b3030;
+    --color-danger-fg: #e89a9a;
+    --color-danger-solid: #9c3f3f;
+    --color-danger-solid-hover: #b05555;
+
+    --color-code-surface: #111110;
+    --color-disabled-bg: #2f2f2a;
+    --color-disabled-ink: #8a877c;
+    --color-tile-sand: #3d3c2a;
+  }
+
+  /* Status colours used as text. The alias is the fill, so the text form takes the fg token in
+     the dark: the same mechanism as upstream's .text-desert-green shims in app.css. Delete each
+     rule once its call sites use text-{warning,danger,success}-fg or text-on-accent. */
+  [data-theme="dark"] :is(.text-desert-orange, .hover\:text-desert-orange:hover) {
+    color: var(--color-warning-fg);
+  }
+
+  [data-theme="dark"] :is(.text-desert-red, .hover\:text-desert-red:hover) {
+    color: var(--color-danger-fg);
+  }
+
+  [data-theme="dark"] .text-desert-olive {
+    color: var(--color-success-fg);
+  }
+
+  /* Their -dark hover step is that same fg colour, so hover moves to ink instead. Same
+     specificity as the rules above, so this one must follow them. */
+  [data-theme="dark"] .hover\:text-desert-orange-dark:hover,
+  [data-theme="dark"] .hover\:text-desert-red-dark:hover,
+  [data-theme="dark"] .hover\:text-desert-olive-dark:hover {
+    color: var(--color-ink);
+  }
+
+  [data-theme="dark"] .text-desert-white {
+    color: var(--color-on-accent);
+  }
+
+  /* Upstream still paints code blocks and card-corner wedges with the text greens and hovers
+     three hand-rolled buttons to them. Keep those dark in the dark until they move to
+     bg-code-surface / text-code-ink / hover:bg-accent-hover. */
+  [data-theme="dark"] :is(.bg-desert-green-dark, .bg-desert-green-darker) {
+    background-color: var(--color-code-surface);
+  }
+
+  [data-theme="dark"] .text-desert-green-lighter {
+    color: var(--color-code-ink);
+  }
+
+  [data-theme="dark"] .hover\:bg-desert-green-dark:hover {
+    background-color: var(--color-accent-hover);
+  }
+}
+
+/* Every name upstream's dark block sets, re-declared as its alias so that block changes nothing
+   (direct var() readers such as the scrollbar rules included). Keep in step with @theme inline. */
+[data-theme="dark"] {
+  --color-desert-sand: var(--color-canvas);
+  --color-desert-white: var(--color-surface);
+  --color-surface-primary: var(--color-surface);
+  --color-surface-secondary: var(--color-surface-2);
+  --color-surface-elevated: var(--color-surface-3);
+
+  --color-text-primary: var(--color-ink);
+  --color-text-secondary: var(--color-ink-2);
+  --color-text-muted: var(--color-ink-3);
+  --color-desert-green-darker: var(--color-ink);
+  --color-desert-green-dark: var(--color-ink);
+  --color-desert-stone-dark: var(--color-ink-2);
+  --color-desert-stone: var(--color-ink-3);
+  --color-desert-tan-dark: var(--color-ink-2);
+
+  --color-border-default: var(--color-line);
+  --color-border-subtle: var(--color-line-2);
+  --color-desert-stone-light: var(--color-line-strong);
+  --color-desert-stone-lighter: var(--color-line);
+  --color-desert-tan-light: var(--color-line-strong);
+  --color-desert-tan-lighter: var(--color-line);
+  --color-desert-green-light: var(--color-line);
+
+  --color-desert-green: var(--color-accent);
+  --color-desert-green-lighter: var(--color-accent-soft);
+  --color-btn-green-hover: var(--color-accent-hover);
+  --color-btn-green-active: var(--color-accent-active);
+
+  --color-desert-orange: var(--color-warning-solid);
+  --color-desert-orange-dark: var(--color-warning-fg);
+  --color-desert-orange-light: var(--color-signal);
+  --color-desert-orange-lighter: var(--color-warning-bg);
+  --color-desert-red: var(--color-danger-solid);
+  --color-desert-red-dark: var(--color-danger-fg);
+  --color-desert-red-light: var(--color-danger-border);
+  --color-desert-red-lighter: var(--color-danger-bg);
+  --color-desert-olive: var(--color-success-solid);
+  --color-desert-olive-dark: var(--color-success-fg);
+  --color-desert-olive-light: var(--color-success-border);
+  --color-desert-olive-lighter: var(--color-success-bg);
+  --color-desert-tan: var(--color-info-solid);
+
+  /* The four upstream .text-desert-green shims read this: accent as text, not the fill. */
+  --color-desert-green-foreground: var(--color-accent-ink);
+}
+
+/* Interim shims for both themes, in the utilities layer so variants such as
+   hover:decoration-desert-orange still win. Delete each with its last call site.
+   - Orange fills under white text hover and press to the -dark step, which is now the warning
+     text colour: supply-depot.tsx's "Update available" pill and StyledButton's action variant,
+     until they use hover:bg-warning-solid-hover.
+   - MarkdocRenderer.tsx tints with alpha on the -lighter step, which is now the pale tint
+     itself: its link underline and callouts, until they use decoration-link/50 and
+     bg-{warning,danger,success}-bg. */
+@layer utilities {
+  .hover\:bg-desert-orange-dark:hover,
+  .active\:bg-desert-orange-dark:active {
+    background-color: var(--color-warning-solid-hover);
+  }
+
+  .decoration-desert-orange-lighter\/50 {
+    text-decoration-color: color-mix(in oklab, var(--color-link) 50%, transparent);
+  }
+
+  .bg-desert-orange-lighter\/15 {
+    background-color: var(--color-warning-bg);
+  }
+
+  .bg-desert-red-lighter\/15 {
+    background-color: var(--color-danger-bg);
+  }
+
+  .bg-desert-olive-lighter\/15 {
+    background-color: var(--color-success-bg);
+  }
+}
+
+/* Tailwind 4 draws a bare `border` in currentColor, so upstream cards written for Tailwind 3's light
+   default (the Updates page) got near-black frames. A bare border is the card line; an explicit
+   border colour still wins. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-line);
+  }
+}
+
+/* Keyboard focus: `focus-visible:focus-ring`. Also available as ring-focus-ring / outline-focus-ring. */
+@utility focus-ring {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The theme toggle fades every surface together: useTheme adds this class for one switch. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition:
+      background-color 200ms ease,
+      color 200ms ease,
+      border-color 200ms ease,
+      fill 200ms ease,
+      stroke 200ms ease !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Phones zoom into fields smaller than 16px; keep every field at 16px below sm. */
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Print: light roles (the dark block above is screen-only), no chrome, no clipped scroll boxes. */
+@media print {
+  :root,
+  [data-theme="dark"] {
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    overflow: visible !important;
+    background: #fff;
+  }
+
+  nav,
+  footer,
+  button,
+  [role="dialog"],
+  [data-headlessui-portal],
+  #headlessui-portal-root,
+  a[href="#main"] {
+    display: none !important;
+  }
+
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .themed-scrollbar {
+    mask-image: none !important;
+  }
+
+  [class*="overflow-"] {
+    overflow: visible !important;
+  }
+
+  [class*="max-h-"] {
+    max-height: none !important;
+  }
+
+  pre,
+  table,
+  figure,
+  img {
+    break-inside: avoid;
+  }
+}

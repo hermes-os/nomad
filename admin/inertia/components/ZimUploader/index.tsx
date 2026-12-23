@@ -1,9 +1,10 @@
-import Uppy from '@uppy/core'
+import Uppy, { type Meta, type UploadResult } from '@uppy/core'
 import Dashboard from '@uppy/react/dashboard'
 import XHRUpload from '@uppy/xhr-upload'
 import '@uppy/core/css/style.min.css'
 import '@uppy/dashboard/css/style.min.css'
 import { useEffect, useRef, useState } from 'react'
+import { zimXhrUploadOptions, type ZimUploadResponse } from './upload_options'
 
 interface ZimUploaderProps {
   onUploadComplete: (added: number) => void
@@ -27,23 +28,13 @@ export default function ZimUploader({ onUploadComplete, existingFilenames }: Zim
   }, [onUploadComplete])
 
   const [uppy] = useState(() =>
-    new Uppy({
+    new Uppy<Meta, ZimUploadResponse>({
       restrictions: {
         maxNumberOfFiles: 5,
         allowedFileTypes: ['.zim'],
       },
       autoProceed: false,
-    }).use(XHRUpload, {
-      endpoint: '/api/zim/upload',
-      fieldName: 'file',
-      getResponseError: (responseText) => {
-        try {
-          const body = JSON.parse(responseText)
-          if (body?.message) return new Error(body.message)
-        } catch {}
-        return new Error('Upload failed')
-      },
-    })
+    }).use(XHRUpload, zimXhrUploadOptions)
   )
 
   useEffect(() => {
@@ -63,16 +54,16 @@ export default function ZimUploader({ onUploadComplete, existingFilenames }: Zim
         }
       }
     }
-    const handleComplete = (result: {
-      successful: Array<{ response?: { body?: { added?: number } } }>
-      failed: Array<unknown>
-    }) => {
+    const handleComplete = (result: UploadResult<Meta, ZimUploadResponse>) => {
       // Uppy emits `complete` even when uploads fail or are aborted. Only treat
       // the run as a success when nothing failed — otherwise leave the uploader
       // open so the Dashboard can surface the error instead of closing it with a
       // false "Upload complete" toast.
-      if (result.failed.length > 0) return
-      const added = result.successful.reduce((sum, f) => sum + (f.response?.body?.added ?? 0), 0)
+      if (result.failed?.length) return
+      const added = (result.successful ?? []).reduce(
+        (sum, f) => sum + (f.response?.body?.added ?? 0),
+        0
+      )
       onUploadCompleteRef.current(added)
     }
     uppy.on('file-added', handleFileAdded)

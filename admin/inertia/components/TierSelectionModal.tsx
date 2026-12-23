@@ -201,14 +201,16 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
                         <Dialog.Title className="text-xl font-semibold text-white">
                           {category.name}
                         </Dialog.Title>
-                        <p className="text-sm text-text-muted">{category.description}</p>
+                        <p className="text-sm text-on-accent/80">{category.description}</p>
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={onClose}
-                      className="text-white/70 hover:text-white transition-colors"
+                      aria-label="Close"
+                      className="rounded-md text-white/70 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
-                      <IconX size={24} />
+                      <IconX size={24} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -336,8 +338,8 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
                   )}
 
                   {/* Info note */}
-                  <div className="mt-4 flex items-start gap-2 text-sm text-text-muted bg-blue-50 p-3 rounded">
-                    <IconInfoCircle size={18} className="text-blue-500 flex-shrink-0 mt-0.5" />
+                  <div className="mt-4 flex items-start gap-2 text-sm text-info-fg bg-info-bg p-3 rounded">
+                    <IconInfoCircle size={18} className="text-info-fg flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <p>
                       You can change your selection at any time. Click Submit to confirm your choice.
                     </p>

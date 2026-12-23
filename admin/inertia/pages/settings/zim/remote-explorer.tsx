@@ -9,7 +9,7 @@ import api from '~/lib/api'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StyledTable from '~/components/StyledTable'
 import SettingsLayout from '~/layouts/SettingsLayout'
-import { Head } from '@inertiajs/react'
+import { Head, router } from '@inertiajs/react'
 import { ListRemoteZimFilesResponse, RemoteZimFileEntry } from '../../../../types/zim'
 import { formatBytes } from '~/lib/util'
 import StyledButton from '~/components/StyledButton'
@@ -26,9 +26,7 @@ import {
   IconFolder,
   IconFileDownload,
   IconChevronRight,
-  IconPlus,
   IconTrash,
-  IconLibrary,
 } from '@tabler/icons-react'
 import useDebounce from '~/hooks/useDebounce'
 import CategoryCard from '~/components/CategoryCard'
@@ -48,7 +46,6 @@ const CUSTOM_LIBRARIES_KEY = 'custom-libraries'
 const CATALOG_LANGUAGES_KEY = 'catalog-languages'
 const ZIM_FILES_KEY = 'zim-files'
 
-type CustomLibrary = { id: number; name: string; base_url: string; is_default: boolean }
 type BrowseResult = {
   directories: { name: string; url: string }[]
   files: { name: string; url: string; size_bytes: number | null }[]
@@ -120,7 +117,7 @@ export default function ZimRemoteExplorer() {
     queryKey: [ZIM_FILES_KEY],
     queryFn: async () => {
       const res = await api.listZimFiles()
-      return res.data.files
+      return res?.data.files ?? []
     },
     refetchOnWindowFocus: false,
   })
@@ -388,7 +385,8 @@ export default function ZimRemoteExplorer() {
 
   const handleTierSelect = async (category: CategoryWithStatus, tier: SpecTier) => {
     try {
-      await api.downloadCategoryTier(category.slug, tier.slug)
+      // A failed request resolves to undefined once catchInternal has shown the error.
+      if (!(await api.downloadCategoryTier(category.slug, tier.slug))) return
 
       addNotification({
         message: `Started downloading "${category.name} - ${tier.name}"`,
@@ -497,10 +495,10 @@ export default function ZimRemoteExplorer() {
     <SettingsLayout>
       <Head title="Content Explorer | Nomad" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6">
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="flex justify-between items-center">
             <div className="flex flex-col">
-              <h1 className="text-4xl font-semibold mb-2">Content Explorer</h1>
+              <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-2">Content Explorer</h1>
               <p className="text-text-muted">Browse and download content for offline reading!</p>
             </div>
           </div>
@@ -509,16 +507,20 @@ export default function ZimRemoteExplorer() {
               title="No internet connection. You may not be able to download files."
               message=""
               type="warning"
-              variant="solid"
               className="!mt-6"
             />
           )}
           {!isInstalled && (
             <Alert
-              title="The Kiwix application is not installed. Please install it to view downloaded content files."
+              title="Kiwix is not installed"
+              message="Install it from Supply Depot to read downloaded content."
               type="warning"
-              variant="solid"
               className="!mt-6"
+              buttonProps={{
+                variant: 'secondary',
+                children: 'Open Supply Depot',
+                onClick: () => router.visit('/supply-depot'),
+              }}
             />
           )}
           <div className="mt-8 mb-6 flex items-center justify-between">
@@ -527,8 +529,10 @@ export default function ZimRemoteExplorer() {
               onClick={() => refreshManifests.mutate()}
               disabled={refreshManifests.isPending || !isOnline}
               icon="IconRefresh"
+              variant="secondary"
+              size="sm"
             >
-              Force Refresh Collections
+              Refresh collections
             </StyledButton>
           </div>
 
@@ -608,11 +612,14 @@ export default function ZimRemoteExplorer() {
           {/* Source selector dropdown */}
           {hasCustomLibraries && (
             <div className="flex items-center gap-3 mb-4">
-              <label className="text-sm font-medium text-text-secondary">Source:</label>
+              <label htmlFor="zim-source" className="text-sm font-medium text-text-secondary">
+                Source:
+              </label>
               <select
+                id="zim-source"
                 value={selectedSource === 'default' ? 'default' : String(selectedSource)}
                 onChange={(e) => handleSourceChange(e.target.value)}
-                className="rounded-md border border-border-default bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-desert-green"
+                className="rounded-md border border-line-strong bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus-visible:focus-ring"
               >
                 <option value="default">Default (Kiwix)</option>
                 {customLibraries.map((lib) => (
@@ -654,7 +661,7 @@ export default function ZimRemoteExplorer() {
                       id="zim-language"
                       value={language}
                       onChange={(e) => handleLanguageChange(e.target.value)}
-                      className="rounded-md border border-border-default bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-desert-green"
+                      className="rounded-md border border-line-strong bg-surface-primary text-text-primary px-3 py-1.5 text-sm focus-visible:focus-ring"
                     >
                       <option value="all">All languages</option>
                       {catalogLanguages.map((lang) => (

@@ -8,12 +8,21 @@ import api from '~/lib/api'
 import { formatBytes } from '~/lib/util'
 import { useModals } from '~/context/ModalContext'
 import { ChatImageAttachment, ChatMessage } from '../../../types/chat'
+import type { NomadInstalledModel } from '../../../types/ollama'
 import classNames from '~/lib/classNames'
 import { IconMenu2, IconX } from '@tabler/icons-react'
 import { useSystemSetting } from '~/hooks/useSystemSetting'
 import Switch from '~/components/inputs/Switch'
 import InfoTooltip from '~/components/InfoTooltip'
 import { abortActiveStream, clearStreamIfCurrent } from './stream_abort'
+import { finishReply } from './reply_state'
+import { modelNamesKey, readThinkingOverrides, thinkingStorageKey } from './thinking_overrides'
+import { useKnowledgeCollections } from './knowledge_collections'
+
+// Stable fallback for the models query without data. A fresh `[]` default on every
+// render would make every effect keyed on the list re-run forever while the backend
+// is unreachable or still loading.
+const NO_MODELS: NomadInstalledModel[] = []
 
 interface ChatProps {
   enabled: boolean
@@ -34,6 +43,15 @@ export default function Chat({
   const { openModal, closeAllModals } = useModals()
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  // Bumped whenever the transcript is replaced rather than extended (a session opened
+  // from the sidebar, a new chat, a model switch, clearing history), in the same
+  // render as the new messages. ChatInterface remounts its live log on it, so a
+  // loaded conversation is the region's initial content and is not read out.
+  const [transcriptKey, setTranscriptKey] = useState(0)
+  const replaceMessages = useCallback((next: ChatMessage[]) => {
+    setMessages(next)
+    setTranscriptKey((key) => key + 1)
+  }, [])
   const [selectedModel, setSelectedModel] = useState<string>('')
   const [collectionFilter, setCollectionFilter] = useState<string>('')
   const [pendingModelSwitch, setPendingModelSwitch] = useState<string | null>(null)
@@ -123,33 +141,25 @@ export default function Chat({
     refetchInterval: 15000,
   })
 
-  const { data: installedModels = [], isLoading: isLoadingModels } = useQuery({
+  const { data: installedModels = NO_MODELS, isLoading: isLoadingModels } = useQuery({
     queryKey: ['installedModels'],
-    queryFn: () => api.getInstalledModels(),
+    // A failed request resolves to undefined (catchInternal), which TanStack rejects as
+    // query data; fall back to an empty list so the query settles.
+    queryFn: async () => (await api.getInstalledModels()) ?? [],
     enabled,
-    select: (data) => data || [],
   })
 
-  const { data: knownCollections = [] } = useQuery({
-    queryKey: ['kbCollections'],
-    queryFn: () => api.getKnowledgeCollections(),
-    select: (data) => data?.collections ?? [],
-  })
+  const { collections: knownCollections } = useKnowledgeCollections()
 
   // Per-model thinking overrides, remembered client-side (localStorage, keyed by model name).
   // An entry here means the user explicitly toggled thinking for that model; absent means fall
-  // back to the global default (ai.autoThinking). Seeded from localStorage when models load.
+  // back to the global default (ai.autoThinking). Seeded from localStorage when the set of
+  // installed models changes (keyed on the names, so a refetch of the same list is a no-op).
+  const installedModelNames = modelNamesKey(installedModels)
   const [thinkingOverrides, setThinkingOverrides] = useState<Record<string, boolean>>({})
   useEffect(() => {
-    const next: Record<string, boolean> = {}
-    for (const m of installedModels) {
-      try {
-        const stored = localStorage.getItem(`nomad:thinking:${m.name}`)
-        if (stored !== null) next[m.name] = stored === 'true'
-      } catch { }
-    }
-    setThinkingOverrides(next)
-  }, [installedModels])
+    setThinkingOverrides(readThinkingOverrides(installedModels, () => globalThis.localStorage))
+  }, [installedModelNames])
 
   const selectedModelSupportsThinking =
     installedModels.find((m) => m.name === selectedModel)?.thinking === true
@@ -166,7 +176,7 @@ export default function Chat({
   const setModelThinking = useCallback((model: string, value: boolean) => {
     setThinkingOverrides((prev) => ({ ...prev, [model]: value }))
     try {
-      localStorage.setItem(`nomad:thinking:${model}`, String(value))
+      localStorage.setItem(thinkingStorageKey(model), String(value))
     } catch { }
   }, [])
 
@@ -188,7 +198,7 @@ export default function Chat({
       setIsStreamingResponse(false)
       queryClient.invalidateQueries({ queryKey: ['chatSessions'] })
       setActiveSessionId(null)
-      setMessages([])
+      replaceMessages([])
       closeAllModals()
     },
   })
@@ -304,8 +314,8 @@ export default function Chat({
     // lazily create a new session via the existing handleSendMessage path,
     // which already calls api.createChatSession with `selectedModel`.
     setActiveSessionId(null)
-    setMessages([])
-  }, [pendingModelSwitch, abortCurrentStream])
+    replaceMessages([])
+  }, [pendingModelSwitch, abortCurrentStream, replaceMessages])
 
   const handleCancelModelSwitch = useCallback(() => {
     setPendingModelSwitch(null)
@@ -316,8 +326,8 @@ export default function Chat({
     abortCurrentStream()
     setIsStreamingResponse(false)
     setActiveSessionId(null)
-    setMessages([])
-  }, [abortCurrentStream])
+    replaceMessages([])
+  }, [abortCurrentStream, replaceMessages])
 
   const handleClearHistory = useCallback(() => {
     openModal(
@@ -350,7 +360,7 @@ export default function Chat({
       // Load messages for this session
       const sessionData = await api.getChatSession(sessionId)
       if (sessionData?.messages) {
-        setMessages(
+        replaceMessages(
           sessionData.messages.map((m) => ({
             id: m.id,
             role: m.role,
@@ -360,7 +370,7 @@ export default function Chat({
           }))
         )
       } else {
-        setMessages([])
+        replaceMessages([])
       }
 
       // Set the model to match the session's model if it exists and is available
@@ -379,7 +389,7 @@ export default function Chat({
         console.warn('Failed to unload non-target chat models on session switch:', err)
       })
     },
-    [installedModels, queryClient, selectedModel, abortCurrentStream]
+    [installedModels, queryClient, selectedModel, abortCurrentStream, replaceMessages]
   )
 
   const handleSendMessage = useCallback(
@@ -549,12 +559,12 @@ export default function Chat({
           }
         }
 
-        if (fullContent && sessionId) {
-          // Ensure the streaming cursor is removed
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantMsgId ? { ...m, isStreaming: false } : m))
-          )
+        // However the stream ended, drop the reply's cursor and live reasoning box; this
+        // also ends the transcript's busy state. Used to run only when answer text had
+        // arrived, so a reply aborted while reasoning kept both for good.
+        setMessages((prev) => finishReply(prev, assistantMsgId))
 
+        if (fullContent && sessionId) {
           // Refresh sessions to pick up backend-persisted messages and title
           queryClient.invalidateQueries({ queryKey: ['chatSessions'] })
           setTimeout(() => queryClient.invalidateQueries({ queryKey: ['chatSessions'] }), 3000)
@@ -735,6 +745,7 @@ export default function Chat({
           </div>
           <ChatInterface
             messages={messages}
+            transcriptKey={transcriptKey}
             onSendMessage={handleSendMessage}
             visionCapability={selectedModelVisionCapability}
             isLoading={isStreamingResponse || chatMutation.isPending}

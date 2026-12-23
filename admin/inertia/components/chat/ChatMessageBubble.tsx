@@ -113,11 +113,14 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
           message.content
         )}
         {message.isStreaming && (
-          <span className="inline-block w-2 h-4 ml-1 bg-current animate-pulse" />
+          <span className="inline-block w-2 h-4 ml-1 bg-current animate-pulse" aria-hidden="true" />
         )}
       </div>
       {message.role === 'assistant' && message.truncated && !message.isStreaming && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 text-xs text-text-secondary">
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 text-xs text-text-secondary"
+          role="status"
+        >
           <span>This answer hit the length limit and was cut off.</span>
           {onContinue && (
             <button

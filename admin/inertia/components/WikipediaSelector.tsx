@@ -37,8 +37,8 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
     <div className="w-full">
       {/* Header with Wikipedia branding */}
       <div className="flex items-center gap-3 mb-4">
-        <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center shadow-sm">
-          <IconWorld className="w-6 h-6 text-text-primary" />
+        <div className="w-10 h-10 rounded-full bg-surface-2 flex items-center justify-center">
+          <IconWorld className="w-6 h-6 text-accent-ink" aria-hidden="true" />
         </div>
         <div>
           <h3 className="text-xl font-semibold text-text-primary">Wikipedia</h3>
@@ -48,9 +48,9 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
 
       {/* Downloading status message */}
       {isDownloading && (
-        <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-center gap-2">
+        <div className="mb-4 p-3 bg-info-bg border border-info-border rounded-lg flex items-center gap-2">
           <LoadingSpinner fullscreen={false} iconOnly className="size-4" />
-          <span className="text-sm text-blue-700">
+          <span className="text-sm text-info-fg">
             Downloading Wikipedia... This may take a while for larger packages.
           </span>
         </div>
@@ -58,10 +58,10 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
 
       {/* Failed status message */}
       {isFailed && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between">
+        <div className="mb-4 p-3 bg-danger-bg border border-danger-border rounded-lg flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <IconAlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0" />
-            <span className="text-sm text-red-700">
+            <IconAlertTriangle className="w-5 h-5 text-danger-fg flex-shrink-0" aria-hidden="true" />
+            <span className="text-sm text-danger-fg">
               Wikipedia download failed. Select a package and try again.
             </span>
           </div>
@@ -80,43 +80,44 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
             currentSelection?.optionId === option.id && currentSelection?.status === 'failed'
           const isPending = selectedOptionId === option.id && selectedOptionId !== currentSelection?.optionId
 
+          const unavailable = disabled || isCurrentDownloading
+
+          // The option's name is a toggle button stretched over the card, so a package can be
+          // picked from the keyboard as well as by clicking anywhere on the card.
           return (
             <div
               key={option.id}
-              onClick={() => !disabled && !isCurrentDownloading && onSelect(option.id)}
               className={classNames(
-                'relative p-4 rounded-lg border-2 transition-all',
-                disabled || isCurrentDownloading
-                  ? 'opacity-60 cursor-not-allowed'
-                  : 'cursor-pointer hover:shadow-md',
+                'relative p-4 rounded-lg border-2 transition-colors has-[button:focus-visible]:focus-ring',
+                unavailable ? 'opacity-60' : '',
                 isInstalled
-                  ? 'border-desert-green bg-desert-green/10'
+                  ? 'border-success-fg bg-success-bg'
                   : isSelected
-                    ? 'border-lime-500 bg-lime-50'
-                    : 'border-border-subtle bg-surface-primary hover:border-border-default'
+                    ? 'border-accent-ink bg-accent-soft'
+                    : classNames('border-line bg-surface', !unavailable && 'hover:border-line-strong')
               )}
             >
               {/* Status badges */}
               <div className="absolute top-2 right-2 flex gap-1">
                 {isInstalled && (
-                  <span className="text-xs bg-desert-green text-white px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <span className="text-xs bg-success-solid text-on-accent px-2 py-0.5 rounded-full flex items-center gap-1">
                     <IconCheck size={12} />
                     Installed
                   </span>
                 )}
                 {isPending && !isInstalled && (
-                  <span className="text-xs bg-lime-500 text-white px-2 py-0.5 rounded-full">
+                  <span className="text-xs bg-accent text-on-accent px-2 py-0.5 rounded-full">
                     Selected
                   </span>
                 )}
                 {isCurrentDownloading && (
-                  <span className="text-xs bg-blue-500 text-white px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <span className="text-xs bg-info-solid text-on-accent px-2 py-0.5 rounded-full flex items-center gap-1">
                     <IconDownload size={12} />
                     Downloading
                   </span>
                 )}
                 {isCurrentFailed && (
-                  <span className="text-xs bg-red-500 text-white px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <span className="text-xs bg-danger-solid text-on-accent px-2 py-0.5 rounded-full flex items-center gap-1">
                     <IconAlertTriangle size={12} />
                     Failed
                   </span>
@@ -125,8 +126,21 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
 
               {/* Option content */}
               <div className="pr-16 flex flex-col h-full">
-                <h4 className="text-lg font-semibold text-text-primary mb-1">{option.name}</h4>
-                <p className="text-sm text-text-secondary mb-3 flex-grow">{option.description}</p>
+                <h4 className="text-lg font-semibold text-ink mb-1">
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-disabled={unavailable || undefined}
+                    onClick={() => !unavailable && onSelect(option.id)}
+                    className={classNames(
+                      'text-left outline-none after:absolute after:inset-0 after:rounded-lg',
+                      unavailable ? 'cursor-not-allowed' : 'cursor-pointer'
+                    )}
+                  >
+                    {option.name}
+                  </button>
+                </h4>
+                <p className="text-sm text-ink-2 mb-3 flex-grow">{option.description}</p>
                 <div className="flex items-center gap-3">
                   {/* Radio indicator */}
                   <div
@@ -134,17 +148,17 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
                       'w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0',
                       isSelected
                         ? isInstalled
-                          ? 'border-desert-green bg-desert-green'
-                          : 'border-lime-500 bg-lime-500'
-                        : 'border-border-default'
+                          ? 'border-success-fg bg-success-fg'
+                          : 'border-accent-ink bg-accent-ink'
+                        : 'border-line-strong'
                     )}
                   >
-                    {isSelected && <IconCheck size={12} className="text-white" />}
+                    {isSelected && <IconCheck size={12} className="text-surface" aria-hidden="true" />}
                   </div>
                   <span
                     className={classNames(
                       'text-sm font-medium px-2 py-1 rounded',
-                      option.size_mb === 0 ? 'bg-surface-secondary text-text-muted' : 'bg-surface-secondary text-text-secondary'
+                      option.size_mb === 0 ? 'bg-surface-2 text-ink-3' : 'bg-surface-2 text-ink-2'
                     )}
                   >
                     {option.size_mb === 0 ? 'No download' : formatBytes(option.size_mb * 1024 * 1024, 1)}

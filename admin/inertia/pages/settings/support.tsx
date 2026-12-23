@@ -7,8 +7,8 @@ export default function SupportPage() {
     <SettingsLayout>
       <Head title="Support the Project | Nomad" />
       <div className="xl:pl-72 w-full">
-        <main className="px-12 py-6 max-w-4xl">
-          <h1 className="text-4xl font-semibold mb-4">Support the Project</h1>
+        <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8 max-w-4xl">
+          <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-4">Support the Project</h1>
           <p className="text-text-muted mb-10 text-lg">
             Nomad is 100% free and open source — no subscriptions, no paywalls, no catch.
             If you'd like to help keep the project going, here are a few ways to show your support.
@@ -16,7 +16,7 @@ export default function SupportPage() {
 
           {/* Ko-fi */}
           <section className="mb-12">
-            <h2 className="text-2xl font-semibold mb-3">Buy Us a Coffee</h2>
+            <h2 className="text-xl font-semibold text-ink mb-3">Buy Us a Coffee</h2>
             <p className="text-text-muted mb-4">
               Every contribution helps fund development, server costs, and new content packs for Nomad.
               Even a small donation goes a long way.
@@ -25,7 +25,7 @@ export default function SupportPage() {
               href="https://ko-fi.com/crosstalk"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#FF5E5B] hover:bg-[#e54e4b] text-white font-semibold rounded-lg transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg transition-colors focus-visible:focus-ring"
             >
               Support on Ko-fi
               <IconExternalLink size={18} />
@@ -34,7 +34,7 @@ export default function SupportPage() {
 
           {/* Rogue Support */}
           <section className="mb-12">
-            <h2 className="text-2xl font-semibold mb-3">Need Help With Your Home Network?</h2>
+            <h2 className="text-xl font-semibold text-ink mb-3">Need Help With Your Home Network?</h2>
             <a
               href="https://rogue.support"
               target="_blank"
@@ -55,7 +55,7 @@ export default function SupportPage() {
               href="https://rogue.support"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-blue-600 hover:underline font-medium"
+              className="inline-flex min-h-6 items-center gap-2 text-link underline underline-offset-2 hover:no-underline font-medium"
             >
               Visit Rogue.Support
               <IconExternalLink size={16} />
@@ -64,14 +64,14 @@ export default function SupportPage() {
 
           {/* Other Ways to Help */}
           <section className="mb-10">
-            <h2 className="text-2xl font-semibold mb-3">Other Ways to Help</h2>
+            <h2 className="text-xl font-semibold text-ink mb-3">Other Ways to Help</h2>
             <ul className="space-y-2 text-text-muted">
               <li>
                 <a
                   href="https://github.com/hermes-os/nomad"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-blue-600 hover:underline"
+                  className="text-link underline underline-offset-2 hover:no-underline"
                 >
                   Star the project on GitHub
                 </a>
@@ -82,7 +82,7 @@ export default function SupportPage() {
                   href="https://github.com/hermes-os/nomad/issues"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-blue-600 hover:underline"
+                  className="text-link underline underline-offset-2 hover:no-underline"
                 >
                   Report bugs and suggest features
                 </a>
@@ -94,7 +94,7 @@ export default function SupportPage() {
                   href="https://www.projectnomad.us/discord"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-blue-600 hover:underline"
+                  className="text-link underline underline-offset-2 hover:no-underline"
                 >
                   Join the Discord community
                 </a>
