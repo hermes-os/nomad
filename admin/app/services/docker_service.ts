@@ -34,11 +34,27 @@ import { carryOllamaRuntime, type OllamaRuntime } from './ollama_compute.js'
 // Written by install_nomad.sh with the host AMD GPU's gfx target.
 const AMD_GFX_MARKER_PATH = '/app/storage/.nomad-amd-gfx'
 
+/**
+ * The networks a container rebuilt by an update joins, from the ones the old container was on. A
+ * custom app on the admin's network leaves it for its own network (#102); every other network,
+ * and every curated app's network, is kept.
+ */
+export function carriedNetworks(oldNetworks: string[], isCustom: boolean): string[] {
+  if (!isCustom || !oldNetworks.includes(DockerService.NOMAD_NETWORK)) return oldNetworks
+  const kept = oldNetworks.filter((net) => net !== DockerService.NOMAD_NETWORK)
+  return kept.includes(DockerService.CUSTOM_APPS_NETWORK)
+    ? kept
+    : [...kept, DockerService.CUSTOM_APPS_NETWORK]
+}
+
 @inject()
 export class DockerService {
   public docker: Docker
   private activeInstallations: Set<string> = new Set()
   public static NOMAD_NETWORK = 'nomad_default'
+  // Custom apps join this network instead of NOMAD_NETWORK, so they cannot reach the admin API,
+  // MySQL, Redis or the curated apps by container name (#102). Created on demand.
+  public static CUSTOM_APPS_NETWORK = 'nomad_custom_apps'
   public static ADMIN_CONTAINER_NAME = 'nomad_admin'
   // The admin's own storage mount destination inside its container (compose maps
   // <hostPath>:/app/storage). Used to locate the backing host path (#938).
@@ -951,6 +967,7 @@ export class DockerService {
         `Creating Docker container for service ${service.service_name}...`
       )
       gpuHostConfig = await this._withLogRotation(gpuHostConfig)
+      const network = this._attachesNetworks() ? await this._networkFor(service) : null
 
       // Built once and reused, so the AMD fallback below cannot drift from the
       // real payload as this config grows.
@@ -968,11 +985,12 @@ export class DockerService {
         ...(containerConfig?.ExposedPorts && { ExposedPorts: containerConfig.ExposedPorts }),
         Env: env,
         ...(service.container_command ? { Cmd: service.container_command.split(' ') } : {}),
-        // Ensure container is attached to the Nomad docker network in production
-        ...(process.env.NODE_ENV === 'production' && {
+        // Ensure container is attached to the Nomad docker network in production (a custom app to
+        // its own network, see _networkFor)
+        ...(network && {
           NetworkingConfig: {
             EndpointsConfig: {
-              [DockerService.NOMAD_NETWORK]: {},
+              [network]: {},
             },
           },
         }),
@@ -1518,19 +1536,14 @@ export class DockerService {
       // Step 4: Recreate container directly (skipping _createContainer to avoid re-downloading
       // the bootstrap ZIM — ZIM files already exist on disk)
       this._broadcast(SERVICE_NAMES.KIWIX, 'migrating', 'Recreating kiwix container with library mode config...')
+      const network = this._attachesNetworks() ? await this._networkFor(service) : null
       const newContainer = await this.docker.createContainer({
         Image: service.container_image,
         name: service.service_name,
         HostConfig: await this._withLogRotation(containerConfig?.HostConfig ?? {}),
         ...(containerConfig?.ExposedPorts && { ExposedPorts: containerConfig.ExposedPorts }),
         Cmd: KIWIX_LIBRARY_CMD.split(' '),
-        ...(process.env.NODE_ENV === 'production' && {
-          NetworkingConfig: {
-            EndpointsConfig: {
-              [DockerService.NOMAD_NETWORK]: {},
-            },
-          },
-        }),
+        ...(network && { NetworkingConfig: { EndpointsConfig: { [network]: {} } } }),
       })
 
       await newContainer.start()
@@ -1945,6 +1958,17 @@ export class DockerService {
       // Inspect to capture full config before stopping
       const inspectData = await oldContainer.inspect()
 
+      // The new container joins the networks the old one was on, except that a custom app leaves
+      // the admin's network for its own (#102). Made ready before the old container is stopped, so
+      // a Docker error here leaves the app running.
+      const networks = carriedNetworks(
+        Object.keys(inspectData.NetworkSettings?.Networks ?? {}),
+        service.is_custom
+      )
+      if (networks.includes(DockerService.CUSTOM_APPS_NETWORK)) {
+        await this._ensureCustomAppsNetwork()
+      }
+
       if (existingContainer.State === 'running') {
         await oldContainer.stop({ t: 15 })
       }
@@ -2032,9 +2056,7 @@ export class DockerService {
         },
         NetworkingConfig: inspectData.NetworkSettings?.Networks
           ? {
-              EndpointsConfig: Object.fromEntries(
-                Object.keys(inspectData.NetworkSettings.Networks).map((net) => [net, {}])
-              ),
+              EndpointsConfig: Object.fromEntries(networks.map((net) => [net, {}])),
             }
           : undefined,
       }
@@ -2527,6 +2549,7 @@ export class DockerService {
         recreateEnv = [...recreateEnv, `HBOX_AUTH_API_KEY_PEPPER=${await this._resolveHomeboxPepper()}`]
       }
 
+      const network = this._attachesNetworks() ? await this._networkFor(service) : null
       const newContainer = await this.docker.createContainer({
         Image: runtime.image,
         name: serviceName,
@@ -2541,9 +2564,7 @@ export class DockerService {
         ...(containerConfig?.ExposedPorts && { ExposedPorts: containerConfig.ExposedPorts }),
         ...(recreateEnv.length ? { Env: recreateEnv } : {}),
         ...(service.container_command ? { Cmd: service.container_command.split(' ') } : {}),
-        ...(process.env.NODE_ENV === 'production' && {
-          NetworkingConfig: { EndpointsConfig: { [DockerService.NOMAD_NETWORK]: {} } },
-        }),
+        ...(network && { NetworkingConfig: { EndpointsConfig: { [network]: {} } } }),
       })
       await newContainer.start()
 
@@ -2593,6 +2614,112 @@ export class DockerService {
       this.invalidateServicesStatusCache()
       return { success: false, message: `Reconfigure failed and was rolled back: ${error.message}` }
     }
+  }
+
+  /**
+   * True when new containers are attached to a Nomad network. Only in production: in development
+   * the admin runs on the host and its apps on Docker's default bridge.
+   */
+  private _attachesNetworks(): boolean {
+    return process.env.NODE_ENV === 'production'
+  }
+
+  /**
+   * The Docker network a service's container joins. A custom app gets nomad_custom_apps, created
+   * when it is missing, so it cannot reach the admin API, MySQL, Redis or the curated apps by
+   * container name (#102). Curated apps join the admin's network, where the admin reaches them.
+   */
+  private async _networkFor(service: Pick<Service, 'is_custom'>): Promise<string> {
+    if (!service.is_custom) return DockerService.NOMAD_NETWORK
+    await this._ensureCustomAppsNetwork()
+    return DockerService.CUSTOM_APPS_NETWORK
+  }
+
+  /**
+   * Create the custom-app network when it does not exist. Idempotent: a create that fails because
+   * another request created it first is fine.
+   */
+  private async _ensureCustomAppsNetwork(): Promise<void> {
+    const name = DockerService.CUSTOM_APPS_NETWORK
+    try {
+      await this.docker.getNetwork(name).inspect()
+      return
+    } catch (error: any) {
+      if (error?.statusCode !== 404) throw error
+    }
+    try {
+      await this.docker.createNetwork({
+        Name: name,
+        Driver: 'bridge',
+        CheckDuplicate: true,
+        Labels: { 'io.nomad.managed': 'true' },
+      })
+      logger.info(`[DockerService] Created the ${name} network for custom apps`)
+    } catch (error: any) {
+      if (error?.statusCode !== 409) throw error
+    }
+  }
+
+  /**
+   * Move custom-app containers made before #102 off the admin's network: each one on nomad_default
+   * is connected to nomad_custom_apps, then disconnected from nomad_default. Runs at admin start
+   * (providers/custom_app_network_provider.ts). Idempotent, and it never throws: a Docker that
+   * cannot be reached skips the move, and a container that fails is logged and left for the next
+   * start.
+   */
+  async moveCustomAppsToOwnNetwork(): Promise<{ moved: string[]; failed: string[] }> {
+    const moved: string[] = []
+    const failed: string[] = []
+    const custom = DockerService.CUSTOM_APPS_NETWORK
+    const shared = DockerService.NOMAD_NETWORK
+    try {
+      const apps = await Service.query().where('is_custom', true)
+      if (apps.length === 0) return { moved, failed }
+
+      let containers: Docker.ContainerInfo[]
+      try {
+        containers = await this.docker.listContainers({ all: true })
+      } catch (error: any) {
+        logger.warn(
+          `[DockerService] Docker is not reachable, so custom apps were not moved to ${custom}: ${error?.message ?? error}`
+        )
+        return { moved, failed }
+      }
+
+      const toMove = apps
+        .map((app) => ({
+          name: app.service_name,
+          info: containers.find((c) => c.Names.includes(`/${app.service_name}`)),
+        }))
+        .filter(
+          ({ info }) => info && Object.keys(info.NetworkSettings?.Networks ?? {}).includes(shared)
+        )
+      if (toMove.length === 0) return { moved, failed }
+
+      await this._ensureCustomAppsNetwork()
+      for (const { name, info } of toMove) {
+        const networks = Object.keys(info!.NetworkSettings?.Networks ?? {})
+        try {
+          // Connect first, so a running app is never left without a network.
+          if (!networks.includes(custom)) {
+            await this.docker.getNetwork(custom).connect({ Container: info!.Id })
+          }
+          await this.docker.getNetwork(shared).disconnect({ Container: info!.Id, Force: true })
+          moved.push(name)
+          logger.info(`[DockerService] Moved custom app ${name} from ${shared} to ${custom}`)
+        } catch (error: any) {
+          failed.push(name)
+          logger.warn(
+            `[DockerService] Could not move custom app ${name} to ${custom}; it stays on ${shared} until the next start: ${error?.message ?? error}`
+          )
+        }
+      }
+    } catch (error: any) {
+      logger.warn(
+        `[DockerService] Moving custom apps to ${custom} failed: ${error?.message ?? error}`
+      )
+    }
+    return { moved, failed }
   }
 
   /**

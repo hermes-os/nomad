@@ -17,6 +17,9 @@ export default await Env.create(new URL('../', import.meta.url), {
   APP_KEY: Env.schema.string(),
   HOST: Env.schema.string({ format: 'host' }),
   URL: Env.schema.string(),
+  // Host names Nomad answers to besides IP addresses, localhost, single-label names, .local, .lan,
+  // .home.arpa and the host of URL: comma-separated, ports ignored. See host_guard_middleware.ts.
+  NOMAD_ALLOWED_HOSTS: Env.schema.string.optional(),
   LOG_LEVEL: Env.schema.string(),
   INTERNET_STATUS_TEST_URL: Env.schema.string.optional(),
   DISABLE_COMPRESSION: Env.schema.boolean.optional(),
@@ -55,6 +58,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   REDIS_HOST: Env.schema.string({ format: 'host' }),
   REDIS_PORT: Env.schema.number(),
   REDIS_DB: Env.schema.number.optional(),
+  // Empty or unset means Redis has no password.
+  REDIS_PASSWORD: Env.schema.string.optional(),
 
   /*
   |----------------------------------------------------------

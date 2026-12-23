@@ -2,6 +2,21 @@ import env from '#start/env'
 import logger from '@adonisjs/core/services/logger'
 import { Redis } from 'ioredis'
 
+/**
+ * The connection settings every Redis client the admin makes shares: this queue connection and
+ * the Transmit transport (config/transmit.ts). An empty or unset REDIS_PASSWORD means Redis has
+ * no password, as on a host whose compose.yml predates it.
+ */
+export function redisConnectionOptions() {
+  const password = env.get('REDIS_PASSWORD')
+  return {
+    host: env.get('REDIS_HOST'),
+    port: env.get('REDIS_PORT') ?? 6379,
+    db: env.get('REDIS_DB') ?? 0,
+    ...(password ? { password } : {}),
+  }
+}
+
 // BullMQ treats a plain `{host, port}` connection object as a recipe: every
 // Queue / Worker instantiates its own ioredis client from it, and script
 // commands executed against those clients can spawn further short-lived
@@ -11,9 +26,7 @@ import { Redis } from 'ioredis'
 // once for their blocking client, which is expected and bounded.
 // `maxRetriesPerRequest: null` is mandatory for connections shared with BullMQ.
 const sharedConnection = new Redis({
-  host: env.get('REDIS_HOST'),
-  port: env.get('REDIS_PORT') ?? 6379,
-  db: env.get('REDIS_DB') ?? 0,
+  ...redisConnectionOptions(),
   maxRetriesPerRequest: null,
   // Don't open the socket at module import time. Importing this file (during
   // `node ace migration:run`, `db:seed`, `queue:work`, or HTTP boot) otherwise

@@ -24,6 +24,10 @@ server.errorHandler(() => import('#exceptions/handler'))
  */
 server.use([
   () => import('#middleware/container_bindings_middleware'),
+  // Answers 421 to a Host or X-Forwarded-Host name Nomad was not told it is reached at, which
+  // closes DNS rebinding for reads and writes. Runs before every other middleware but the
+  // container bindings, so it covers static files and pages too.
+  () => import('#middleware/host_guard_middleware'),
   // Every /api request is answered in JSON, errors and unknown /api paths included. Server-level
   // so the router's 404 for an unmatched /api path is covered too.
   () => import('#middleware/force_json_response_middleware'),
