@@ -875,7 +875,7 @@ run_host_preflight() {
       if [[ ! -e "$NOMAD_DIR" && -e "$LEGACY_NOMAD_DIR" ]]; then
         echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path for a running installation: stop it with ${LEGACY_NOMAD_DIR}/stop_nomad.sh, then re-run the installer to move it to ${NOMAD_DIR}."
       else
-        echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path: run ${NOMAD_DIR}/update_nomad.sh to update, or stop Nomad with ${NOMAD_DIR}/stop_nomad.sh before re-running the installer to refresh its configuration."
+        echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path: run ${NOMAD_DIR}/update_nomad.sh to update, or stop Nomad with ${NOMAD_DIR}/stop_nomad.sh before re-running the installer to refresh its configuration; a re-run keeps the database and the credentials of the existing compose.yml."
       fi
     fi
   fi

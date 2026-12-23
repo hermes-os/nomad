@@ -12,8 +12,10 @@
 - **About**: Settings has an About page with the version and the debug info to copy into a bug report.
 
 ### Bug Fixes
+- **Install**: The update script stops before pulling images, and says to rerun the installer, when a compose file carried over from an upstream install pulls the updater or disk-collector sidecar as a prebuilt image; Nomad builds both on the host and publishes no such images
 - **Benchmark**: Leaderboard submissions are signed with the key the upstream benchmark API currently accepts, so sharing a result works again
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
+- **Security**: The settings API no longer exposes the Homebox API-key pepper. Upstream 1.35.3 let any client on the network read it or overwrite it, and overwriting it breaks every Homebox API key
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download
 - **Security**: Nomad now refuses changes sent from other websites open in your browser. If you reach Nomad through a reverse proxy and saving fails with a 403 error, set `URL` to the address you use to open Nomad.
 - **Custom Apps**: System folders, `/root`, home folders and their SSH keys, Docker's own data, the system's package database and Nomad's install folder can no longer be mounted into an app, even with Install anyway. Folders inside a home folder and on data drives still work.

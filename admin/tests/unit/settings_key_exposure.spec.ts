@@ -1,22 +1,12 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import {
-  getSettingSchema,
-  updateSettingSchema,
-  validateSettingValue,
-} from '../../app/validators/settings.js'
-import { SETTINGS_KEYS } from '../../constants/kv_store.js'
+import { validateSettingValue } from '../../app/validators/settings.js'
 
 // Keys in SETTINGS_KEYS are readable and writable by any LAN client through
-// GET/PATCH /api/system/settings, so secrets and URLs with their own guarded endpoint stay out.
-
-test('the Homebox API-key pepper is not reachable through the settings endpoint', async () => {
-  const key = 'apps.homebox.apiKeyPepper'
-  assert.equal((SETTINGS_KEYS as readonly string[]).includes(key), false)
-  await assert.rejects(getSettingSchema.validate({ key }))
-  await assert.rejects(updateSettingSchema.validate({ key, value: 'rotated' }))
-})
+// GET/PATCH /api/system/settings, so URLs with their own guarded endpoint are checked here.
+// The allowlist itself, and the Homebox pepper's absence from it, are pinned in
+// settings_validator.spec.ts.
 
 test('ai.remoteOllamaUrl can be cleared but not set through the generic endpoint', () => {
   for (const value of ['', null, undefined]) {
