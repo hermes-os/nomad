@@ -18,14 +18,13 @@
 
   <script>
     (function() {
-      // Resolve the theme before first paint: an explicit choice wins, otherwise the OS preference.
+      // Resolve the theme before first paint: an explicit choice wins, otherwise the OS preference,
+      // also when storage is blocked (as resolveTheme in hooks/useTheme.ts does).
       // The colours match --color-canvas in inertia/css/tokens.css and hooks/useTheme.ts.
-      var theme = 'light';
-      try {
-        var stored = localStorage.getItem('nomad:theme');
-        if (stored === 'dark' || stored === 'light') theme = stored;
-        else if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
-      } catch(e) {}
+      var stored = null;
+      try { stored = localStorage.getItem('nomad:theme'); } catch(e) {}
+      var theme = stored === 'dark' || stored === 'light' ? stored
+        : window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', theme);
       var color = theme === 'dark' ? '#171714' : '#f4ecdb';
       var metas = document.querySelectorAll('meta[name="theme-color"]');

@@ -20,6 +20,7 @@ import {
 } from '~/hooks/useBenchmarkRerunBanner'
 import { useQueryClient } from '@tanstack/react-query'
 import api from '~/lib/api'
+import useErrorNotification from '~/hooks/useErrorNotification'
 import Alert from '~/components/Alert'
 import WhatsNewBanner from '~/components/WhatsNewBanner'
 import { SERVICE_NAMES } from '../../constants/service_names'
@@ -111,6 +112,7 @@ export default function Home(props: {
   const updateInfo = useUpdateAvailable();
   const rerunBanner = useBenchmarkRerunBanner()
   const queryClient = useQueryClient()
+  const { showError } = useErrorNotification()
   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
 
   // Link tile management. `editingTile` null with the modal open means "create".
@@ -135,7 +137,13 @@ export default function Home(props: {
 
 
   const handleDismissRerunBanner = async () => {
-    await api.updateSetting('benchmark.rerunBannerDismissed', true)
+    try {
+      await api.updateSetting('benchmark.rerunBannerDismissed', true)
+    } catch (error) {
+      // The server refused the setting and said why; api.ts has already reported other failures.
+      showError(error instanceof Error ? error.message : 'Could not hide this notice.')
+      return
+    }
     queryClient.invalidateQueries({ queryKey: BENCHMARK_RERUN_BANNER_QUERY_KEY })
   }
 
@@ -383,7 +391,7 @@ export default function Home(props: {
                 setEditingTile(null)
                 setLinkModalOpen(true)
               }}
-              className="flex min-h-28 cursor-pointer flex-col gap-3 rounded-lg border-2 border-dashed border-line-strong p-4 text-left text-ink-2 transition-colors hover:border-accent hover:text-ink focus-visible:focus-ring sm:min-h-36"
+              className="flex min-h-28 cursor-pointer flex-col gap-3 rounded-lg border-2 border-dashed border-line-strong p-4 text-left text-ink-2 transition-[color,background-color,border-color] hover:border-accent hover:text-ink focus-visible:focus-ring sm:min-h-36"
             >
               <IconPlus className={TILE_ICON} stroke={1.75} aria-hidden="true" />
               <span className="mt-auto block">
@@ -444,7 +452,7 @@ export default function Home(props: {
               <Link
                 key={label}
                 href={to}
-                className="relative flex min-h-14 items-start gap-3 rounded-lg border border-line bg-surface-2 p-4 transition-colors hover:border-line-strong focus-visible:focus-ring sm:min-h-20"
+                className="relative flex min-h-14 items-start gap-3 rounded-lg border border-line bg-surface-2 p-4 transition-[color,background-color,border-color] hover:border-line-strong focus-visible:focus-ring sm:min-h-20"
               >
                 <Icon
                   className="mt-0.5 size-5 shrink-0 text-accent-ink"

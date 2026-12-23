@@ -5,7 +5,7 @@ import SettingsLayout from '~/layouts/SettingsLayout'
 export default function SupportPage() {
   return (
     <SettingsLayout>
-      <Head title="Support the Project | Nomad" />
+      <Head title="Support the Project" />
       <div className="xl:pl-72 w-full">
         <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8 max-w-4xl">
           <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-4">Support the Project</h1>
@@ -25,7 +25,7 @@ export default function SupportPage() {
               href="https://ko-fi.com/crosstalk"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg transition-colors focus-visible:focus-ring"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg transition-[color,background-color] focus-visible:focus-ring"
             >
               Support on Ko-fi
               <IconExternalLink size={18} />

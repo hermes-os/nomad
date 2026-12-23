@@ -4,6 +4,7 @@ import api from '~/lib/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNotifications } from '~/context/NotificationContext'
 import { useAppAutoUpdateStatus } from '~/hooks/useAppAutoUpdateStatus'
+import { refusalToast } from './save_settings'
 
 export default function AppAutoUpdateSection() {
   const { addNotification } = useNotifications()
@@ -14,15 +15,21 @@ export default function AppAutoUpdateSection() {
 
   const toggleMutation = useMutation({
     mutationFn: (value: boolean) => api.updateSetting('appAutoUpdate.enabled', value),
-    onSuccess: (_data, value) => {
+    onSuccess: (data, value) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (!data) return
       queryClient.invalidateQueries({ queryKey: ['app-auto-update-status'] })
       addNotification({
         type: 'success',
         message: value ? 'App automatic updates enabled.' : 'App automatic updates disabled.',
       })
     },
-    onError: () => {
-      addNotification({ type: 'error', message: 'Failed to update app auto-update setting.' })
+    onError: (error) => {
+      // The server's reason for refusing the value.
+      addNotification({
+        type: 'error',
+        message: refusalToast('Failed to update app auto-update setting.', error.message),
+      })
     },
   })
 
@@ -33,7 +40,8 @@ export default function AppAutoUpdateSection() {
         <Switch
           checked={enabled}
           onChange={(value) => toggleMutation.mutate(value)}
-          disabled={toggleMutation.isPending || isLoading}
+          disabled={isLoading}
+          busy={toggleMutation.isPending}
           label="Enable Automatic App Updates"
           description="Automatically install minor and patch updates for apps you've opted in (toggle each app in Supply Depot). Major versions always require a manual update. Uses the same update window and cool-off period as the core schedule above."
         />

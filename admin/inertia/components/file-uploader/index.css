@@ -1,3 +1,9 @@
 .uppy-size--md .uppy-Dashboard-AddFiles-title {
   font-size: 1.15rem !important;
 }
+
+/* Uppy removes the focus outline of its "browse files" link and keeps only a 1px underline. */
+.uppy-Dashboard-browse:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

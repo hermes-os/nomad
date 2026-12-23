@@ -40,12 +40,18 @@ export default function KbPolicyPromptBanner() {
     staleTime: Infinity,
   })
 
+  // A failed request resolves undefined after api.ts has shown its error toast (a refusal that
+  // updateSetting throws reaches onError instead), so neither mutation reports success then.
   const indexNowMutation = useMutation({
     mutationFn: async () => {
-      await api.updateSetting('rag.defaultIngestPolicy', 'Always')
-      await api.syncRAGStorage()
+      if (!(await api.updateSetting('rag.defaultIngestPolicy', 'Always'))) return false
+      const synced = await api.syncRAGStorage()
+      if (!synced) return false
+      if (!synced.success) throw new Error(synced.message)
+      return true
     },
-    onSuccess: () => {
+    onSuccess: (started) => {
+      if (!started) return
       addNotification({
         type: 'success',
         message: `${aiAssistantName} will index your existing content. You can track progress in the Knowledge Base panel.`,
@@ -65,7 +71,8 @@ export default function KbPolicyPromptBanner() {
 
   const maybeLaterMutation = useMutation({
     mutationFn: () => api.updateSetting('rag.defaultIngestPolicy', 'Manual'),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      if (!data) return
       addNotification({
         type: 'success',
         message: 'Your content stays unindexed for now. You can opt in any time from the Knowledge Base panel.',

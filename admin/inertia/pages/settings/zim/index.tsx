@@ -128,7 +128,7 @@ export default function ZimPage() {
 
   return (
     <SettingsLayout>
-      <Head title="Content Manager | Nomad" />
+      <Head title="Content Manager" />
       <div className="xl:pl-72 w-full">
         <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           {/* The actions go under the title on phones, so neither is squeezed. */}

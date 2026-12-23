@@ -11,7 +11,7 @@ import type {MapMarker, PinColorId} from '~/hooks/useMapMarkers'
 const MAX_MARKER_NOTES_LENGTH = 500
 
 const inputClass =
-    'block w-full rounded border border-gray-300 bg-transparent px-2 py-1 text-sm text-gray-900 leading-normal placeholder:text-gray-400 focus:outline-none focus:border-gray-500'
+    'block w-full rounded border border-line-strong bg-transparent px-2 py-1 text-sm text-ink leading-normal placeholder:text-ink-3 focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring'
 
 type MapMarkerFormPopupProps = {
     longitude: number
@@ -143,11 +143,13 @@ export default function MapMarkerFormPopup({
                     className={`mt-1 min-h-[64px] max-h-[240px] resize-none overflow-y-auto themed-scrollbar ${inputClass}`}
                 />
 
-                <div className="mt-1 text-[11px] text-gray-400">
+                <div className="mt-1 text-[11px] text-ink-3">
                     {notes.length}/{MAX_MARKER_NOTES_LENGTH}
                 </div>
 
-                <div className="mt-1.5 flex gap-1 items-center">
+                {/* 6px apart: a focus ring 4 to 6px out stops at the next button, and the row still
+                    fits the popup's 240px. */}
+                <div className="mt-1.5 flex gap-1.5 items-center">
                     {PIN_COLORS.map((pinColor) => (
                         <button
                             key={pinColor.id}
@@ -157,13 +159,18 @@ export default function MapMarkerFormPopup({
                                 setCustomColor(null)
                             }}
                             title={pinColor.label}
-                            className="rounded-full p-0.5 transition-transform"
+                            aria-label={pinColor.label}
+                            aria-pressed={!customColor && color === pinColor.id}
+                            className="rounded-full p-0.5 transition-transform focus-visible:focus-ring focus-visible:outline-offset-4"
+                            // The selection ring is a box-shadow, which leaves the outline to show
+                            // keyboard focus; an inline outline would hide the focus ring. It is
+                            // ink, which reads on both popups, where the swatch's own colour could
+                            // match the focus ring or the dark popup. The focus ring sits 4px out.
                             style={{
-                                outline:
+                                boxShadow:
                                     !customColor && color === pinColor.id
-                                        ? `2px solid ${pinColor.hex}`
-                                        : '2px solid transparent',
-                                outlineOffset: '1px',
+                                        ? '0 0 0 2px var(--color-ink)'
+                                        : undefined,
                             }}
                         >
                             <div className="w-4 h-4 rounded-full" style={{backgroundColor: pinColor.hex}}/>
@@ -175,11 +182,8 @@ export default function MapMarkerFormPopup({
                         title="Choose custom marker color"
                         aria-label="Choose custom marker color"
                         onClick={() => colorInputRef.current?.click()}
-                        className="rounded-full p-0.5 transition-transform"
-                        style={{
-                            outline: customColor ? `2px solid ${customColor}` : '2px solid transparent',
-                            outlineOffset: '1px',
-                        }}
+                        className="rounded-full p-0.5 transition-transform focus-visible:focus-ring focus-visible:outline-offset-4"
+                        style={{boxShadow: customColor ? '0 0 0 2px var(--color-ink)' : undefined}}
                     >
             <span
                 className="flex h-5 w-5 items-center justify-center rounded-full border border-border-default"
@@ -195,11 +199,8 @@ export default function MapMarkerFormPopup({
                             title="Choose custom marker icon"
                             aria-label="Choose custom marker icon"
                             onClick={() => setShowIconSelector((prev) => !prev)}
-                            className="rounded-full p-0.5 transition-transform"
-                            style={{
-                                outline: icon ? '2px solid #424420' : '2px solid transparent',
-                                outlineOffset: '1px',
-                            }}
+                            className="rounded-full p-0.5 transition-transform focus-visible:focus-ring focus-visible:outline-offset-4"
+                            style={{boxShadow: icon ? '0 0 0 2px var(--color-ink)' : undefined}}
                         >
     <span
         className="flex h-5 w-5 items-center justify-center rounded-full border border-border-default bg-[#424420] text-white">
@@ -216,13 +217,17 @@ export default function MapMarkerFormPopup({
                         )}
                     </div>
 
+                    {/* The "Choose custom marker color" button above opens this picker. The input
+                        itself stays out of the tab order and the accessibility tree, where it was
+                        a second, invisible stop. */}
                     <input
                         ref={colorInputRef}
                         type="color"
                         value={customColor ?? '#a84a12'}
                         onChange={(e) => setCustomColor(e.target.value)}
                         className="sr-only"
-                        aria-label="Choose custom marker color"
+                        tabIndex={-1}
+                        aria-hidden="true"
                     />
                 </div>
 
@@ -231,7 +236,7 @@ export default function MapMarkerFormPopup({
                         type="button"
                         onClick={onCancel}
                         disabled={isSaving}
-                        className="text-xs bg-[#424420] text-white rounded px-2.5 py-1 hover:bg-[#525530] disabled:opacity-40 transition-colors"
+                        className="text-xs bg-[#424420] text-white rounded px-2.5 py-1 hover:bg-[#525530] disabled:opacity-40 transition-[color,background-color] focus-visible:focus-ring"
                     >
                         Cancel
                     </button>
@@ -240,7 +245,7 @@ export default function MapMarkerFormPopup({
                         type="button"
                         onClick={handleSave}
                         disabled={!name.trim() || isSaving}
-                        className="text-xs bg-[#424420] text-white rounded px-2.5 py-1 hover:bg-[#525530] disabled:opacity-40 transition-colors"
+                        className="text-xs bg-[#424420] text-white rounded px-2.5 py-1 hover:bg-[#525530] disabled:opacity-40 transition-[color,background-color] focus-visible:focus-ring"
                     >
                         {isSaving ? 'Saving...' : 'Save'}
                     </button>

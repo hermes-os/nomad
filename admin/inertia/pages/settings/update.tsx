@@ -186,9 +186,9 @@ export default function SystemUpdatePage(props: { system: Props }) {
     mutationKey: ['checkLatestVersion'],
     mutationFn: () => api.checkLatestVersion(true),
     onSuccess: (data) => {
-      // The server answers 200 with success:false (and empty versions) when it could
-      // not reach the release feed; that is not "up to date". Keep the previous
-      // version info and say so.
+      // The server answers 200 with success:false (the running version and an empty
+      // latestVersion) when it could not reach the release feed; that is not "up to date".
+      // Keep the previous version info and say so.
       if (!data || !data.success) {
         const message = data?.message || 'Could not reach the update server.'
         setError({ title: 'Update Check Failed', message })
@@ -239,7 +239,9 @@ export default function SystemUpdatePage(props: { system: Props }) {
     mutationFn: async ({ key, value }: { key: string; value: boolean }) => {
       return await api.updateSetting(key, value)
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (!data) return
       addNotification({ message: 'Setting updated successfully.', type: 'success' })
       earlyAccessSetting.refetch()
       // Toggling Early Access changes which versions are eligible, so re-evaluate
@@ -247,8 +249,11 @@ export default function SystemUpdatePage(props: { system: Props }) {
       checkVersionMutation.mutate()
     },
     onError: (error) => {
-      console.error('Error updating setting:', error)
-      addNotification({ message: 'There was an error updating the setting. Please try again.', type: 'error' })
+      // The server's reason for refusing the value.
+      addNotification({
+        message: error.message || 'There was an error updating the setting. Please try again.',
+        type: 'error',
+      })
     },
   })
 
@@ -509,23 +514,23 @@ export default function SystemUpdatePage(props: { system: Props }) {
                 </p>
               </div>
               <div className="flex flex-col">
-                <div className="flex gap-x-3">
+                <div className="flex items-end gap-x-3">
                   <Input
                     name="email"
-                    label=""
+                    label="Email address"
                     type="email"
+                    autoComplete="email"
                     placeholder="Your email address"
-                    disabled={false}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full"
-                    containerClassName="!mt-0"
                   />
                   <StyledButton
                     variant="primary"
                     disabled={!email}
                     onClick={() => subscribeToReleaseNotesMutation.mutateAsync(email)}
                     loading={subscribeToReleaseNotesMutation.isPending}
+                    className="mb-0.5"
                   >
                     Subscribe
                   </StyledButton>
@@ -547,7 +552,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                     type="button"
                     onClick={() => setShowLogs(false)}
                     aria-label="Close update logs"
-                    className="rounded-md p-1 text-ink-3 hover:text-ink transition-colors focus-visible:focus-ring"
+                    className="rounded-md p-1 text-ink-3 hover:text-ink transition-[color,background-color] focus-visible:focus-ring"
                   >
                     <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path

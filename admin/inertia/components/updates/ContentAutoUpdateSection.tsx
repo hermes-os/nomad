@@ -9,6 +9,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNotifications } from '~/context/NotificationContext'
 import { useContentAutoUpdateStatus } from '~/hooks/useContentAutoUpdateStatus'
 import { formatBytes } from '~/lib/util'
+import { refusalToast, saveSettingsInOrder } from './save_settings'
 
 const COOLOFF_OPTIONS = [
   { value: 24, label: '24 hours (1 day)' },
@@ -49,7 +50,9 @@ export default function ContentAutoUpdateSection() {
 
   const toggleMutation = useMutation({
     mutationFn: (value: boolean) => api.updateSetting('contentAutoUpdate.enabled', value),
-    onSuccess: (_data, value) => {
+    onSuccess: (data, value) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (!data) return
       queryClient.invalidateQueries({ queryKey: ['content-auto-update-status'] })
       addNotification({
         type: 'success',
@@ -58,8 +61,12 @@ export default function ContentAutoUpdateSection() {
           : 'Automatic content updates disabled.',
       })
     },
-    onError: () => {
-      addNotification({ type: 'error', message: 'Failed to update content auto-update setting.' })
+    onError: (error) => {
+      // The server's reason for refusing the value.
+      addNotification({
+        type: 'error',
+        message: refusalToast('Failed to update content auto-update setting.', error.message),
+      })
     },
   })
 
@@ -70,15 +77,23 @@ export default function ContentAutoUpdateSection() {
       return
     }
     const capBytes = Math.round(parsedGb * BYTES_PER_GB)
-    try {
-      await api.updateSetting('contentAutoUpdate.windowStart', windowStart)
-      await api.updateSetting('contentAutoUpdate.windowEnd', windowEnd)
-      await api.updateSetting('contentAutoUpdate.cooloffHours', String(cooloff))
-      await api.updateSetting('contentAutoUpdate.maxBytesPerWindow', String(capBytes))
+    const result = await saveSettingsInOrder(
+      [
+        ['contentAutoUpdate.windowStart', windowStart],
+        ['contentAutoUpdate.windowEnd', windowEnd],
+        ['contentAutoUpdate.cooloffHours', String(cooloff)],
+        ['contentAutoUpdate.maxBytesPerWindow', String(capBytes)],
+      ],
+      (key, value) => api.updateSetting(key, value)
+    )
+    if (result.status === 'saved') {
       queryClient.invalidateQueries({ queryKey: ['content-auto-update-status'] })
       addNotification({ type: 'success', message: 'Content update schedule saved.' })
-    } catch {
-      addNotification({ type: 'error', message: 'Failed to save content update schedule.' })
+    } else if (result.status === 'refused') {
+      addNotification({
+        type: 'error',
+        message: refusalToast('Failed to save content update schedule.', result.reason),
+      })
     }
   }
 
@@ -102,7 +117,8 @@ export default function ContentAutoUpdateSection() {
         <Switch
           checked={enabled}
           onChange={(value) => toggleMutation.mutate(value)}
-          disabled={toggleMutation.isPending || isLoading}
+          disabled={isLoading}
+          busy={toggleMutation.isPending}
           label="Enable Automatic Content Updates"
           description="Automatically download newer versions of your installed Information Library content (ZIM files) and maps during your chosen window. Content downloads can be very large, so set a per-window data cap to limit how much is pulled at once. We recommend allowing at least 0.5 GB per update window to ensure most updates can be pulled in a timely manner, but you can set a lower cap if you have very limited bandwidth and don't mind some updates being skipped (they will still appear in the UI and can be updated manually). If an update repeatedly fails to download within the window, it will be automatically disabled and require manual intervention to re-enable."
         />
@@ -139,7 +155,7 @@ export default function ContentAutoUpdateSection() {
               value={cooloff}
               onChange={(e) => setCooloff(Number(e.target.value))}
               disabled={!enabled}
-              className="mt-1.5 block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-line-strong focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 disabled:opacity-50"
+              className="mt-1.5 block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-line-strong focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 disabled:bg-disabled-bg disabled:text-disabled-ink"
             >
               {COOLOFF_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

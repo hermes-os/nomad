@@ -16,6 +16,8 @@ interface PortMapping {
 interface VolumeMapping {
   host_path: string
   container_path: string
+  /** Bind options such as "ro". The form has no field for it; an edit keeps what the app had. */
+  mode?: string
 }
 
 interface EnvVar {
@@ -29,7 +31,7 @@ export interface CustomAppInitial {
   category: string
   icon: string
   ports: Array<{ container: number; host: number }>
-  volumes: Array<{ host_path: string; container_path: string }>
+  volumes: Array<{ host_path: string; container_path: string; mode?: string }>
   env: string[]
   memory_mb?: number
   cpus?: number
@@ -296,7 +298,7 @@ export default function CustomAppModal({
       confirmIcon="IconBrandDocker"
       confirmLoading={submitting}
       confirmDisabled={!canSubmit}
-      large
+      size="lg"
     >
       <div className="space-y-6 text-sm">
         {/* Image + Name */}
@@ -385,7 +387,7 @@ export default function CustomAppModal({
                 <button
                   type="button"
                   onClick={() => removePort(idx)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-colors cursor-pointer focus-visible:focus-ring"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
                   aria-label={`Remove port mapping ${idx + 1}`}
                 >
                   <IconTrash className="w-5 h-5" />
@@ -433,7 +435,7 @@ export default function CustomAppModal({
                 <button
                   type="button"
                   onClick={() => removeVolume(idx)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-colors cursor-pointer focus-visible:focus-ring"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
                   aria-label={`Remove volume mount ${idx + 1}`}
                 >
                   <IconTrash className="w-5 h-5" />
@@ -463,7 +465,7 @@ export default function CustomAppModal({
                 <button
                   type="button"
                   onClick={() => removeEnv(idx)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-colors cursor-pointer focus-visible:focus-ring"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
                   aria-label={`Remove environment variable ${idx + 1}`}
                 >
                   <IconTrash className="w-5 h-5" />

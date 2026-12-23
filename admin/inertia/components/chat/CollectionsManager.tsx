@@ -24,10 +24,13 @@ export default function CollectionsManager({ onClose }: CollectionsManagerProps)
     queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
   }
 
+  // A failed request resolves undefined after api.ts has shown its error toast, so neither
+  // mutation reports success without data.
   const renameMutation = useMutation({
     mutationFn: ({ oldName, newName }: { oldName: string; newName: string }) =>
       api.renameCollection(oldName, newName),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({ type: 'success', message: data?.message || 'Collection renamed.' })
       setEditingName(null)
       invalidateAll()
@@ -40,6 +43,7 @@ export default function CollectionsManager({ onClose }: CollectionsManagerProps)
   const deleteMutation = useMutation({
     mutationFn: (name: string) => api.deleteCollection(name),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({ type: 'success', message: data?.message || 'Collection removed.' })
       setConfirmDelete(null)
       invalidateAll()
@@ -56,9 +60,8 @@ export default function CollectionsManager({ onClose }: CollectionsManagerProps)
       onClose={onClose}
       cancelText="Close"
       onCancel={onClose}
-      large
     >
-      <div className="text-left">
+      <>
         <p className="text-sm text-text-secondary mb-4">
           Rename or remove collections. Removing a collection doesn't delete any files —
           they're simply moved back to Uncategorized so you can re-sort them.
@@ -139,7 +142,7 @@ export default function CollectionsManager({ onClose }: CollectionsManagerProps)
             </li>
           ))}
         </ul>
-      </div>
+      </>
     </StyledModal>
   )
 }

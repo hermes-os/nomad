@@ -1,5 +1,6 @@
 import { IconInfoCircle } from '@tabler/icons-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { shiftIntoView } from './tooltip_position'
 
 interface InfoTooltipProps {
   text: string
@@ -31,6 +32,20 @@ export default function InfoTooltip({
   const [isVisible, setIsVisible] = useState(false)
   const isHovered = useRef(false)
   const tooltipId = useId()
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  // Horizontal nudge that keeps an open bubble inside the window; the arrow moves back by the
+  // same amount so it still points at the icon.
+  const [shift, setShift] = useState(0)
+
+  // Measured before paint, so a bubble near the edge of a phone screen never shows clipped. The
+  // measured box includes the nudge already applied, which the updater receives and takes off.
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current
+    if (!isVisible || !bubble) return
+    const { left, right } = bubble.getBoundingClientRect()
+    const width = document.documentElement.clientWidth
+    setShift((applied) => shiftIntoView(left - applied, right - applied, width))
+  }, [isVisible])
 
   // Escape closes an open bubble wherever focus is, so a bubble opened by hover can be dismissed
   // too. Capture runs first, and preventDefault keeps an enclosing dialog open: Headless UI skips
@@ -63,7 +78,7 @@ export default function InfoTooltip({
     >
       <button
         type="button"
-        className="rounded-full text-ink-2 hover:text-accent-ink transition-colors p-0.5 focus-visible:focus-ring"
+        className="rounded-full text-ink-2 hover:text-accent-ink transition-[color,background-color] p-0.5 focus-visible:focus-ring"
         onFocus={() => setIsVisible(true)}
         onBlur={() => {
           if (!isHovered.current) setIsVisible(false)
@@ -82,15 +97,18 @@ export default function InfoTooltip({
           align === 'left' ? 'left-0' : align === 'right' ? 'right-0' : 'left-1/2 -translate-x-1/2'
         }`}
       >
+        {/* w-max sizes the bubble to its text, not to the 20px icon it hangs from, up to 20rem
+            and never wider than the window. */}
         <div
+          ref={bubbleRef}
           id={tooltipId}
           role="tooltip"
-          className={`relative bg-tooltip-bg text-tooltip-fg text-xs rounded-lg px-3 py-2 whitespace-normal shadow-lg ${
-            align === 'center' ? 'max-w-xs' : 'w-64'
-          }`}
+          className="relative w-max max-w-[min(20rem,calc(100vw_-_1rem))] bg-tooltip-bg text-tooltip-fg text-xs rounded-lg px-3 py-2 whitespace-normal shadow-lg"
+          style={shift ? { transform: `translateX(${shift}px)` } : undefined}
         >
           {text}
           <div
+            style={shift ? { transform: `translateX(${-shift}px)` } : undefined}
             className={`absolute border-4 border-transparent ${
               position === 'bottom'
                 ? 'bottom-full border-b-tooltip-bg'

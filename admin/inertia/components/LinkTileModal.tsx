@@ -158,7 +158,10 @@ export default function LinkTileModal({
 
         <div>
           <p className="mb-1.5 font-medium text-text-primary">Color</p>
-          <div className="flex items-center gap-2">
+          {/* Room for the selected swatch's ring and the focus ring outside it: the dialog body
+              clips 4px past its content, and gap-3 keeps a focus ring off the next swatch's
+              selection ring. */}
+          <div className="flex items-center gap-3 py-1 pl-1.5">
             {LINK_TILE_COLORS.map((option) => (
               <button
                 key={option.id}
@@ -167,10 +170,13 @@ export default function LinkTileModal({
                 aria-label={option.label}
                 aria-pressed={color === option.id}
                 onClick={() => setColor(option.id)}
-                className={`h-7 w-7 rounded transition-transform ${option.swatch} ${
+                // True colors, not dimmed; the faint inner edge keeps a swatch close to the
+                // dialog's own color (sand in the dark theme) visible. The focus ring sits 4px out,
+                // outside the selection ring, which would otherwise hide it.
+                className={`h-7 w-7 rounded inset-ring inset-ring-ink/20 transition-transform focus-visible:focus-ring focus-visible:outline-offset-4 ${option.swatch} ${
                   color === option.id
-                    ? 'scale-110 ring-2 ring-offset-2 ring-text-primary'
-                    : 'opacity-70 hover:opacity-100'
+                    ? 'scale-110 ring-2 ring-offset-2 ring-offset-surface-3 ring-text-primary'
+                    : ''
                 }`}
               />
             ))}

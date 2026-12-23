@@ -4,14 +4,23 @@ import { EditorView } from '@codemirror/view'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { basicSetup } from 'codemirror'
-import { useTheme } from '~/hooks/useTheme'
+import { useThemeContext } from '~/providers/ThemeProvider'
 
 interface MarkdownEditorProps {
   /** Initial document contents. Read once on mount; later edits are reported via onChange. */
   initialValue: string
   onChange: (value: string) => void
   className?: string
+  /** Accessible name of the editing area. Read once on mount, like initialValue. */
+  ariaLabel?: string
 }
+
+/** One Dark, with its gutter numbers lifted from 3.9:1 to 5.3:1 or more against its background.
+ * Listed first so it takes precedence over One Dark's own gutter colour. */
+const darkTheme = [
+  EditorView.theme({ '.cm-gutters': { color: '#9da5b4' } }, { dark: true }),
+  oneDark,
+]
 
 /**
  * A thin React wrapper that mounts a CodeMirror 6 editor tuned for Markdown.
@@ -20,13 +29,18 @@ interface MarkdownEditorProps {
  * is applied via a Compartment so light/dark toggles reconfigure in place
  * without rebuilding the document.
  */
-export default function MarkdownEditor({ initialValue, onChange, className }: MarkdownEditorProps) {
+export default function MarkdownEditor({
+  initialValue,
+  onChange,
+  className,
+  ariaLabel = 'Markdown editor',
+}: MarkdownEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const themeCompartment = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
-  const { theme } = useTheme()
+  const { theme } = useThemeContext()
 
   useEffect(() => {
     if (!hostRef.current) return
@@ -37,12 +51,15 @@ export default function MarkdownEditor({ initialValue, onChange, className }: Ma
         basicSetup,
         markdown(),
         EditorView.lineWrapping,
-        // Fill the host element and scroll internally rather than growing the page.
+        EditorView.contentAttributes.of({ 'aria-label': ariaLabel }),
+        // Fill the host element and scroll internally rather than growing the page. The focus
+        // ring sits just inside the edge, where a clipping parent cannot hide it.
         EditorView.theme({
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
+          '&.cm-focused': { outline: '2px solid var(--color-focus-ring)', outlineOffset: '-2px' },
         }),
-        themeCompartment.current.of(theme === 'dark' ? oneDark : []),
+        themeCompartment.current.of(theme === 'dark' ? darkTheme : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString())
@@ -64,7 +81,7 @@ export default function MarkdownEditor({ initialValue, onChange, className }: Ma
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: themeCompartment.current.reconfigure(theme === 'dark' ? oneDark : []),
+      effects: themeCompartment.current.reconfigure(theme === 'dark' ? darkTheme : []),
     })
   }, [theme])
 

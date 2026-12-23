@@ -31,7 +31,7 @@ const Link = ({
     <a
       href={href}
       title={title}
-      className="rounded-sm text-link underline decoration-link/50 underline-offset-2 transition-colors hover:text-ink hover:decoration-ink focus-visible:focus-ring"
+      className="rounded-sm text-link underline decoration-link/50 underline-offset-2 transition-[color,text-decoration-color] hover:text-ink hover:decoration-ink focus-visible:focus-ring"
       {...(isExternal ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
     >
       {children}
@@ -67,11 +67,12 @@ const CodeBlock = ({
           {language}
         </div>
       )}
-      {/* Focusable so a block wider than the page can be scrolled from the keyboard. */}
+      {/* Focusable so a block wider than the page can be scrolled from the keyboard. The ring is
+          the code colour: the light theme's accent ring would not show on the dark code surface. */}
       <pre
         tabIndex={0}
         aria-label={language ? `${language} code` : 'Code'}
-        className="overflow-x-auto p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+        className="overflow-x-auto p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-code-ink"
       >
         <code className="text-sm font-mono text-code-ink leading-relaxed whitespace-pre">
           {code}

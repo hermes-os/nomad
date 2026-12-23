@@ -38,7 +38,8 @@ const StyledSidebar: React.FC<StyledSidebarProps> = ({ title, items }) => {
     <nav aria-label={title}>
       <h2 className="px-3 pb-2 text-sm font-semibold text-ink-2">{title}</h2>
       {groups.map((group, index) => (
-        <div key={group.name ?? index}>
+        // A group name can head two runs that are not neighbours, so the key includes the index.
+        <div key={`${index}:${group.name ?? ''}`}>
           {group.name && (
             <h3
               className={clsx(

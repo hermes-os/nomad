@@ -221,7 +221,7 @@ export default function ContentUpdatesSection() {
         )}
       </div>
 
-      <ActiveDownloads withHeader />
+      <ActiveDownloads withHeader showEmpty={false} />
     </div>
   )
 }

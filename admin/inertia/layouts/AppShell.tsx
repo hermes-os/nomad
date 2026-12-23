@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Component, Suspense, lazy, useEffect, useState } from 'react'
 import { Link, usePage } from '@inertiajs/react'
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react'
 import {
@@ -16,6 +16,7 @@ import clsx from 'clsx'
 import NomadMark from '~/components/brand/NomadMark'
 import ChatButton from '~/components/chat/ChatButton'
 import Footer from '~/components/Footer'
+import StyledModal from '~/components/StyledModal'
 import StyledSidebar from '~/components/StyledSidebar'
 import useServiceInstalledStatus from '~/hooks/useServiceInstalledStatus'
 import { useThemeContext } from '~/providers/ThemeProvider'
@@ -26,6 +27,47 @@ import { PRIMARY_LINKS, inSection, pageTitleFromDocument } from './shell'
 // button is first hovered or focused, and mount the modal on the first click only.
 const loadChatModal = () => import('~/components/chat/ChatModal')
 const ChatModal = lazy(loadChatModal)
+// A prefetch that fails stays quiet: opening the chat tries again and ChatBoundary reports it.
+const prefetchChatModal = () => void loadChatModal().catch(() => {})
+
+/**
+ * Keeps a chat that cannot load, or breaks, in its own dialog. A tab left open across an update
+ * asks for a chat chunk the new build no longer has; without this the error would reach
+ * PageErrorBoundary and replace the whole page.
+ */
+export class ChatBoundary extends Component<
+  { open: boolean; onClose: () => void; children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('The chat failed to load:', error)
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <StyledModal
+        open={this.props.open}
+        onCancel={this.props.onClose}
+        onConfirm={() => window.location.reload()}
+        title="The chat could not be opened"
+        cancelText="Close"
+        confirmText="Reload"
+        size="sm"
+      >
+        <p className="text-ink-2">
+          Nomad may have been updated since this page was loaded. Reload the page to open the chat.
+        </p>
+      </StyledModal>
+    )
+  }
+}
 
 type NavItem = React.ComponentProps<typeof StyledSidebar>['items'][number]
 
@@ -48,10 +90,8 @@ export interface AppShellProps {
   /** The one-line footer, for pages without a sidebar. */
   footer?: boolean
   /**
-   * The page fills the space under the bar and never scrolls as a whole (Maps). Upstream's map
-   * page sizes itself to the viewport (h-screen, and 100vh inline in MapComponent), which would
-   * push the bottom of the map, attribution included, under the fold; those sizes are fitted to
-   * the space under the bar instead.
+   * The page fills the space under the bar and never scrolls as a whole (Maps): <main> gets a
+   * definite height, which the page's root takes with h-full.
    */
   fill?: boolean
 }
@@ -120,7 +160,7 @@ export default function AppShell({
       {/* The bar covers the top 57px of the page, so while it is there the document keeps 4rem
           clear under it whenever it scrolls something into view: the skip link's target, a Tab
           stop, an anchor, scrollIntoView. */}
-      <header className="sticky top-0 z-40 border-b border-line bg-surface [:root:has(&)]:scroll-pt-16">
+      <header className="sticky top-0 z-40 border-b border-line bg-surface print:hidden [:root:has(&)]:scroll-pt-16">
         <div className="flex h-14 items-center gap-1 px-2 sm:px-4">
           <button
             type="button"
@@ -188,9 +228,9 @@ export default function AppShell({
               <IconMoon className="size-5" stroke={1.75} aria-hidden="true" />
             )}
           </button>
-          {chatInstalled && pathname !== '/chat' && (
+          {chatInstalled && (
             <ChatButton
-              onPrefetch={loadChatModal}
+              onPrefetch={prefetchChatModal}
               onClick={() => {
                 setChatLoaded(true)
                 setChatOpen(true)
@@ -246,7 +286,7 @@ export default function AppShell({
           tabIndex={-1}
           className={clsx(
             'min-w-0 flex-1 focus:outline-none',
-            fill && "relative min-h-0 overflow-hidden *:h-full! [&_[style*='100vh']]:h-full!"
+            fill && 'relative min-h-0 overflow-hidden'
           )}
         >
           {nav ? (
@@ -261,9 +301,11 @@ export default function AppShell({
       </div>
 
       {chatLoaded && (
-        <Suspense fallback={null}>
-          <ChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
-        </Suspense>
+        <ChatBoundary open={chatOpen} onClose={() => setChatOpen(false)}>
+          <Suspense fallback={null}>
+            <ChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
+          </Suspense>
+        </ChatBoundary>
       )}
     </div>
   )

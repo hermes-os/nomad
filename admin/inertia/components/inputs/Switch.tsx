@@ -8,7 +8,11 @@ interface SwitchProps {
   /** Accessible name for a switch without a visible label, such as a row toggle in a table. */
   ariaLabel?: string
   description?: string
+  /** The switch is unavailable. */
   disabled?: boolean
+  /** A change is saving: the switch ignores clicks but keeps keyboard focus, which a natively
+   * disabled button would drop to <body>. */
+  busy?: boolean
   id?: string
   /** Renders a third, visually distinct "mixed" state (e.g. a collection
    * toggle whose member files aren't uniformly active/inactive) instead of
@@ -25,6 +29,7 @@ export default function Switch({
   ariaLabel,
   description,
   disabled = false,
+  busy = false,
   id,
   indeterminate = false,
 }: SwitchProps) {
@@ -65,23 +70,25 @@ export default function Switch({
           aria-checked={indeterminate ? 'mixed' : !!checked}
           aria-label={ariaLabel}
           aria-describedby={descriptionId}
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
           disabled={disabled}
-          onClick={() => !disabled && onChange(indeterminate ? true : !checked)}
+          onClick={() => !disabled && !busy && onChange(indeterminate ? true : !checked)}
           className={clsx(
             'group -m-2.5 inline-flex flex-shrink-0 rounded-full p-2.5 focus-visible:outline-none',
-            disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+            disabled ? 'cursor-not-allowed' : busy ? 'cursor-wait' : 'cursor-pointer'
           )}
         >
           <span
             className={clsx(
               'relative inline-flex h-6 w-11 rounded-full border-2',
-              'transition-colors duration-200 ease-in-out group-focus-visible:focus-ring',
+              'transition-[color,background-color,border-color] duration-200 ease-in-out group-focus-visible:focus-ring',
               state === 'mixed'
                 ? 'border-warning-fg bg-warning-fg'
                 : state === 'on'
                   ? 'border-accent-ink bg-accent-ink'
                   : 'border-line-strong bg-transparent',
-              disabled ? 'opacity-50' : ''
+              disabled || busy ? 'opacity-50' : ''
             )}
           >
             <span

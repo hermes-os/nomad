@@ -11,7 +11,7 @@ import StyledTable from '~/components/StyledTable'
 import SettingsLayout from '~/layouts/SettingsLayout'
 import { Head, router } from '@inertiajs/react'
 import { ListRemoteZimFilesResponse, RemoteZimFileEntry } from '../../../../types/zim'
-import { formatBytes } from '~/lib/util'
+import { extractFileName, formatBytes } from '~/lib/util'
 import StyledButton from '~/components/StyledButton'
 import { useModals } from '~/context/ModalContext'
 import StyledModal from '~/components/StyledModal'
@@ -156,7 +156,7 @@ export default function ZimRemoteExplorer() {
     staleTime: 1000 * 60 * 60,
   })
 
-  const { data, fetchNextPage, isFetching, isLoading } =
+  const { data, fetchNextPage, isFetching, isLoading, isError, isFetchNextPageError, refetch } =
     useInfiniteQuery<ListRemoteZimFilesResponse>({
       // `language` is part of the key, so changing it resets pagination rather than
       // appending a second language's pages onto the first one's.
@@ -172,9 +172,6 @@ export default function ZimRemoteExplorer() {
           query: query || undefined,
           language,
         })
-        if (!res) {
-          throw new Error('Failed to fetch remote ZIM files.')
-        }
         return res.data
       },
       initialPageParam: 0,
@@ -182,19 +179,23 @@ export default function ZimRemoteExplorer() {
       refetchOnWindowFocus: false,
       placeholderData: keepPreviousData,
       enabled: selectedSource === 'default',
+      // An unreachable catalogue is reported straight away (the notice above the list), not
+      // after three silent retries.
+      retry: false,
     })
+  // Nothing to list: the first page failed. When only a later page failed, the list stays so
+  // what was found can still be downloaded.
+  const catalogUnreachable = isError && !data
 
   const flatData = useMemo(() => {
     const mapped = data?.pages.flatMap((page) => page.items) || []
     const localNames = new Set(localFiles?.map((f) => f.name) ?? [])
-    return mapped.filter((item) => {
-      const isDownloading = downloads?.some((download) => {
-        const filename = item.download_url.split('/').pop()
-        return filename && download.filepath.endsWith(filename)
-      })
-      const isPresent = localNames.has(item.file_name)
-      return !isDownloading && !isPresent
-    })
+    // file_name is the name the server saves a book under, and a download's path ends in it.
+    // The link's last segment is not that name when the link is percent-encoded or presigned.
+    const downloadingNames = new Set(downloads?.map((d) => extractFileName(d.filepath)) ?? [])
+    return mapped.filter(
+      (item) => !downloadingNames.has(item.file_name) && !localNames.has(item.file_name)
+    )
   }, [data, downloads, localFiles])
   const hasMore = useMemo(() => data?.pages[data.pages.length - 1]?.has_more || false, [data])
 
@@ -226,12 +227,14 @@ export default function ZimRemoteExplorer() {
         // here caused the #731 deadlock when a heavily-saturated install returned an empty
         // page with has_more=true — removing it lets the existing on-mount/on-data effect
         // below drive bounded auto-fetch until hasMore flips false.
-        if (scrollHeight - scrollTop - clientHeight < 200 && !isFetching && hasMore) {
+        // !isError: after a failed page the user retries; fetching again on every render
+        // would hammer an unreachable catalogue.
+        if (scrollHeight - scrollTop - clientHeight < 200 && !isFetching && hasMore && !isError) {
           fetchNextPage()
         }
       }
     },
-    [fetchNextPage, isFetching, hasMore]
+    [fetchNextPage, isFetching, hasMore, isError]
   )
 
   //a check on mount and after a fetch to see if the table is already scrolled to the bottom and immediately needs to fetch more data
@@ -249,7 +252,9 @@ export default function ZimRemoteExplorer() {
       } else if (!lib) {
         // Saved library was deleted
         setSelectedSource('default')
-        localStorage.setItem('nomad:zim-library-source', 'default')
+        try {
+          localStorage.setItem('nomad:zim-library-source', 'default')
+        } catch {}
       }
     }
   }, [customLibraries, selectedSource])
@@ -265,7 +270,10 @@ export default function ZimRemoteExplorer() {
   }
 
   const handleSourceChange = (value: string) => {
-    localStorage.setItem('nomad:zim-library-source', value)
+    // Like the language: the choice applies even where it cannot be remembered.
+    try {
+      localStorage.setItem('nomad:zim-library-source', value)
+    } catch {}
     if (value === 'default') {
       setSelectedSource('default')
       setBrowseUrl(null)
@@ -357,23 +365,17 @@ export default function ZimRemoteExplorer() {
   }
 
   async function downloadCustomFile(file: { name: string; url: string; size_bytes: number | null }) {
-    try {
-      await api.downloadRemoteZimFile(file.url, {
-        title: file.name.replace(/\.zim$/, ''),
-        size_bytes: file.size_bytes ?? undefined,
-      })
-      addNotification({
-        message: `Started downloading "${file.name}"`,
-        type: 'success',
-      })
-      invalidateDownloads()
-    } catch (error) {
-      console.error('Error downloading file:', error)
-      addNotification({
-        message: 'Failed to start download.',
-        type: 'error',
-      })
-    }
+    const started = await api.downloadRemoteZimFile(file.url, {
+      title: file.name.replace(/\.zim$/, ''),
+      size_bytes: file.size_bytes ?? undefined,
+    })
+    // A failed request resolves to undefined once catchInternal has shown the error.
+    if (!started) return
+    addNotification({
+      message: `Started downloading "${file.name}"`,
+      type: 'success',
+    })
+    invalidateDownloads()
   }
 
   // Category/tier handlers
@@ -452,7 +454,9 @@ export default function ZimRemoteExplorer() {
 
   const refreshManifests = useMutation({
     mutationFn: () => api.refreshManifests(),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // A failed request resolves to undefined once catchInternal has shown the error.
+      if (!data) return
       addNotification({
         message: 'Successfully refreshed content collections.',
         type: 'success',
@@ -462,23 +466,27 @@ export default function ZimRemoteExplorer() {
     },
   })
 
-  // Custom library management
+  // Custom library management. A failed request resolves to undefined once api.ts has shown the
+  // error; the form and the selected source then stay as they are.
   const addLibraryMutation = useMutation({
     mutationFn: () => api.addCustomLibrary(newLibraryName.trim(), newLibraryUrl.trim()),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      if (!data) return
       addNotification({ message: 'Custom library added.', type: 'success' })
       queryClient.invalidateQueries({ queryKey: [CUSTOM_LIBRARIES_KEY] })
       setNewLibraryName('')
       setNewLibraryUrl('')
     },
-    onError: () => {
-      addNotification({ message: 'Failed to add custom library.', type: 'error' })
+    onError: (error) => {
+      // The server's reason for refusing the library, such as the limit of 10.
+      addNotification({ message: error.message, type: 'error' })
     },
   })
 
   const removeLibraryMutation = useMutation({
     mutationFn: (id: number) => api.removeCustomLibrary(id),
-    onSuccess: (_data, id) => {
+    onSuccess: (data, id) => {
+      if (!data) return
       addNotification({ message: 'Custom library removed.', type: 'success' })
       queryClient.invalidateQueries({ queryKey: [CUSTOM_LIBRARIES_KEY] })
       if (selectedSource === id) {
@@ -493,7 +501,7 @@ export default function ZimRemoteExplorer() {
 
   return (
     <SettingsLayout>
-      <Head title="Content Explorer | Nomad" />
+      <Head title="Content Explorer" />
       <div className="xl:pl-72 w-full">
         <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8">
           <div className="flex justify-between items-center">
@@ -644,7 +652,7 @@ export default function ZimRemoteExplorer() {
                     setQueryUI(e.target.value)
                     debouncedSetQuery(e.target.value)
                   }}
-                  className="w-1/3"
+                  className="w-full sm:w-1/3"
                   leftIcon={<IconSearch className="w-5 h-5 text-text-muted" />}
                 />
                 {/* Hidden entirely when the catalog list is unavailable (offline), rather
@@ -673,6 +681,24 @@ export default function ZimRemoteExplorer() {
                   </div>
                 )}
               </div>
+              {isError && (
+                <Alert
+                  title="The online Kiwix library could not be reached."
+                  message="Check this device's internet connection, then try again. Content already on this device is not affected."
+                  type="warning"
+                  variant="bordered"
+                  className="mt-4"
+                  buttonProps={{
+                    variant: 'secondary',
+                    children: 'Try again',
+                    icon: 'IconRefresh',
+                    loading: isFetching,
+                    // When a later page failed, ask for that page again: refetch() would first
+                    // reload every page the list already has.
+                    onClick: () => (isFetchNextPageError ? fetchNextPage() : refetch()),
+                  }}
+                />
+              )}
               <StyledTable<RemoteZimFileEntry & { actions?: any }>
                 data={flatData}
                 ref={tableParentRef}
@@ -817,7 +843,7 @@ export default function ZimRemoteExplorer() {
                     )
                   },
                 }}
-                className="overflow-y-auto h-[600px] w-full mt-4"
+                className={`overflow-y-auto h-[600px] w-full mt-4${catalogUnreachable ? ' hidden' : ''}`}
                 containerProps={{
                   onScroll: (e) => fetchOnBottomReached(e.currentTarget as HTMLDivElement),
                 }}

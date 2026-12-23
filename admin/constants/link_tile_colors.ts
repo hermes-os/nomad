@@ -52,11 +52,13 @@ export const LINK_TILE_COLORS = [
     marker: 'text-desert-red',
   },
   {
+    // desert-sand is the page canvas, so a sand tile and its swatch vanished into the page.
+    // tile-sand is a sand tone that stands off the canvas in both themes (tokens.css).
     id: 'sand',
-    swatch: 'bg-desert-sand',
+    swatch: 'bg-tile-sand',
     label: 'Sand',
-    border: 'border-desert-sand/70',
-    bg: 'bg-desert-sand/20',
+    border: 'border-tile-sand',
+    bg: 'bg-tile-sand/20',
     marker: 'text-desert-stone-dark',
   },
   {

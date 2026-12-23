@@ -4,6 +4,8 @@ import XHRUpload from '@uppy/xhr-upload'
 import '@uppy/core/css/style.min.css'
 import '@uppy/dashboard/css/style.min.css'
 import { useEffect, useRef, useState } from 'react'
+import { useThemeContext } from '~/providers/ThemeProvider'
+import '../file-uploader/index.css' // The app's Uppy overrides, shared with the KB uploader
 import { zimXhrUploadOptions, type ZimUploadResponse } from './upload_options'
 
 interface ZimUploaderProps {
@@ -12,6 +14,7 @@ interface ZimUploaderProps {
 }
 
 export default function ZimUploader({ onUploadComplete, existingFilenames }: ZimUploaderProps) {
+  const { theme } = useThemeContext()
   const existingFilenamesRef = useRef(existingFilenames)
   useEffect(() => {
     existingFilenamesRef.current = existingFilenames
@@ -80,6 +83,7 @@ export default function ZimUploader({ onUploadComplete, existingFilenames }: Zim
       uppy={uppy}
       width="100%"
       height={300}
+      theme={theme}
       note="ZIM files only. Large files (up to 20 GB) are supported. For best results, upload from the same machine or over a stable LAN connection. Larger files should be copied directly to the storage volume"
     />
   )

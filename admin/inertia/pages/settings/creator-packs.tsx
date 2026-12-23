@@ -21,9 +21,8 @@ export default function CreatorPacksPage() {
           {configured ? (
             <>
               <CreatorPacksSection allowUninstall />
-              <div className="mt-10">
-                <ActiveDownloads filetype="zim" withHeader />
-              </div>
+              {/* Nothing renders here while idle; the section's heading brings its own margin. */}
+              <ActiveDownloads filetype="zim" withHeader />
             </>
           ) : (
             <p className="text-text-muted mt-4">

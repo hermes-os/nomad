@@ -7,6 +7,7 @@ import StyledModal from '../StyledModal'
 import api from '~/lib/api'
 import { formatBytes } from '~/lib/util'
 import { useModals } from '~/context/ModalContext'
+import { useNotifications } from '~/context/NotificationContext'
 import { ChatImageAttachment, ChatMessage } from '../../../types/chat'
 import type { NomadInstalledModel } from '../../../types/ollama'
 import classNames from '~/lib/classNames'
@@ -18,6 +19,7 @@ import { abortActiveStream, clearStreamIfCurrent } from './stream_abort'
 import { finishReply } from './reply_state'
 import { modelNamesKey, readThinkingOverrides, thinkingStorageKey } from './thinking_overrides'
 import { useKnowledgeCollections } from './knowledge_collections'
+import { refusalToast } from '~/components/updates/save_settings'
 
 // Stable fallback for the models query without data. A fresh `[]` default on every
 // render would make every effect keyed on the list re-run forever while the backend
@@ -41,6 +43,7 @@ export default function Chat({
 }: ChatProps) {
   const queryClient = useQueryClient()
   const { openModal, closeAllModals } = useModals()
+  const { addNotification } = useNotifications()
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   // Bumped whenever the transcript is replaced rather than extended (a session opened
@@ -57,6 +60,9 @@ export default function Chat({
   const [pendingModelSwitch, setPendingModelSwitch] = useState<string | null>(null)
   const pageLoadNormalizedRef = useRef(false)
   const [isStreamingResponse, setIsStreamingResponse] = useState(false)
+  // True while the first message of a new chat waits for its session. Send counts as busy
+  // meanwhile, or a second message would start a second session without the first one.
+  const [isStartingSession, setIsStartingSession] = useState(false)
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
   const streamAbortRef = useRef<AbortController | null>(null)
 
@@ -116,7 +122,9 @@ export default function Chat({
   const ragEnabledMutation = useMutation({
     mutationFn: async (value: boolean) => await api.updateSetting('rag.enabled', value),
     // Flip the switch immediately rather than after the round-trip, and roll
-    // back if the write fails.
+    // back if the write fails. A refusal throws the server's reason; any other
+    // failure resolves after api.ts's own error toast, and the refetch in
+    // onSettled restores the switch.
     onMutate: async (value: boolean) => {
       await queryClient.cancelQueries({ queryKey: ['system-setting', 'rag.enabled'] })
       const previous = queryClient.getQueryData(['system-setting', 'rag.enabled'])
@@ -126,8 +134,12 @@ export default function Chat({
       })
       return { previous }
     },
-    onError: (_err, _value, context) => {
+    onError: (error, _value, context) => {
       queryClient.setQueryData(['system-setting', 'rag.enabled'], context?.previous)
+      addNotification({
+        type: 'error',
+        message: refusalToast('Could not change the Knowledge Base setting.', error.message),
+      })
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['system-setting', 'rag.enabled'] })
@@ -256,10 +268,12 @@ export default function Chat({
     }
   }, [installedModels, selectedModel, lastModelSetting])
 
-  // Persist model selection
+  // Persist model selection. A refusal only means the next chat starts on another model.
   useEffect(() => {
     if (selectedModel) {
-      api.updateSetting('chat.lastModel', selectedModel)
+      api.updateSetting('chat.lastModel', selectedModel).catch((error) => {
+        console.warn('Could not remember the chat model:', error)
+      })
     }
   }, [selectedModel])
 
@@ -412,11 +426,13 @@ export default function Chat({
       // Create a new session if none exists
       if (!sessionId) {
         let newSession: Awaited<ReturnType<typeof api.createChatSession>> | undefined
+        setIsStartingSession(true)
         try {
           newSession = await api.createChatSession('New Chat', selectedModel)
         } catch {
           newSession = undefined
         }
+        setIsStartingSession(false)
 
         if (!newSession) {
           // Previously a bare `return`: the message was never rendered and no error
@@ -628,127 +644,143 @@ export default function Chat({
         )}
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
           <KbPolicyPromptBanner />
-          <div className="px-3 sm:px-6 py-3 border-b border-border-subtle bg-surface-secondary flex flex-wrap items-center justify-between gap-2 min-h-[75px] flex-shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                className="rounded-lg p-1.5 hover:bg-surface-primary focus:outline-none focus:ring-2 focus:ring-desert-green md:hidden"
-                aria-label="Open conversation sidebar"
-                aria-controls="chat-sidebar"
-                aria-expanded={isMobileSidebarOpen}
-                onClick={() => setIsMobileSidebarOpen(true)}
-              >
-                <IconMenu2 className="h-6 w-6 text-text-muted" aria-hidden="true" />
-              </button>
-              <h2 className="text-lg font-semibold text-text-primary truncate">
-                {activeSession?.title || 'New Chat'}
-              </h2>
-            </div>
-            <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-              {remoteOllamaUrlSetting?.value && (
-                <span
-                  className={classNames(
-                    'text-xs rounded px-2 py-1 font-medium',
-                    remoteStatus?.connected === false
-                      ? 'text-red-700 bg-red-50 border border-red-200'
-                      : 'text-green-700 bg-green-50 border border-green-200'
-                  )}
+          {/* 75px tall on one row, level with the sidebar header. When the controls do not fit
+              beside the title they wrap under it, onto as many rows as they need, instead of
+              shrinking; the close button stays in the title row. */}
+          <div className="px-3 sm:px-6 py-[15px] border-b border-border-subtle bg-surface-secondary flex items-start gap-2 flex-shrink-0">
+            <div className="flex flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 min-h-11">
+                <button
+                  type="button"
+                  className="rounded-lg p-2.5 hover:bg-surface-primary focus-visible:focus-ring md:hidden"
+                  aria-label="Open conversation sidebar"
+                  aria-controls="chat-sidebar"
+                  aria-expanded={isMobileSidebarOpen}
+                  onClick={() => setIsMobileSidebarOpen(true)}
                 >
-                  {remoteStatus?.connected === false ? 'Remote Disconnected' : 'Remote Connected'}
-                </span>
-              )}
-              {ragEnabled && (
-                <div className="flex items-center gap-2">
-                  <label htmlFor="collection-select" className="text-sm text-text-secondary">
-                    Search in:
-                  </label>
-                  <select
-                    id="collection-select"
-                    value={collectionFilter}
-                    onChange={(e) => setCollectionFilter(e.target.value)}
-                    className="px-3 py-1.5 border border-border-default rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-desert-green focus:border-transparent bg-surface-primary"
+                  <IconMenu2 className="h-6 w-6 text-text-muted" aria-hidden="true" />
+                </button>
+                <h2 className="text-lg font-semibold text-text-primary truncate">
+                  {activeSession?.title || 'New Chat'}
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+                {remoteOllamaUrlSetting?.value && (
+                  <span
+                    className={classNames(
+                      'text-xs rounded px-2 py-1 font-medium',
+                      remoteStatus?.connected === false
+                        ? 'text-red-700 bg-red-50 border border-red-200'
+                        : 'text-green-700 bg-green-50 border border-green-200'
+                    )}
                   >
-                    <option value="">All</option>
-                    {knownCollections.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="flex items-center gap-2 min-w-0">
-                <label htmlFor="model-select" className="text-sm text-text-secondary">
-                  Model:
-                </label>
-                {isLoadingModels ? (
-                  <div className="text-sm text-text-muted">Loading models...</div>
-                ) : installedModels.length === 0 ? (
-                  <div className="text-sm text-red-600">No models installed</div>
-                ) : (
-                  <select
-                    id="model-select"
-                    value={pendingModelSwitch ?? selectedModel}
-                    onChange={(e) => handleUserSelectedModel(e.target.value)}
-                    className="min-w-0 max-w-44 sm:max-w-none px-2 sm:px-3 py-1.5 border border-border-default rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-desert-green focus:border-transparent bg-surface-primary"
-                  >
-                    {installedModels.map((model) => (
-                      <option key={model.name} value={model.name}>
-                        {model.name}
-                        {model.size > 0 ? ` (${formatBytes(model.size)})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                    {remoteStatus?.connected === false ? 'Remote Disconnected' : 'Remote Connected'}
+                  </span>
                 )}
-              </div>
-              <div className="flex items-center">
-                <span className="text-sm text-text-secondary select-none">Knowledge Base:</span>
-                <InfoTooltip
-                  position="bottom"
-                  align="right"
-                  text="When on, the assistant searches your knowledge base for relevant documents before answering. Turning this off is faster and lighter on hardware, which helps when your knowledge base is small or empty. This is the same setting as in AI Assistant settings."
-                />
-                <Switch
-                  id="chat-rag-toggle"
-                  checked={ragEnabled}
-                  onChange={(v) => ragEnabledMutation.mutate(v)}
-                />
-              </div>
-              {selectedModelSupportsThinking && (
+                {ragEnabled && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="collection-select"
+                      className="text-sm text-text-secondary whitespace-nowrap"
+                    >
+                      Search in:
+                    </label>
+                    <select
+                      id="collection-select"
+                      value={collectionFilter}
+                      onChange={(e) => setCollectionFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-line-strong rounded-lg text-sm focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring bg-surface-primary"
+                    >
+                      <option value="">All</option>
+                      {knownCollections.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="flex items-center gap-2 min-w-0">
+                  <label htmlFor="model-select" className="text-sm text-text-secondary">
+                    Model:
+                  </label>
+                  {isLoadingModels ? (
+                    <div className="text-sm text-text-muted">Loading models...</div>
+                  ) : installedModels.length === 0 ? (
+                    <div className="text-sm text-red-600">No models installed</div>
+                  ) : (
+                    <select
+                      id="model-select"
+                      value={pendingModelSwitch ?? selectedModel}
+                      onChange={(e) => handleUserSelectedModel(e.target.value)}
+                      className="min-w-28 max-w-full px-2 sm:px-3 py-1.5 border border-line-strong rounded-lg text-sm focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring bg-surface-primary"
+                    >
+                      {installedModels.map((model) => (
+                        <option key={model.name} value={model.name}>
+                          {model.name}
+                          {model.size > 0 ? ` (${formatBytes(model.size)})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <div className="flex items-center">
-                  <span className="text-sm text-text-secondary select-none">Thinking:</span>
+                  <span className="text-sm text-text-secondary select-none whitespace-nowrap">
+                    Knowledge Base:
+                  </span>
                   <InfoTooltip
                     position="bottom"
                     align="right"
-                    text="When on, this model works through its reasoning before answering. Slower, but often better on tricky questions. Your choice is remembered for this model; the default for other models is set in AI Assistant settings."
+                    text="When on, the assistant searches your knowledge base for relevant documents before answering. Turning this off is faster and lighter on hardware, which helps when your knowledge base is small or empty. This is the same setting as in AI Assistant settings."
                   />
                   <Switch
-                    id="chat-thinking-toggle"
-                    checked={effectiveThinking(selectedModel)}
-                    onChange={(v) => setModelThinking(selectedModel, v)}
+                    id="chat-rag-toggle"
+                    ariaLabel="Knowledge Base"
+                    checked={ragEnabled}
+                    onChange={(v) => ragEnabledMutation.mutate(v)}
                   />
                 </div>
-              )}
-              {isInModal && (
-                <button
-                  type="button"
-                  aria-label="Close chat"
-                  onClick={() => {
-                    if (onClose) {
-                      onClose()
-                    }
-                  }}
-                  className="rounded-lg hover:bg-surface-secondary transition-colors"
-                >
-                  <IconX className="h-6 w-6 text-text-muted" aria-hidden="true" />
-                </button>
-              )}
+                {selectedModelSupportsThinking && (
+                  <div className="flex items-center">
+                    <span className="text-sm text-text-secondary select-none whitespace-nowrap">
+                      Thinking:
+                    </span>
+                    <InfoTooltip
+                      position="bottom"
+                      align="right"
+                      text="When on, this model works through its reasoning before answering. Slower, but often better on tricky questions. Your choice is remembered for this model; the default for other models is set in AI Assistant settings."
+                    />
+                    <Switch
+                      id="chat-thinking-toggle"
+                      ariaLabel="Thinking"
+                      checked={effectiveThinking(selectedModel)}
+                      onChange={(v) => setModelThinking(selectedModel, v)}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
+            {isInModal && (
+              <button
+                type="button"
+                aria-label="Close chat"
+                onClick={() => {
+                  if (onClose) {
+                    onClose()
+                  }
+                }}
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-primary transition-[color,background-color] focus-visible:focus-ring"
+              >
+                <IconX className="h-6 w-6 text-text-muted" aria-hidden="true" />
+              </button>
+            )}
           </div>
           <ChatInterface
             messages={messages}
             transcriptKey={transcriptKey}
             onSendMessage={handleSendMessage}
             visionCapability={selectedModelVisionCapability}
-            isLoading={isStreamingResponse || chatMutation.isPending}
+            isLoading={isStreamingResponse || chatMutation.isPending || isStartingSession}
             chatSuggestions={chatSuggestions}
             chatSuggestionsEnabled={suggestionsEnabled}
             chatSuggestionsLoading={chatSuggestionsLoading}

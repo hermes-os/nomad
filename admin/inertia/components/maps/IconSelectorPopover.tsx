@@ -36,7 +36,7 @@ export default function IconSelectorPopover({
               onSelect(name)
               onClose()
             }}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded transition-colors hover:bg-surface-secondary ${
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded transition-[color,background-color] hover:bg-surface-secondary focus-visible:focus-ring ${
               selectedIcon === name ? 'bg-desert-green text-white' : 'text-text-secondary'
             }`}
           >
@@ -49,7 +49,7 @@ export default function IconSelectorPopover({
         <button
           type="button"
           onClick={onClose}
-          className="rounded bg-[#424420] px-2 py-1 text-xs text-white hover:bg-[#525530]"
+          className="rounded bg-[#424420] px-2 py-1 text-xs text-white hover:bg-[#525530] focus-visible:focus-ring"
         >
           Close
         </button>

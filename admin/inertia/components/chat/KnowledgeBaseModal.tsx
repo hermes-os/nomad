@@ -72,9 +72,10 @@ function renderSortHeader(
       ? IconSortAscending
       : IconSortDescending
   return (
+    // 44px tall over a 20px line; the negative margin keeps the header row height.
     <button
       type="button"
-      className="inline-flex items-center gap-1 text-left hover:text-text-primary transition-colors"
+      className="-my-3 inline-flex min-h-11 items-center gap-1 rounded-sm text-left hover:text-text-primary transition-[color,background-color] focus-visible:focus-ring"
       onClick={() => {
         if (!active) {
           setSort({ key, direction: 'asc' })
@@ -261,10 +262,14 @@ export default function KnowledgeBaseModal({
   const ingestPolicy: 'Always' | 'Manual' =
     ingestPolicySetting?.value === 'Manual' ? 'Manual' : 'Always'
 
+  // A failed request resolves undefined after api.ts has shown its error toast (a refusal that
+  // updateSetting throws reaches onError instead), so each onSuccess below returns early
+  // without data rather than report a success.
   const updateIngestPolicyMutation = useMutation({
     mutationFn: (policy: 'Always' | 'Manual') =>
       api.updateSetting('rag.defaultIngestPolicy', policy),
-    onSuccess: (_data, policy) => {
+    onSuccess: (data, policy) => {
+      if (!data) return
       queryClient.invalidateQueries({ queryKey: ['ingestPolicy'] })
       addNotification({
         type: 'success',
@@ -290,6 +295,7 @@ export default function KnowledgeBaseModal({
     mutationFn: ({ source, collection }: { source: string; collection: string }) =>
       api.updateFileCollection(source, collection || null),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({ type: 'success', message: data?.message || 'Collection updated.' })
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
       queryClient.invalidateQueries({ queryKey: [KB_COLLECTIONS_KEY] })
@@ -303,6 +309,7 @@ export default function KnowledgeBaseModal({
     mutationFn: ({ source, active }: { source: string; active: boolean }) =>
       api.setFileActive(source, active),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({ type: 'success', message: data?.message || 'Active state updated.' })
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
     },
@@ -318,6 +325,7 @@ export default function KnowledgeBaseModal({
     mutationFn: ({ collection, active }: { collection: string | null; active: boolean }) =>
       api.setKnowledgeCollectionActive(collection, active),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({
         type: 'success',
         message: data?.message || 'Collection active state updated.',
@@ -334,9 +342,10 @@ export default function KnowledgeBaseModal({
 
   const deleteMutation = useMutation({
     mutationFn: (source: string) => api.deleteRAGFile(source),
-    onSuccess: () => {
-      addNotification({ type: 'success', message: 'File removed from knowledge base.' })
+    onSuccess: (data) => {
       setConfirmDeleteSource(null)
+      if (!data) return
+      addNotification({ type: 'success', message: 'File removed from knowledge base.' })
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
     },
     onError: (error: any) => {
@@ -349,11 +358,12 @@ export default function KnowledgeBaseModal({
     mutationFn: ({ source, force }: { source: string; force: boolean }) =>
       api.embedSingleRAGFile(source, force),
     onSuccess: (data) => {
+      setConfirmReembed(null)
+      if (!data) return
       addNotification({
         type: 'success',
         message: data?.message || 'File queued for embedding.',
       })
-      setConfirmReembed(null)
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
       queryClient.invalidateQueries({ queryKey: ['embed-jobs'] })
       queryClient.invalidateQueries({ queryKey: ['kbFileWarnings'] })
@@ -367,6 +377,7 @@ export default function KnowledgeBaseModal({
   const cleanupFailedMutation = useMutation({
     mutationFn: () => api.cleanupFailedEmbedJobs(),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({ type: 'success', message: data?.message || 'Failed jobs cleaned up.' })
       queryClient.invalidateQueries({ queryKey: ['failedEmbedJobs'] })
     },
@@ -378,6 +389,7 @@ export default function KnowledgeBaseModal({
   const cancelAllMutation = useMutation({
     mutationFn: () => api.cancelAllEmbedJobs(),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({
         type: 'success',
         message: data?.message || 'All embedding jobs cancelled.',
@@ -394,7 +406,13 @@ export default function KnowledgeBaseModal({
 
   const startQdrantMutation = useMutation({
     mutationFn: () => api.affectService(SERVICE_NAMES.QDRANT, 'start'),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // affectService answers { success: false } with the reason for a refused start, and
+      // undefined, without a toast of its own, for any other failure.
+      if (!data?.success) {
+        addNotification({ type: 'error', message: data?.message || 'Failed to start Qdrant.' })
+        return
+      }
       setIsStartingQdrant(true)
       queryClient.invalidateQueries({ queryKey: ['qdrantHealth'] })
     },
@@ -406,6 +424,7 @@ export default function KnowledgeBaseModal({
   const syncMutation = useMutation({
     mutationFn: () => api.syncRAGStorage(),
     onSuccess: (data) => {
+      if (!data) return
       addNotification({
         type: 'success',
         message:
@@ -424,14 +443,15 @@ export default function KnowledgeBaseModal({
   const reembedMutation = useMutation({
     mutationFn: () => api.reembedAllRAG(),
     onSuccess: (data) => {
+      setBulkMode(null)
+      setResetTyped('')
+      if (!data) return
       addNotification({
-        type: data?.success ? 'success' : 'error',
-        message: data?.message || 'Re-embed completed.',
+        type: data.success ? 'success' : 'error',
+        message: data.message || 'Re-embed completed.',
       })
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
       queryClient.invalidateQueries({ queryKey: ['embed-jobs'] })
-      setBulkMode(null)
-      setResetTyped('')
     },
     onError: () => {
       addNotification({ type: 'error', message: 'Failed to re-embed knowledge base.' })
@@ -442,14 +462,15 @@ export default function KnowledgeBaseModal({
   const resetMutation = useMutation({
     mutationFn: () => api.resetAndRebuildRAG(),
     onSuccess: (data) => {
+      setBulkMode(null)
+      setResetTyped('')
+      if (!data) return
       addNotification({
-        type: data?.success ? 'success' : 'error',
-        message: data?.message || 'Reset complete.',
+        type: data.success ? 'success' : 'error',
+        message: data.message || 'Reset complete.',
       })
       queryClient.invalidateQueries({ queryKey: ['storedFiles'] })
       queryClient.invalidateQueries({ queryKey: ['embed-jobs'] })
-      setBulkMode(null)
-      setResetTyped('')
     },
     onError: () => {
       addNotification({ type: 'error', message: 'Failed to reset knowledge base.' })
@@ -467,8 +488,9 @@ export default function KnowledgeBaseModal({
 
     for (const file of files) {
       try {
-        await uploadMutation.mutateAsync(file)
-        successCount++
+        // Undefined when the upload failed; api.ts has shown that error too.
+        if (await uploadMutation.mutateAsync(file)) successCount++
+        else failedNames.push(file.name)
       } catch (error: any) {
         failedNames.push(file.name)
       }
@@ -562,10 +584,12 @@ export default function KnowledgeBaseModal({
         <div className="flex items-center justify-between p-6 border-b border-border-subtle shrink-0">
           <h2 className="text-2xl font-semibold text-text-primary">Knowledge Base</h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 hover:bg-surface-secondary rounded-lg transition-colors"
+            aria-label="Close"
+            className="p-2.5 hover:bg-surface-secondary rounded-lg transition-[color,background-color] focus-visible:focus-ring"
           >
-            <IconX className="h-6 w-6 text-text-muted" />
+            <IconX className="h-6 w-6 text-text-muted" aria-hidden="true" />
           </button>
         </div>
         <div className="overflow-y-auto flex-1 p-6">
@@ -687,23 +711,29 @@ export default function KnowledgeBaseModal({
               <div
                 role="radiogroup"
                 aria-label="Ingest policy"
-                className="inline-flex rounded-md overflow-hidden border border-border-subtle"
+                className="inline-flex rounded-md border border-border-subtle"
               >
                 {(['Always', 'Manual'] as const).map((option) => {
                   const isActive = ingestPolicy === option
+                  // Not disabled while saving: a disabled button drops keyboard focus to <body>.
+                  const isSaving = updateIngestPolicyMutation.isPending
                   return (
                     <button
                       key={option}
                       type="button"
                       role="radio"
                       aria-checked={isActive}
-                      onClick={() => !isActive && updateIngestPolicyMutation.mutate(option)}
-                      disabled={updateIngestPolicyMutation.isPending}
-                      className={`px-4 py-2 text-sm font-medium transition-colors ${
+                      aria-disabled={isSaving || undefined}
+                      onClick={() =>
+                        !isActive && !isSaving && updateIngestPolicyMutation.mutate(option)
+                      }
+                      // Rounded ends instead of overflow-hidden on the group, which would clip
+                      // the focus ring.
+                      className={`px-4 py-2 text-sm font-medium transition-[color,background-color] first:rounded-l-[5px] last:rounded-r-[5px] focus-visible:relative focus-visible:z-10 focus-visible:focus-ring ${
                         isActive
                           ? 'bg-desert-green text-white'
-                          : 'bg-surface-primary text-text-secondary hover:bg-surface-tertiary'
-                      } ${updateIngestPolicyMutation.isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                          : 'bg-surface-primary text-text-secondary hover:bg-surface-2'
+                      } ${isSaving ? 'cursor-wait' : 'cursor-pointer'}`}
                     >
                       {option}
                     </button>
@@ -752,7 +782,7 @@ export default function KnowledgeBaseModal({
                   <select
                     value={collectionFilter}
                     onChange={(e) => setCollectionFilter(e.target.value)}
-                    className="rounded border border-border-subtle bg-surface-primary px-3 py-2 text-text-primary"
+                    className="rounded border border-line-strong bg-surface-primary px-3 py-2 text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
                   >
                     <option value="All">All</option>
                     {knownCollections.map((c) => (
@@ -829,7 +859,7 @@ export default function KnowledgeBaseModal({
                       return (
                         <button
                           type="button"
-                          className="inline-flex items-center gap-1.5 font-semibold text-text-primary hover:text-desert-green transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-sm font-semibold text-text-primary hover:text-desert-green transition-[color] focus-visible:focus-ring"
                           onClick={() => toggleCollectionExpanded(key)}
                           aria-expanded={expanded}
                         >
@@ -953,6 +983,7 @@ export default function KnowledgeBaseModal({
                         toggleCollectionActiveMutation.variables?.collection === record.collection
                       return (
                         <Switch
+                          ariaLabel={`Active: all files in ${record.collection ?? 'Uncategorized'}`}
                           checked={record.collectionActiveState === 'all-active'}
                           indeterminate={record.collectionActiveState === 'mixed'}
                           onChange={(val) =>
@@ -961,7 +992,7 @@ export default function KnowledgeBaseModal({
                               active: val,
                             })
                           }
-                          disabled={isSaving}
+                          busy={isSaving}
                         />
                       )
                     }
@@ -970,11 +1001,12 @@ export default function KnowledgeBaseModal({
                       toggleActiveMutation.variables?.source === record.source
                     return (
                       <Switch
+                        ariaLabel={`Active: ${record.displayName}`}
                         checked={record.active}
                         onChange={(val) =>
                           toggleActiveMutation.mutate({ source: record.source, active: val })
                         }
-                        disabled={isSaving}
+                        busy={isSaving}
                       />
                     )
                   },
@@ -1126,7 +1158,7 @@ export default function KnowledgeBaseModal({
           onConfirm={() => reembedMutation.mutate()}
           onCancel={() => setBulkMode(null)}
         >
-          <div className="text-text-primary text-sm space-y-3 text-left">
+          <div className="text-text-primary text-sm space-y-3">
             <p>
               This will re-process every document currently in your knowledge base — about
               <strong>
@@ -1186,7 +1218,7 @@ export default function KnowledgeBaseModal({
             setResetTyped('')
           }}
         >
-          <div className="text-text-primary text-sm space-y-3 text-left">
+          <div className="text-text-primary text-sm space-y-3">
             <p>
               This will <strong>permanently delete every point</strong> in the
               <code> nomad_knowledge_base </code>Qdrant collection and rebuild from the
@@ -1262,7 +1294,7 @@ export default function KnowledgeBaseModal({
           onConfirm={() => embedMutation.mutate({ source: confirmReembed.source, force: true })}
           onCancel={() => setConfirmReembed(null)}
         >
-          <div className="text-text-primary text-sm space-y-3 text-left">
+          <div className="text-text-primary text-sm space-y-3">
             <p>
               This will delete the existing embeddings for{' '}
               <strong>{confirmReembed.displayName}</strong> and queue a fresh embedding job. The
@@ -1322,9 +1354,9 @@ function FileViewerModal({ source, onClose }: { source: string; onClose: () => v
       onClose={onClose}
       onCancel={onClose}
       cancelText="Close"
-      large
+      size="xl"
     >
-      <div className="text-left text-sm">
+      <div className="text-sm">
         {isLoading && <div className="text-text-secondary">Loading…</div>}
         {showError && (
           <div className="text-amber-700 dark:text-amber-300">
@@ -1332,7 +1364,13 @@ function FileViewerModal({ source, onClose }: { source: string; onClose: () => v
           </div>
         )}
         {data && (
-          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded border border-border-subtle bg-surface-secondary p-3 font-mono text-xs text-text-primary">
+          // Focusable so the keyboard can scroll it.
+          <pre
+            tabIndex={0}
+            role="region"
+            aria-label={`Contents of ${title}`}
+            className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded border border-border-subtle bg-surface-secondary p-3 font-mono text-xs text-text-primary focus-visible:focus-ring"
+          >
             {data.content}
           </pre>
         )}

@@ -79,13 +79,13 @@ export default function WhatsNewBanner() {
         }}
       >
         {highlights ? (
-          <ul className="mt-1 list-disc list-inside space-y-1 text-white text-opacity-90 text-sm leading-relaxed">
+          <ul className="mt-1 list-disc list-inside space-y-1 text-on-accent text-sm leading-relaxed">
             {highlights.map((highlight) => (
               <li key={highlight}>{highlight}</li>
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-white text-opacity-90 text-sm leading-relaxed">
+          <p className="mt-1 text-on-accent text-sm leading-relaxed">
             {/* No stored line also means a fresh install, so only claim an update when one is known. */}
             {lastSeenLine
               ? `Nomad has been updated from v${lastSeenLine}. The release notes list everything that changed.`

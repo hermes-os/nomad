@@ -194,7 +194,7 @@ export default function MarkerPanel({
             onSelect(marker.id)
             onFlyTo(marker.longitude, marker.latitude)
           }}
-          className="min-w-0 flex-1 text-left"
+          className="min-w-0 flex-1 rounded-sm text-left focus-visible:focus-ring"
           title={marker.name}
         >
           <p className="truncate text-sm font-medium text-text-primary">{marker.name}</p>
@@ -206,7 +206,7 @@ export default function MarkerPanel({
             event.stopPropagation()
             onToggleVisibility(marker.id, !marker.visible)
           }}
-          className="shrink-0 rounded p-1 text-text-muted transition-colors hover:bg-surface-secondary hover:text-text-primary"
+          className="shrink-0 rounded p-1 text-text-muted transition-[color,background-color] hover:bg-surface-secondary hover:text-text-primary focus-visible:focus-ring"
           title={marker.visible ? 'Hide pin' : 'Show pin'}
           aria-label={marker.visible ? 'Hide pin' : 'Show pin'}
         >
@@ -221,7 +221,7 @@ export default function MarkerPanel({
                 onDelete(marker.id)
                 setPendingDeleteId(null)
               }}
-              className="rounded bg-desert-red px-1.5 py-0.5 text-[11px] font-medium text-white transition-colors hover:brightness-110"
+              className="min-h-6 rounded bg-desert-red px-1.5 py-0.5 text-[11px] font-medium text-white transition-[color,background-color] hover:brightness-110 focus-visible:focus-ring"
             >
               Delete
             </button>
@@ -229,7 +229,7 @@ export default function MarkerPanel({
             <button
               type="button"
               onClick={() => setPendingDeleteId(null)}
-              className="rounded border border-border-default px-1.5 py-0.5 text-[11px] text-text-secondary transition-colors hover:bg-surface-secondary"
+              className="min-h-6 rounded border border-border-default px-1.5 py-0.5 text-[11px] text-text-secondary transition-[color,background-color] hover:bg-surface-secondary focus-visible:focus-ring"
             >
               Cancel
             </button>
@@ -245,10 +245,12 @@ export default function MarkerPanel({
               onSelect(marker.id)
               onFlyTo(marker.longitude, marker.latitude)
             }}
-            className="shrink-0 rounded p-1 text-text-muted opacity-0 transition-all hover:bg-surface-secondary hover:text-desert-red group-hover:opacity-100"
+            // Shown on row hover, and whenever it has keyboard focus.
+            className="shrink-0 rounded p-1 text-text-muted opacity-0 transition-[color,background-color,opacity] hover:bg-surface-secondary hover:text-desert-red group-hover:opacity-100 focus-visible:opacity-100 focus-visible:focus-ring"
             title="Delete pin"
+            aria-label="Delete pin"
           >
-            <IconTrash size={14} />
+            <IconTrash size={14} aria-hidden="true" />
           </button>
         )}
       </li>
@@ -260,7 +262,7 @@ export default function MarkerPanel({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="absolute left-4 top-[72px] z-40 flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-primary/95 px-3 py-2 shadow-lg backdrop-blur-sm transition-colors hover:bg-surface-secondary"
+        className="absolute left-4 top-2.5 z-40 flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-primary/95 px-3 py-2 shadow-lg backdrop-blur-sm transition-[color,background-color] hover:bg-surface-secondary focus-visible:focus-ring"
         title="Show saved locations"
       >
         <IconMapPin size={18} className="text-desert-orange" />
@@ -275,8 +277,10 @@ export default function MarkerPanel({
     )
   }
 
+  // The page's map area is the containing block, so the open panel ends 10px above its
+  // bottom edge whatever sits above the map; only the pin list shrinks and scrolls.
   return (
-    <div className="absolute left-4 top-[72px] z-40 w-72 rounded-lg border border-border-subtle bg-surface-primary/95 shadow-lg backdrop-blur-sm">
+    <div className="absolute left-4 top-2.5 z-40 flex max-h-[calc(100%-1.25rem)] w-72 flex-col rounded-lg border border-border-subtle bg-surface-primary/95 shadow-lg backdrop-blur-sm">
       {/* The whole title bar closes the panel, mirroring the "Pins" button that
           opens it -- clicking the title to open but having to find the X to
           close is the kind of asymmetry that makes a panel feel fiddly. The X
@@ -292,7 +296,7 @@ export default function MarkerPanel({
           }
         }}
         title="Close panel"
-        className="flex cursor-pointer items-center justify-between border-b border-border-subtle px-3 py-2.5 transition-colors hover:bg-surface-secondary"
+        className="flex cursor-pointer items-center justify-between rounded-t-lg border-b border-border-subtle px-3 py-2.5 transition-[color,background-color] hover:bg-surface-secondary focus-visible:focus-ring"
       >
         <div className="flex items-center gap-2">
           <IconMapPin size={18} className="text-desert-orange" />
@@ -318,16 +322,18 @@ export default function MarkerPanel({
         <input
           type="search"
           placeholder="Search pins..."
+          aria-label="Search pins"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="block w-full rounded border border-border-default bg-surface-primary px-2 py-1 text-sm text-text-primary placeholder:text-text-muted focus:border-desert-green focus:outline-none"
+          className="block w-full rounded border border-line-strong bg-surface-primary px-2 py-1 text-sm text-text-primary placeholder:text-text-muted focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
         />
 
         <div className="flex gap-2">
           <select
             value={sortField}
             onChange={(e) => setSortField(e.target.value as SortField)}
-            className="flex-1 rounded border border-border-default bg-surface-primary px-2 py-1 text-xs text-text-primary focus:border-desert-green focus:outline-none"
+            aria-label="Sort pins by"
+            className="min-h-11 flex-1 rounded border border-line-strong bg-surface-primary px-2 py-1 text-xs text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:min-h-8"
           >
             <option value="name">Sort by name</option>
             <option value="color">Sort by hue</option>
@@ -338,7 +344,7 @@ export default function MarkerPanel({
           <button
             type="button"
             onClick={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-            className="rounded border border-border-default px-2 py-1 text-xs text-text-secondary transition-colors hover:bg-surface-secondary"
+            className="min-h-11 rounded border border-border-default px-2 py-1 text-xs text-text-secondary transition-[color,background-color] hover:bg-surface-secondary focus-visible:focus-ring sm:min-h-8"
           >
             {sortDirectionLabel}
           </button>
@@ -351,14 +357,14 @@ export default function MarkerPanel({
           <button
             type="button"
             onClick={() => setAllMarkerVisibility(!allFilteredMarkersVisible)}
-            className="w-full rounded bg-[#424420] px-2 py-1 text-xs text-white transition-colors hover:bg-[#525530]"
+            className="w-full rounded bg-[#424420] px-2 py-1 text-xs text-white transition-[color,background-color] hover:bg-[#525530] focus-visible:focus-ring"
           >
             {allFilteredMarkersVisible ? 'Hide all' : 'Show all'}
           </button>
         )}
       </div>
 
-      <div className="max-h-[calc(100vh-244px)] overflow-y-auto">
+      <div className="min-h-0 overflow-y-auto">
         {markers.length === 0 ? (
           <div className="px-3 py-6 text-center">
             <IconMapPinFilled size={24} className="mx-auto mb-2 text-text-muted" />

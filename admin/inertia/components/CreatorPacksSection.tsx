@@ -43,7 +43,8 @@ const CreatorPacksSection: React.FC<CreatorPacksSectionProps> = ({ allowUninstal
     if (!packToInstall) return
     setInstalling(true)
     try {
-      await api.installCreatorPack(packToInstall.id)
+      // Undefined when the request failed; api.ts has already shown the error.
+      if (!(await api.installCreatorPack(packToInstall.id))) return
       addNotification({ message: `Started installing "${packToInstall.name}"`, type: 'success' })
       invalidateCreatorPacks()
       invalidateDownloads()
@@ -60,7 +61,8 @@ const CreatorPacksSection: React.FC<CreatorPacksSectionProps> = ({ allowUninstal
     if (!packToUninstall) return
     setUninstalling(true)
     try {
-      await api.uninstallCreatorPack(packToUninstall.id)
+      // Undefined when the request failed; api.ts has already shown the error.
+      if (!(await api.uninstallCreatorPack(packToUninstall.id))) return
       addNotification({ message: `Uninstalled "${packToUninstall.name}"`, type: 'success' })
       invalidateCreatorPacks()
       invalidateDownloads()

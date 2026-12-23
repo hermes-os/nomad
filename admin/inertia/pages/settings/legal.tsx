@@ -19,9 +19,15 @@ import SettingsLayout from '~/layouts/SettingsLayout'
  * - MapService: protomaps builds and extracts, the upstream maps repository.
  * - DockerService, the updater sidecar, CreatorPackService: downloads and pulls.
  * - BenchmarkService: the sysbench image, the benchmark model, the leaderboard.
- * - RagService (tesseract.js): OCR data. install/nomad-translate: Translate.
- * - OpenApiController: the Scalar API Reference page, which the browser loads.
- * - install/management_compose.yaml: the Dozzle container (usage beacon, release check).
+ * - RagService: the embedding model pull and, through tesseract.js, OCR data (kept in
+ *   storage/ocr). install/nomad-translate: Translate.
+ * - OpenApiController: no row. The API Reference page loads nothing from other hosts, because
+ *   Scalar's default fonts, Ask AI, Generate MCP and developer tools are turned off there.
+ * - install/management_compose.yaml and the updaters: the Dozzle container. Its usage beacon and
+ *   automatic release check are off where compose.yml has the two settings (new installations,
+ *   and hosts whose updaters added them); then it fetches its release list and DuckDB only on
+ *   request. An update does not refresh the updaters a host already has, so the row and the note
+ *   also cover a host where both are still on.
  */
 const NETWORK_CALLS: { purpose: string; hosts: string; when: string; sent: string }[] = [
   {
@@ -63,7 +69,7 @@ const NETWORK_CALLS: { purpose: string; hosts: string; when: string; sent: strin
   {
     purpose: 'Downloads',
     hosts: 'download.kiwix.org and its mirrors, github.com, api.fda.gov and download.open.fda.gov, Docker Hub, ghcr.io, the Ollama model registry, any address you enter yourself, and the Creator Packs server on builds that carry a Creator Packs key',
-    when: 'When you install, update or download something, when you run a benchmark (it pulls its test image and, for the AI test, a model), and inside your update window when automatic updates are on.',
+    when: 'When you install, update or download something, when a file is added to the Knowledge Base and its embedding model (nomic-embed-text) is not installed yet, when you run a benchmark (it pulls its test image and, for the AI test, a model), and inside your update window when automatic updates are on.',
     sent: 'The request for the file being downloaded.',
   },
   {
@@ -93,27 +99,22 @@ const NETWORK_CALLS: { purpose: string; hosts: string; when: string; sent: strin
   {
     purpose: 'OCR language data',
     hosts: 'cdn.jsdelivr.net',
-    when: 'The first time an image or a scanned PDF is added to the Knowledge Base after Nomad is installed or updated.',
+    when: 'When an image or a scanned PDF is added to the Knowledge Base and the OCR data is not in Nomad\u2019s storage folder yet. It is kept there, so it is fetched once, not after every update.',
     sent: 'A plain request for the English OCR data file.',
   },
   {
-    purpose: 'API Reference page',
-    hosts: 'fonts.scalar.com, api.scalar.com',
-    when: 'When you open Settings > API Reference. Your browser makes these requests, not the Nomad server.',
-    sent: 'Plain requests for the page\u2019s fonts and for the public API directory of Scalar, the page\u2019s viewer.',
-  },
-  {
     purpose: 'Log viewer (Dozzle)',
-    hosts: 'b.dozzle.dev, api.github.com (Dozzle\u2019s release list)',
-    when: 'When Dozzle, the log viewer behind Service Logs & Metrics, starts, and each time you open Service Logs & Metrics. The note below says how to turn both off.',
-    sent: 'A usage beacon: Dozzle\u2019s version and settings, the Docker version, an ID that identifies this Docker installation, host and running-container counts, and your browser\u2019s user agent. No logs or container names. The release check is a plain request.',
+    hosts:
+      'b.dozzle.dev (only while the usage beacon is on), api.github.com (Dozzle\u2019s release list), cdn.jsdelivr.net, extensions.duckdb.org',
+    when: 'Only when you ask, in Service Logs & Metrics: opening Dozzle\u2019s announcements menu makes Dozzle fetch its release list, and opening SQL Analytics for a container makes your browser load the DuckDB query engine and its JSON extension. That holds while Dozzle\u2019s usage beacon and automatic release check are off, as on new installations. An installation set up before these settings shipped keeps both on after an update until /opt/nomad/compose.yml has them; while they are on, Dozzle also sends the beacon when it starts, and the beacon and a release check each time you open Service Logs & Metrics. The note below says how to check.',
+    sent: 'Plain requests for the release list and the query engine\u2019s files. While the beacon is on, also the usage data listed in the note below. No logs or container names.',
   },
 ]
 
 export default function LegalPage() {
   return (
     <SettingsLayout>
-      <Head title="Legal Notices | Nomad" />
+      <Head title="Legal Notices" />
       <div className="xl:pl-72 w-full">
         <main className="px-4 sm:px-6 lg:px-12 py-6 lg:py-8 max-w-4xl">
           <h1 className="text-2xl font-semibold tracking-[-0.01em] text-ink mb-8">Legal Notices</h1>
@@ -177,6 +178,19 @@ export default function LegalPage() {
                 <br />
                 <a href="https://github.com/qdrant/qdrant" target="_blank" rel="noopener noreferrer" className="text-link underline underline-offset-2 hover:text-ink">https://github.com/qdrant/qdrant</a>
               </li>
+              <li>
+                <strong>IBM Plex Sans and IBM Plex Mono</strong> - Typefaces by IBM, bundled with
+                Nomad&apos;s interface (SIL Open Font License 1.1)
+                <br />
+                <a
+                  href="https://github.com/IBM/plex/blob/master/LICENSE.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-link underline underline-offset-2 hover:text-ink [overflow-wrap:anywhere]"
+                >
+                  https://github.com/IBM/plex/blob/master/LICENSE.txt
+                </a>
+              </li>
             </ul>
           </section>
 
@@ -187,8 +201,8 @@ export default function LegalPage() {
               Nomad itself has no analytics, usage tracking or crash reporting, and it does not
               send your chats, notes, documents, or your library, Knowledge Base and AI searches
               anywhere. It does make network requests to fetch public catalogues, updates and the
-              files you choose, and the log viewer it bundles, Dozzle, sends a usage beacon and
-              checks for its own releases. This is the complete list:
+              files you choose, and new installations turn off the usage beacon and automatic
+              release check of the log viewer it bundles, Dozzle. This is the complete list:
             </p>
             {/* Below md four columns are too narrow to read, so each entry stacks. */}
             <ul className="md:hidden mb-4 divide-y divide-border-subtle border-y border-border-subtle">
@@ -240,15 +254,29 @@ export default function LegalPage() {
               </table>
             </div>
             <p className="text-text-primary mb-3">
-              To turn off Dozzle&rsquo;s usage beacon and release check, add
-              DOZZLE_NO_ANALYTICS=true and DOZZLE_RELEASE_CHECK_MODE=manual to the environment of its
-              service in /opt/nomad/compose.yml. The change takes effect the next time Dozzle is
-              recreated, for example by a Nomad update.
+              Dozzle&rsquo;s usage beacon and automatic release check are turned off by two settings
+              in the environment of its service in /opt/nomad/compose.yml: DOZZLE_NO_ANALYTICS=true
+              and DOZZLE_RELEASE_CHECK_MODE=manual. New installations have them. An older
+              installation gets them when you stop Nomad and re-run the installer, or from an update
+              once its update scripts are new enough to add them; until then, check that file and add
+              the two lines yourself. To turn either back on, change its value to false or automatic
+              instead of deleting the line, which a later update may add back. While the beacon is on, it
+              sends Dozzle&rsquo;s version and settings, the Docker version, an ID that identifies
+              this Docker installation, host and running-container counts, and your browser&rsquo;s
+              user agent to b.dozzle.dev each time Dozzle starts and each time you open Service Logs
+              &amp; Metrics. A change takes effect the next time Dozzle is recreated, for example by
+              a Nomad update.
             </p>
             <ul className="list-disc list-inside space-y-2 text-text-primary">
               <li><strong>Local-first:</strong> Your downloaded content, Knowledge Base documents, AI conversations and notes stay on this device. The AI Assistant runs locally; if you point it at another host in its settings, your chats go to that host instead.</li>
               <li><strong>No accounts:</strong> Nomad has no login. Anyone on your network can use it, so run it on a network you trust. Nomad is not designed to be exposed directly to the internet.</li>
-              <li><strong>Works offline:</strong> Everything installed keeps working without internet, with two exceptions: reading text out of an image or a scanned PDF fetches the OCR language data the first time after Nomad is installed or updated, and Translate fetches each language model once.</li>
+              <li>
+                <strong>Works offline:</strong> Everything installed keeps working without internet,
+                with three exceptions: adding a file to the Knowledge Base fetches its embedding
+                model if that is not installed yet; reading text out of an image or a scanned PDF
+                fetches the OCR language data once, the first time it is needed; and Translate
+                fetches each language model once.
+              </li>
               <li><strong>Apps you install</strong> from the Supply Depot have their own network behaviour. The Supply Depot guide in Docs notes what each one does offline.</li>
             </ul>
           </section>
@@ -300,11 +328,11 @@ export default function LegalPage() {
             <ul className="list-disc list-inside space-y-2 text-text-primary">
               <li><strong>Installation Directory:</strong> /opt/nomad</li>
               <li><strong>Downloaded Content:</strong> /opt/nomad/storage</li>
-              <li><strong>Application Data:</strong> Stored in Docker volumes on your local system</li>
+              <li><strong>Application Data:</strong> Nomad&apos;s database in /opt/nomad/mysql and its Redis data in /opt/nomad/redis. Installed apps keep their data in folders under /opt/nomad/storage, unless you gave an app another folder in the Supply Depot.</li>
             </ul>
             <p className="text-text-primary mt-3">
-              You maintain full control over your data. Uninstalling Nomad or deleting these
-              directories will permanently remove all associated data.
+              You maintain full control over your data. Deleting these directories permanently
+              removes all associated data. The uninstall script asks before it deletes /opt/nomad.
             </p>
           </section>
 

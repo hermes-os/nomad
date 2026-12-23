@@ -54,10 +54,13 @@ export default function MapsManager(props: {
     prevMapDownloadCountRef.current = activeMapDownloads.length
   }, [activeMapDownloads.length])
 
+  // Offline the lookup fails on every visit, and the global map cards stay hidden: one request
+  // is enough, not three more retries.
   const { data: globalMapInfo } = useQuery({
     queryKey: [GLOBAL_MAP_INFO_KEY],
     queryFn: () => api.getGlobalMapInfo(),
     refetchOnWindowFocus: false,
+    retry: false,
   })
   const globalMapAlreadyDownloaded = hasDownloadedGlobalMap(globalMapInfo?.key, props.maps.regionFiles)
 
@@ -287,7 +290,9 @@ export default function MapsManager(props: {
 
   const refreshManifests = useMutation({
     mutationFn: () => api.refreshManifests(),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // A failed request resolves to undefined once catchInternal has shown the error.
+      if (!data) return
       addNotification({
         message: 'Successfully refreshed map collections.',
         type: 'success',

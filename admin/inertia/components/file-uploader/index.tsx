@@ -5,6 +5,7 @@ import '@uppy/dashboard/css/style.min.css'
 import { useUppyEvent } from '@uppy/react'
 import Dashboard from '@uppy/react/dashboard'
 import classNames from 'classnames'
+import { useThemeContext } from '~/providers/ThemeProvider'
 import './index.css' // Custom styles for the uploader
 
 interface FileUploaderProps {
@@ -35,6 +36,8 @@ const FileUploader = forwardRef<FileUploaderRef, FileUploaderProps>((props, ref)
     onUpload,
     className,
   } = props
+  // Uppy draws its own panel; it follows the app's theme toggle, not only the OS colour scheme.
+  const { theme } = useThemeContext()
 
   const [uppy] = useState(() => {
     const uppy = new Uppy({
@@ -88,6 +91,7 @@ const FileUploader = forwardRef<FileUploaderRef, FileUploaderProps>((props, ref)
       height={'250px'}
       hideUploadButton
       disabled={disabled}
+      theme={theme}
       className={classNames(className)}
     />
   )

@@ -1,6 +1,7 @@
 import { IconPhoto, IconSend, IconWand, IconX } from '@tabler/icons-react'
 import { useState, useRef, useEffect } from 'react'
 import classNames from '~/lib/classNames'
+import { scrollBehavior } from '~/lib/motion'
 import { ChatImageAttachment, ChatMessage } from '../../../types/chat'
 import type { ModelVisionCapability } from '../../../types/ollama'
 import ChatMessageBubble from './ChatMessageBubble'
@@ -72,7 +73,7 @@ export default function ChatInterface({
   }, [visionCapability])
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    messagesEndRef.current?.scrollIntoView({ behavior: scrollBehavior() })
   }
 
   useEffect(() => {
@@ -160,6 +161,9 @@ export default function ChatInterface({
   }
 
   const activity = replyActivity(messages, isLoading)
+  // While a reply runs, the box and the Send button refuse input without being disabled: a
+  // disabled control drops keyboard focus to <body>. handleSubmit ignores a send while busy.
+  const sendBlocked = (!input.trim() && images.length === 0) || isLoading
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-surface-primary shadow-sm">
@@ -183,7 +187,7 @@ export default function ChatInterface({
               <IconWand className="h-16 w-16 text-desert-green mx-auto mb-4 opacity-50" />
               <h3 className="text-lg font-medium text-text-primary mb-2">Start a conversation</h3>
               <p className="text-text-muted text-sm">
-                Interact with your installed language models directly in the Command Center.
+                Interact with your installed language models directly in Nomad.
               </p>
               {chatSuggestionsEnabled &&
                 chatSuggestions &&
@@ -330,26 +334,31 @@ export default function ChatInterface({
               onChange={handleInput}
               onKeyDown={handleKeyDown}
               placeholder={`Type your message to ${aiAssistantName}... (Shift+Enter for new line)`}
-              className="w-full resize-none rounded-lg border border-border-default px-4 py-3 pr-12 focus:outline-none focus:ring-2 focus:ring-desert-green focus:border-transparent disabled:bg-surface-secondary disabled:text-text-muted"
+              className="w-full resize-none rounded-lg border border-line-strong px-4 py-3 pr-12 focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring read-only:bg-surface-secondary read-only:text-text-muted"
               rows={1}
-              disabled={isLoading}
+              readOnly={isLoading}
               style={{ maxHeight: '200px' }}
             />
           </div>
           <button
             type="submit"
-            disabled={(!input.trim() && images.length === 0) || isLoading}
+            aria-label="Send message"
+            aria-disabled={sendBlocked || undefined}
+            aria-busy={isLoading || undefined}
             className={classNames(
-              'p-3 rounded-lg transition-all duration-200 flex-shrink-0 mb-2',
-              (!input.trim() && images.length === 0) || isLoading
+              'p-3 rounded-lg transition-[color,background-color] duration-200 flex-shrink-0 mb-2 focus-visible:focus-ring',
+              sendBlocked
                 ? 'bg-border-default text-text-muted cursor-not-allowed'
-                : 'bg-desert-green text-white hover:bg-desert-green/90 hover:scale-105'
+                : 'bg-desert-green text-white hover:bg-desert-green/90'
             )}
           >
             {isLoading ? (
-              <div className="h-6 w-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <div
+                className="h-6 w-6 border-2 border-current border-t-transparent rounded-full animate-spin"
+                aria-hidden="true"
+              />
             ) : (
-              <IconSend className="h-6 w-6" />
+              <IconSend className="h-6 w-6" aria-hidden="true" />
             )}
           </button>
         </form>

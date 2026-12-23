@@ -343,8 +343,9 @@ export default function MapComponent({
 
   return (
     <MapProvider>
+      {/* The map takes the size of its container: the space the page gives it under its toolbar. */}
       <div
-        style={{ position: 'relative', width: '100%', height: '100vh' }}
+        style={{ position: 'relative', width: '100%', height: '100%' }}
         onMouseLeave={() => {
           setIsDraggingMap(false)
           hideCoordinates()
@@ -364,7 +365,7 @@ export default function MapComponent({
         <Map
           ref={mapRef}
           reuseMaps
-          style={{ width: '100%', height: '100vh' }}
+          style={{ width: '100%', height: '100%' }}
           cursor={isDraggingMap ? 'grabbing' : 'crosshair'}
           mapStyle={`${window.location.protocol}//${window.location.hostname}:${window.location.port}/api/maps/styles`}
           mapLib={maplibregl}
@@ -401,7 +402,7 @@ export default function MapComponent({
           onMouseMove={handleMouseMove}
           onMouseLeave={hideCoordinates}
         >
-          <NavigationControl style={{ marginTop: '110px', marginRight: '36px' }} />
+          <NavigationControl style={{ marginRight: '36px' }} />
           <FullscreenControl style={{ marginTop: '30px', marginRight: '36px' }} />
           <ScaleControl position="bottom-left" maxWidth={150} unit={scaleUnit} />
 

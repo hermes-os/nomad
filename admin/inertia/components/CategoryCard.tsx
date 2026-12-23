@@ -59,7 +59,8 @@ const CategoryCard: React.FC<CategoryCardProps> = ({ category, selectedTier, onC
     <div
       className={classNames(
         'relative flex h-80 w-full flex-col rounded-lg border bg-surface p-6 text-left text-ink',
-        onClick && 'transition-colors hover:border-line-strong has-[button:focus-visible]:focus-ring',
+        onClick &&
+          'transition-[color,background-color,border-color] hover:border-line-strong has-[button:focus-visible]:focus-ring',
         badgeTier ? 'border-accent-ink ring-1 ring-accent-ink' : 'border-line'
       )}
     >

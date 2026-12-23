@@ -81,9 +81,11 @@ export default function Alert({
   const isSolid = variant === 'solid'
   const textColor = isSolid ? 'text-on-accent' : tone.text
 
+  // A filled banner draws keyboard focus in on-accent, like its text: the plain ring (accent in
+  // light, signal in dark) is under 3:1 against most of the fills.
   const surface =
     variant === 'solid'
-      ? classNames('border', tone.solid)
+      ? classNames('border [--color-focus-ring:var(--color-on-accent)]', tone.solid)
       : variant === 'bordered'
         ? classNames('border bg-surface', tone.edge)
         : classNames('border-l-4 border-y border-r', tone.soft)
@@ -123,7 +125,7 @@ export default function Alert({
             type="button"
             onClick={onDismiss}
             className={classNames(
-              'flex-shrink-0 rounded-lg p-1.5 transition-colors duration-150 focus-visible:focus-ring',
+              'flex-shrink-0 rounded-lg p-1.5 transition-[color,background-color] duration-150 focus-visible:focus-ring',
               textColor,
               isSolid ? 'hover:bg-black/20' : 'hover:bg-ink/10'
             )}

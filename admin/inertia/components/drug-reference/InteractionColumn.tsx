@@ -48,7 +48,7 @@ export default function InteractionColumn({ entry, onRemove }: Props) {
             type="button"
             onClick={() => onRemove(entry.id)}
             aria-label={`Remove ${displayName} from comparison`}
-            className="flex-shrink-0 text-desert-stone-light hover:text-desert-stone-dark transition-colors text-lg leading-none ml-1 mt-0.5"
+            className="flex-shrink-0 rounded-sm text-desert-stone hover:text-desert-stone-dark transition-[color] focus-visible:focus-ring text-lg leading-none ml-1 mt-0.5"
           >
             ×
           </button>
@@ -60,7 +60,7 @@ export default function InteractionColumn({ entry, onRemove }: Props) {
         {entry.drug_interactions ? (
           <LabelBlocks text={entry.drug_interactions} />
         ) : (
-          <p className="text-sm text-desert-stone-light italic">
+          <p className="text-sm text-desert-stone italic">
             No labeled interaction text on this label.
           </p>
         )}

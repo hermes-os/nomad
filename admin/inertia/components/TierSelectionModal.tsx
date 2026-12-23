@@ -190,7 +190,9 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
             >
               <Dialog.Panel className="w-full max-w-4xl transform overflow-hidden rounded-lg bg-surface-primary shadow-xl transition-all">
                 {/* Header */}
-                <div className="bg-desert-green px-6 py-4">
+                {/* The ring takes the on-accent colour here: the accent ring would vanish on
+                    the accent header. */}
+                <div className="bg-desert-green px-6 py-4 [--color-focus-ring:var(--color-on-accent)]">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center">
                       <DynamicIcon
@@ -208,7 +210,7 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
                       type="button"
                       onClick={onClose}
                       aria-label="Close"
-                      className="rounded-md text-white/70 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      className="rounded-md text-white/70 hover:text-white transition-[color] focus-visible:focus-ring"
                     >
                       <IconX size={24} aria-hidden="true" />
                     </button>

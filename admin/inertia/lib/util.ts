@@ -65,6 +65,22 @@ export const extractFileName = (path: string) => {
   return path
 }
 
+/** Logs an unexpected error and shows the generic error toast. */
+export function reportInternalError(error: unknown) {
+  console.error('Internal error caught:', error)
+
+  if (globalNotificationCallback) {
+    const errorMessage =
+      'An internal error occurred. Please try again or check the console for details. ' +
+      (error instanceof Error ? String(error.message).slice(0, 50) : '')
+    globalNotificationCallback({
+      message: errorMessage,
+      type: 'error',
+      duration: 5000,
+    })
+  }
+}
+
 /**
  * A higher-order function that wraps an asynchronous function to catch and log internal errors.
  * @param fn The asynchronous function to be wrapped.
@@ -75,17 +91,7 @@ export function catchInternal<Fn extends (...args: any[]) => any>(fn: Fn): (...a
     try {
       return await fn(...args)
     } catch (error) {
-      console.error('Internal error caught:', error)
-
-      if (globalNotificationCallback) {
-        const errorMessage = 'An internal error occurred. Please try again or check the console for details. ' + (error instanceof Error ? String(error.message).slice(0, 50) : '')
-        globalNotificationCallback({
-          message: errorMessage,
-          type: 'error',
-          duration: 5000
-        })
-      }
-
+      reportInternalError(error)
       return undefined
     }
   }

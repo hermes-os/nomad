@@ -57,7 +57,7 @@ export default function UpdateServiceModal({
             confirmText="Update"
             cancelText="Cancel"
             confirmVariant="primary"
-            icon={<IconArrowUp className="h-12 w-12 text-desert-green" />}
+            icon={<IconArrowUp className="text-accent-ink" />}
         >
             <div className="space-y-4">
                 <p className="text-text-primary">

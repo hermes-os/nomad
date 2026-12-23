@@ -418,7 +418,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                   type="button"
                   aria-pressed={activeCategory === cat.id}
                   onClick={() => setActiveCategory(cat.id)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer border focus-visible:focus-ring ${activeCategory === cat.id
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-[color,background-color,border-color] cursor-pointer border focus-visible:focus-ring ${activeCategory === cat.id
                     ? 'bg-accent-soft text-accent-ink border-accent-ink'
                     : 'bg-surface text-ink-2 border-line-strong hover:text-ink'
                     }`}
@@ -433,7 +433,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
         {/* App cards */}
         {filteredServices.length === 0 ? (
           <div className="text-center py-16">
-            <IconPackage className="mx-auto mb-3 opacity-40 text-desert-stone-light" size={48} />
+            <IconPackage className="mx-auto mb-3 text-ink-3" size={24} aria-hidden="true" />
             <p className="text-text-muted">No apps match your filter.</p>
           </div>
         ) : (
@@ -642,7 +642,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
           confirmIcon="IconRefresh"
           confirmVariant="danger"
           confirmLoading={loading}
-          icon={<IconAlertTriangle className="text-desert-red" size={40} />}
+          icon={<IconAlertTriangle className="text-desert-red" />}
         >
           <div className="space-y-2 text-sm text-text-muted">
             <p className="font-semibold text-desert-red">This will delete all app data and cannot be undone.</p>
@@ -666,7 +666,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
           confirmIcon="IconTrash"
           confirmVariant="danger"
           confirmLoading={loading}
-          icon={<IconAlertTriangle className="text-desert-red" size={40} />}
+          icon={<IconAlertTriangle className="text-desert-red" />}
         >
           <div className="space-y-3 text-sm text-text-muted">
             <p className="font-semibold text-desert-red">This will permanently remove this custom app.</p>
@@ -699,7 +699,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
           confirmIcon="IconTrash"
           confirmVariant="danger"
           confirmLoading={loading}
-          icon={<IconAlertTriangle className="text-desert-red" size={40} />}
+          icon={<IconAlertTriangle className="text-desert-red" />}
         >
           <div className="space-y-3 text-sm text-text-muted">
             <p className="font-semibold text-desert-red">This will remove the app from this device.</p>
@@ -974,7 +974,7 @@ function AppCard({
             type="button"
             onClick={onUpdateVersion}
             title={`Update to ${service.available_update_version}`}
-            className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-desert-orange text-white cursor-pointer transition-colors hover:bg-desert-orange-dark focus-visible:focus-ring"
+            className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-desert-orange text-white cursor-pointer transition-[color,background-color] hover:bg-desert-orange-dark focus-visible:focus-ring"
           >
             <IconArrowUp className="h-3 w-3" />
             Update available
@@ -1018,14 +1018,21 @@ function AppCard({
               </StyledButton>
 
               {isDropdownOpen && (
-                <div className="absolute right-0 bottom-full mb-1 w-44 bg-surface-primary border border-surface-secondary rounded-lg shadow-xl z-20 overflow-hidden">
+                // Choosing an item closes the menu, so it does not stay open behind the dialog the
+                // item opens, and focus goes back to Manage instead of dropping to the page.
+                <div
+                  className="absolute right-0 bottom-full mb-1 w-44 bg-surface-primary border border-surface-secondary rounded-lg shadow-xl z-20 overflow-hidden"
+                  onClick={(e) => {
+                    onOpenDropdown(null)
+                    e.currentTarget.parentElement?.querySelector('button')?.focus()
+                  }}
+                >
                   {docLink && (
                     <a
                       href={docLink}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex items-center gap-2 w-full px-3 py-2 text-xs transition-colors text-left cursor-pointer text-text-primary hover:bg-surface-secondary"
+                      className={`${MENU_ITEM} text-text-primary hover:bg-surface-secondary`}
                     >
                       <IconBook className="h-4 w-4" />
                       Docs
@@ -1048,8 +1055,7 @@ function AppCard({
                         href={migrationInstructionsHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex items-center gap-2 w-full px-3 py-2 text-xs transition-colors text-left cursor-pointer text-text-primary hover:bg-surface-secondary"
+                        className={`${MENU_ITEM} text-text-primary hover:bg-surface-secondary`}
                       >
                         <IconBook className="h-4 w-4" />
                         {migrationInstructionsText || 'Migration instructions'}
@@ -1108,6 +1114,10 @@ function AppCard({
   )
 }
 
+// The ring is drawn inside the item: the menu clips what lies outside its rounded corners.
+const MENU_ITEM =
+  'flex items-center gap-2 w-full px-3 py-2 text-xs transition-[color,background-color] text-left cursor-pointer focus-visible:focus-ring focus-visible:-outline-offset-2'
+
 function DropdownItem({
   icon,
   label,
@@ -1122,11 +1132,8 @@ function DropdownItem({
   return (
     <button
       type="button"
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick()
-      }}
-      className={`flex items-center gap-2 w-full px-3 py-2 text-xs transition-colors text-left cursor-pointer ${danger
+      onClick={onClick}
+      className={`${MENU_ITEM} ${danger
         ? 'text-desert-red hover:bg-desert-red/10'
         : 'text-text-primary hover:bg-surface-secondary'
         }`}

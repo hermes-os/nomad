@@ -140,6 +140,9 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
       return
     }
 
+    // The estimate on screen is for the previous selection until this run replaces it; drop it
+    // so it cannot be dispatched with the new one.
+    setPreflight(null)
     setErrorMessage(null)
     const abort = new AbortController()
     const timer = setTimeout(async () => {
@@ -207,14 +210,16 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
       confirmIcon="IconDownload"
       cancelText="Cancel"
       confirmVariant="primary"
-      confirmLoading={loading || downloading}
-      // Only block Cancel while the download is being dispatched. An estimate can run
-      // for minutes on a large selection, and closing the modal aborts it.
+      // Only the dispatch of the download blocks Cancel and Escape. An estimate can run for
+      // minutes on a large selection, and closing the modal aborts it, so while it runs the
+      // confirm button is merely unavailable, not busy.
+      confirmLoading={downloading}
+      confirmDisabled={loading || !preflight}
       cancelLoading={downloading}
       onConfirm={startDownload}
-      large
+      size="lg"
     >
-      <div className="flex flex-col text-left gap-4 min-h-[60vh]">
+      <div className="flex flex-col gap-4 min-h-[60vh]">
         <div className="flex gap-3 items-stretch">
           <div className="relative flex-1">
             <IconSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
@@ -223,14 +228,15 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`Search ${countries.length} countries...`}
-              className="w-full pl-9 pr-3 py-2 rounded-md border border-border-default bg-surface-primary text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-desert-green"
+              aria-label="Search countries"
+              className="w-full pl-9 pr-3 py-2 rounded-md border border-line-strong bg-surface-primary text-text-primary text-sm focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
             />
           </div>
           {selected.size > 0 && (
             <button
               type="button"
               onClick={clearAll}
-              className="text-sm text-text-muted hover:text-text-primary px-3 cursor-pointer"
+              className="rounded-md text-sm text-text-muted hover:text-text-primary px-3 cursor-pointer focus-visible:focus-ring"
             >
               Clear all
             </button>
@@ -252,16 +258,19 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
                     key={group.id}
                     type="button"
                     onClick={() => toggleGroup(group)}
+                    // 44px tall on a phone, 32px from sm up.
                     className={classNames(
-                      'px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer',
+                      'inline-flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium border transition-[color,background-color,border-color] cursor-pointer focus-visible:focus-ring sm:min-h-8',
                       allIn
                         ? 'bg-desert-green text-white border-desert-green'
                         : 'bg-surface-primary text-text-primary border-border-default hover:border-desert-green'
                     )}
                   >
-                    {allIn && <IconCheck className="inline w-3 h-3 mr-1" />}
+                    {allIn && <IconCheck className="w-3 h-3" aria-hidden="true" />}
                     {group.name}{' '}
-                    <span className="opacity-60">({group.countries.length})</span>
+                    <span className={allIn ? undefined : 'text-ink-3'}>
+                      ({group.countries.length})
+                    </span>
                   </button>
                 )
               })}
@@ -305,7 +314,7 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
                               'w-4 h-4 rounded border flex items-center justify-center shrink-0',
                               isSelected
                                 ? 'bg-desert-green border-desert-green'
-                                : 'border-border-default'
+                                : 'border-line-strong'
                             )}
                           >
                             {isSelected && <IconCheck className="w-3 h-3 text-white" />}
@@ -319,7 +328,12 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
                               Installed
                             </span>
                           )}
-                          <span className="text-xs font-mono text-text-muted">
+                          <span
+                            className={classNames(
+                              'text-xs font-mono',
+                              isSelected ? 'text-ink-2' : 'text-text-muted'
+                            )}
+                          >
                             {country.code}
                           </span>
                         </button>
@@ -337,32 +351,35 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
             <p className="text-xs uppercase tracking-wide text-text-muted mb-2">
               {selectedCountries.length} selected
             </p>
-            <div className="flex flex-wrap gap-2 max-h-24 overflow-y-auto">
+            {/* The 4px padding, taken back by the negative margin, keeps the chips' focus rings
+                inside the scroll box; max-h-26 is the old 96px of chips plus that padding. */}
+            <div className="-m-1 flex flex-wrap gap-2 max-h-26 overflow-y-auto p-1">
+              {/* The whole chip removes the country: the 12px cross alone was too small to hit. */}
               {selectedCountries.map((country) => (
-                <span
+                <button
                   key={country.code}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-desert-green text-white text-xs"
+                  type="button"
+                  onClick={() => toggleCountry(country.code)}
+                  className="inline-flex min-h-11 items-center gap-1 px-2 py-1 rounded bg-accent text-on-accent text-xs hover:bg-accent-hover cursor-pointer focus-visible:focus-ring sm:min-h-7"
+                  aria-label={`Remove ${country.name}`}
                 >
                   {country.name}
-                  <button
-                    type="button"
-                    onClick={() => toggleCountry(country.code)}
-                    className="hover:bg-white/20 rounded cursor-pointer"
-                    aria-label={`Remove ${country.name}`}
-                  >
-                    <IconX className="w-3 h-3" />
-                  </button>
-                </span>
+                  <IconX className="w-3 h-3" aria-hidden="true" />
+                </button>
               ))}
             </div>
           </div>
         )}
 
         <div>
-          <label className="block text-sm text-text-primary font-medium mb-2">
+          <label
+            htmlFor="country-picker-maxzoom"
+            className="block text-sm text-text-primary font-medium mb-2"
+          >
             Max zoom level: <span className="font-mono">{maxzoom}</span>
           </label>
           <input
+            id="country-picker-maxzoom"
             type="range"
             min={EXTRACT_MIN_ZOOM}
             max={EXTRACT_MAX_ZOOM}

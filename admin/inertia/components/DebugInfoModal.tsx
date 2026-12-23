@@ -64,11 +64,11 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
       open={open}
       onClose={onClose}
       title="Debug Info"
-      icon={<IconBug className="size-8 text-accent-ink" />}
+      icon={<IconBug className="text-accent-ink" />}
       cancelText="Close"
       onCancel={onClose}
     >
-      <p id="debug-info-note" className="text-sm text-ink-2 mb-3 text-left">
+      <p id="debug-info-note" className="text-sm text-ink-2 mb-3">
         This is non-sensitive system info you can share when reporting issues.
         No passwords, IPs, or API keys are included.
       </p>
@@ -80,7 +80,7 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
         aria-describedby="debug-info-note"
         value={loading ? 'Loading...' : debugText}
         rows={18}
-        className="w-full font-mono text-xs text-ink bg-surface-2 border border-line-strong rounded-md p-3 resize-none focus-visible:focus-ring text-left"
+        className="w-full font-mono text-xs text-ink bg-surface-2 border border-line-strong rounded-md p-3 resize-none focus-visible:focus-ring"
       />
 
       <div className="mt-3 flex items-center justify-between">
@@ -88,7 +88,7 @@ export default function DebugInfoModal({ open, onClose }: DebugInfoModalProps) {
           onClick={handleCopy}
           disabled={loading}
           type="button"
-          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover transition-colors focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink"
+          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover transition-[color,background-color] focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink"
         >
           {copyState === 'copied' ? (
             <>

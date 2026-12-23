@@ -1,6 +1,11 @@
 import * as assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+import { createServer } from 'vite'
 
 import {
   APP_NAME,
@@ -151,4 +156,138 @@ test('link tile actions can be reached without a mouse', async () => {
   assert.equal(actions.length, 1)
   assert.match(actions[0], /group-focus-within:opacity-100/)
   assert.match(actions[0], /pointer-coarse:opacity-100/)
+})
+
+test('the app bar stays out of print', async () => {
+  // The print rules in tokens.css hide nav, footer, buttons and dialogs; the bar is a header.
+  const shell = await read('../../inertia/layouts/AppShell.tsx')
+  assert.match(shell, /<header className="[^"]*\bprint:hidden\b/)
+})
+
+test('the chat page has no shell, so the shell needs no chat-page exception', async () => {
+  // pages/chat.tsx renders the chat full screen with no layout, so the app bar and its chat
+  // button never show there; a guard for /chat in the shell was dead code.
+  const chat = await read('../../inertia/pages/chat.tsx')
+  assert.doesNotMatch(chat, /from '~\/layouts\//)
+  assert.doesNotMatch(await read('../../inertia/layouts/AppShell.tsx'), /'\/chat'/)
+})
+
+test('no page sets a persistent layout, which the per-visit error boundary would remount', async () => {
+  // app.tsx keys PageErrorBoundary by visit around renderPage, layouts included; each page
+  // renders its own layout instead.
+  for (const [file, source] of await clientSources()) {
+    if (file.includes('/pages/')) assert.doesNotMatch(source, /\.layout\s*=/, file)
+  }
+})
+
+test('a chat that cannot load stays in its own dialog and offers a reload', async () => {
+  const appRoot = new URL('../../', import.meta.url)
+  const vite = await createServer({
+    configFile: false,
+    root: fileURLToPath(appRoot),
+    cacheDir: join(tmpdir(), 'nomad-app-shell-vite'),
+    logLevel: 'error',
+    appType: 'custom',
+    resolve: { alias: { '~/': fileURLToPath(new URL('inertia/', appRoot)) } },
+    esbuild: { jsx: 'automatic' },
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  try {
+    const { ChatBoundary } = await vite.ssrLoadModule('/inertia/layouts/AppShell.tsx')
+    const { default: StyledModal } = await vite.ssrLoadModule('/inertia/components/StyledModal.tsx')
+    // A chat chunk the new build no longer has (a tab left open across an update), or a chat
+    // that breaks, lands here instead of in PageErrorBoundary, which replaced the whole page.
+    const failed = ChatBoundary.getDerivedStateFromError(
+      new TypeError('Failed to fetch dynamically imported module')
+    )
+    assert.deepEqual(failed, { failed: true })
+    const onClose = () => {}
+    const boundary = new ChatBoundary({ open: true, onClose, children: 'the chat' })
+    assert.equal(boundary.render(), 'the chat')
+    boundary.state = failed
+    const dialog = boundary.render()
+    assert.equal(dialog.type, StyledModal)
+    assert.equal(dialog.props.open, true, 'it opens and closes with the chat button')
+    assert.equal(dialog.props.onCancel, onClose)
+    assert.equal(dialog.props.confirmText, 'Reload')
+    const global = globalThis as { window?: unknown }
+    const saved = global.window
+    let reloads = 0
+    global.window = { location: { reload: () => reloads++ } }
+    try {
+      dialog.props.onConfirm()
+    } finally {
+      global.window = saved
+    }
+    assert.equal(reloads, 1)
+  } finally {
+    await vite.close()
+  }
+  const shell = await read('../../inertia/layouts/AppShell.tsx')
+  assert.match(
+    shell,
+    /<ChatBoundary open=\{chatOpen\} onClose=\{[^}]+\}>\s*<Suspense fallback=\{null\}>\s*<ChatModal\b/
+  )
+})
+
+/** Runs the page template's pre-paint script the way the browser does, before the app loads. */
+async function prePaintTheme(
+  storage: { stored?: string | null; blocked?: boolean },
+  os: boolean | null
+) {
+  const template = await read('../../resources/views/inertia_layout.edge')
+  const script = /<script>([\s\S]*?)<\/script>/.exec(template)?.[1] ?? assert.fail('no script')
+  const attributes = new Map<string, string>()
+  const colors = ['', '']
+  const metas = colors.map((_, index) => ({
+    setAttribute: (_name: string, value: string) => (colors[index] = value),
+  }))
+  const matchMedia =
+    os === null
+      ? undefined
+      : (query: string) => ({ matches: os && query === '(prefers-color-scheme: dark)' })
+  const context = vm.createContext({
+    window: { matchMedia },
+    matchMedia,
+    document: {
+      documentElement: {
+        setAttribute: (name: string, value: string) => attributes.set(name, value),
+      },
+      querySelectorAll: () => metas,
+    },
+  })
+  Object.defineProperty(context, 'localStorage', {
+    get() {
+      // Where site data is blocked, Chrome throws as soon as a page touches localStorage.
+      if (storage.blocked) throw new Error('SecurityError: The operation is insecure.')
+      return { getItem: () => storage.stored ?? null }
+    },
+  })
+  vm.runInContext(script, context)
+  return { theme: attributes.get('data-theme'), colors }
+}
+
+test('the theme before the first paint is the one the app then keeps', async () => {
+  // Imported by URL, as in dark_mode_contrast.spec.ts: the server typecheck has no DOM types.
+  const hooks = new URL('../../inertia/hooks/useTheme.ts', import.meta.url).href
+  const { resolveTheme } = await import(hooks)
+  // With storage blocked the script used to stay light while useTheme followed the OS.
+  assert.deepEqual(await prePaintTheme({ blocked: true }, true), {
+    theme: 'dark',
+    colors: ['#171714', '#171714'],
+  })
+  for (const os of [true, false]) {
+    for (const stored of [null, 'light', 'dark', 'sepia']) {
+      const { theme } = await prePaintTheme({ stored }, os)
+      assert.equal(theme, resolveTheme(stored, os), `stored ${stored}, OS dark ${os}`)
+    }
+    const blocked = await prePaintTheme({ blocked: true }, os)
+    assert.equal(blocked.theme, resolveTheme(null, os))
+  }
+  // Without matchMedia nothing is known about the OS, and useTheme reads that as light too.
+  const noMatchMedia = await prePaintTheme({ blocked: true }, null)
+  assert.equal(noMatchMedia.theme, resolveTheme(null, false))
+  const light = await prePaintTheme({ stored: 'light' }, true)
+  assert.deepEqual(light.colors, ['#f4ecdb', '#f4ecdb'])
 })

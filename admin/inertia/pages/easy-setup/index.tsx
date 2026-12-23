@@ -22,6 +22,7 @@ import { getPrimaryDiskInfo } from '~/hooks/useDiskDisplayData'
 import classNames from 'classnames'
 import type { CategoryWithStatus, SpecTier, SpecResource } from '../../../types/collections'
 import { resolveTierResources } from '~/lib/collections'
+import { scrollBehavior } from '~/lib/motion'
 import { SERVICE_NAMES } from '../../../constants/service_names'
 import { sendSetupRequests, type SetupFailure, type SetupRequest } from './setup_results'
 
@@ -514,14 +515,14 @@ export default function EasySetupWizard(props: {
 
   // Scroll to top when step changes
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0, behavior: scrollBehavior() })
   }, [currentStep])
 
   // Complete Setup sits at the bottom of a long review step, and the failures are
   // listed at its top: bring them into view.
   useEffect(() => {
     if (setupFailures.length > 0) {
-      setupFailuresRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setupFailuresRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
     }
   }, [setupFailures])
 
@@ -718,7 +719,7 @@ export default function EasySetupWizard(props: {
       <div
         key={capability.id}
         className={classNames(
-          'relative p-6 rounded-lg border transition-colors has-[button:focus-visible]:focus-ring',
+          'relative p-6 rounded-lg border transition-[color,background-color,border-color] has-[button:focus-visible]:focus-ring',
           isChecked
             ? 'border-accent-ink bg-accent-soft'
             : 'border-line bg-surface-primary hover:border-line-strong'
@@ -798,9 +799,9 @@ export default function EasySetupWizard(props: {
             <StyledButton
               variant="primary"
               className="mt-4"
-              onClick={() => router.visit('/settings/apps')}
+              onClick={() => router.visit('/supply-depot')}
             >
-              Manage Apps
+              Open Supply Depot
             </StyledButton>
           </div>
         ) : (
@@ -1125,7 +1126,7 @@ export default function EasySetupWizard(props: {
                 <div
                   key={model.name}
                   className={classNames(
-                    'relative p-4 rounded-lg border transition-colors has-[button:focus-visible]:focus-ring',
+                    'relative p-4 rounded-lg border transition-[color,background-color,border-color] has-[button:focus-visible]:focus-ring',
                     modelSelected
                       ? 'border-accent-ink bg-accent-soft'
                       : 'border-line bg-surface-primary hover:border-line-strong',

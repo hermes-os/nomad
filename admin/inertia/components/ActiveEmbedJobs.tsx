@@ -41,10 +41,7 @@ const ActiveEmbedJobs = ({ withHeader = false }: ActiveEmbedJobsProps) => {
             const display = JOB_HEALTH_DISPLAY[health]
             const lastActivityMs = job.lastBatchAt ?? job.startedAt
             return (
-              <div
-                key={job.jobId}
-                className="bg-desert-white rounded-lg p-4 border border-desert-stone-light shadow-sm hover:shadow-lg transition-shadow"
-              >
+              <div key={job.jobId} className="bg-surface rounded-lg p-4 border border-line">
                 <div className="flex items-center gap-3 mb-2">
                   <span
                     className={`inline-block w-2.5 h-2.5 rounded-full ${display.dot}`}

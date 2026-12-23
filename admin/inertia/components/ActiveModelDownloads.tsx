@@ -10,9 +10,15 @@ import { formatSpeed } from '../../app/utils/misc'
 
 interface ActiveModelDownloadsProps {
     withHeader?: boolean
+    /** Keep the section, with a "No active model downloads" line, while nothing is
+     * downloading. Off by default: the section appears when a download starts. */
+    showEmpty?: boolean
 }
 
-const ActiveModelDownloads = ({ withHeader = false }: ActiveModelDownloadsProps) => {
+const ActiveModelDownloads = ({
+    withHeader = false,
+    showEmpty = false,
+}: ActiveModelDownloadsProps) => {
     const { downloads, removeDownload } = useOllamaModelDownloads()
     const { openModal, closeAllModals } = useModals()
     const [cancellingModels, setCancellingModels] = useState<Set<string>>(new Set())
@@ -106,11 +112,14 @@ const ActiveModelDownloads = ({ withHeader = false }: ActiveModelDownloadsProps)
         )
     }
 
+    const hasDownloads = !!downloads && downloads.length > 0
+    if (!hasDownloads && !showEmpty) return null
+
     return (
         <>
             {withHeader && <StyledSectionHeader title="Active Model Downloads" className="mt-12 mb-4" />}
             <div className="space-y-4">
-                {downloads && downloads.length > 0 ? (
+                {hasDownloads ? (
                     downloads.map((download) => {
                         const isCancelling = cancellingModels.has(download.model)
                         const canCancel = !!download.jobId && !download.error
@@ -120,20 +129,18 @@ const ActiveModelDownloads = ({ withHeader = false }: ActiveModelDownloadsProps)
                         return (
                             <div
                                 key={download.model}
-                                className={`rounded-lg p-4 border shadow-sm hover:shadow-lg transition-shadow ${
-                                    download.error
-                                        ? 'bg-surface-primary border-red-300'
-                                        : 'bg-surface-primary border-default'
+                                className={`rounded-lg border bg-surface p-4 ${
+                                    download.error ? 'border-danger-border' : 'border-line'
                                 }`}
                             >
                                 {download.error ? (
                                     <div className="flex items-center gap-2">
-                                        <IconAlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
+                                        <IconAlertTriangle className="w-5 h-5 text-danger-fg flex-shrink-0" />
                                         <div className="flex-1 min-w-0">
                                             <p className="text-sm font-medium text-text-primary truncate">
                                                 {download.model}
                                             </p>
-                                            <p className="text-xs text-red-600 mt-0.5">{download.error}</p>
+                                            <p className="text-xs text-danger-fg mt-0.5">{download.error}</p>
                                         </div>
                                     </div>
                                 ) : (
@@ -153,19 +160,20 @@ const ActiveModelDownloads = ({ withHeader = false }: ActiveModelDownloadsProps)
                                                     <IconLoader2 className="w-4 h-4 text-text-muted animate-spin flex-shrink-0" />
                                                 ) : (
                                                     <button
+                                                        type="button"
                                                         onClick={() => confirmCancel(download)}
-                                                        className="flex-shrink-0 p-1 rounded hover:bg-red-100 transition-colors"
+                                                        className="flex-shrink-0 p-1 rounded text-ink-3 hover:bg-danger-bg hover:text-danger-fg transition-[color,background-color] focus-visible:focus-ring"
                                                         title="Cancel download"
                                                         aria-label="Cancel download"
                                                     >
-                                                        <IconX className="w-4 h-4 text-text-muted hover:text-red-500" />
+                                                        <IconX className="w-4 h-4" />
                                                     </button>
                                                 )
                                             )}
                                         </div>
 
                                         {/* Size info */}
-                                        <div className="flex justify-between items-baseline text-sm text-text-muted font-mono">
+                                        <div className="flex justify-between items-baseline text-sm text-text-muted tabular-nums">
                                             <span>
                                                 {hasBytes
                                                     ? `${formatBytes(download.downloadedBytes!, 1)} / ${formatBytes(download.totalBytes!, 1)}`
@@ -175,17 +183,15 @@ const ActiveModelDownloads = ({ withHeader = false }: ActiveModelDownloadsProps)
 
                                         {/* Progress bar */}
                                         <div className="relative">
-                                            <div className="h-6 bg-desert-green-lighter bg-opacity-20 rounded-lg border border-default overflow-hidden">
+                                            <div className="h-6 bg-surface-2 rounded-lg border border-line-strong overflow-hidden">
                                                 <div
-                                                    className="h-full rounded-lg transition-all duration-1000 ease-out bg-desert-green"
+                                                    className="h-full rounded-lg transition-all duration-1000 ease-out bg-accent"
                                                     style={{ width: `${download.percent}%` }}
                                                 />
                                             </div>
                                             <div
-                                                className={`absolute top-1/2 -translate-y-1/2 font-bold text-xs ${
-                                                    download.percent > 15
-                                                        ? 'left-2 text-white drop-shadow-md'
-                                                        : 'right-2 text-desert-green'
+                                                className={`absolute top-1/2 -translate-y-1/2 font-semibold text-xs tabular-nums ${
+                                                    download.percent > 15 ? 'left-2 text-on-accent' : 'right-2 text-accent-ink'
                                                 }`}
                                             >
                                                 {Math.round(download.percent)}%
@@ -194,7 +200,7 @@ const ActiveModelDownloads = ({ withHeader = false }: ActiveModelDownloadsProps)
 
                                         {/* Status indicator */}
                                         <div className="flex items-center gap-2">
-                                            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                                            <div className="w-2 h-2 rounded-full bg-success-solid" />
                                             <span className="text-xs text-text-muted">
                                                 Downloading...{speed > 0 ? ` ${formatSpeed(speed)}` : ''}
                                             </span>

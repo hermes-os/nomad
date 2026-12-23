@@ -255,6 +255,17 @@ body {
   [data-theme="dark"] .hover\:bg-desert-green-dark:hover {
     background-color: var(--color-accent-hover);
   }
+
+  /* The map pin form's fields: app.css edges them in the accent fill (1.3:1 on their background)
+     and greys their placeholder to 3.9:1 after this file; :root outranks those rules so they keep
+     the 3:1 line-strong field edge and a 4.5:1 placeholder. */
+  :root[data-theme="dark"] .maplibregl-popup-content :is(input, textarea) {
+    border-color: var(--color-line-strong);
+  }
+
+  :root[data-theme="dark"] .maplibregl-popup-content :is(input, textarea)::placeholder {
+    color: var(--color-ink-3);
+  }
 }
 
 /* Every name upstream's dark block sets, re-declared as its alias so that block changes nothing

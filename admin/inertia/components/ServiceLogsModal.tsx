@@ -42,9 +42,15 @@ export default function ServiceLogsModal({
       confirmIcon="IconRefresh"
       confirmVariant="outline"
       confirmLoading={loading}
-      large
+      size="xl"
     >
-      <pre className="text-xs font-mono whitespace-pre-wrap break-all max-h-[60vh] overflow-auto bg-surface-secondary rounded-md p-3 text-text-primary text-left">
+      {/* Focusable so the keyboard can scroll it. */}
+      <pre
+        tabIndex={0}
+        role="region"
+        aria-label={`${friendlyName} logs`}
+        className="text-xs font-mono whitespace-pre-wrap break-all max-h-[60vh] overflow-auto bg-surface-secondary rounded-md p-3 text-text-primary focus-visible:focus-ring"
+      >
         {logs || (loading ? 'Loading…' : 'No log output.')}
       </pre>
     </StyledModal>

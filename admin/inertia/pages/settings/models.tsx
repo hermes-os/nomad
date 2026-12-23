@@ -252,7 +252,9 @@ export default function ModelsPage(props: {
     mutationFn: async ({ key, value }: { key: string; value: boolean | string }) => {
       return await api.updateSetting(key, value)
     },
-    onSuccess: (_data, { key }) => {
+    onSuccess: (data, { key }) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (!data) return
       // Anything reading this key through useSystemSetting (e.g. the chat
       // window's own copy of the retrieval toggle) should pick the change up
       // without a reload.
@@ -263,9 +265,9 @@ export default function ModelsPage(props: {
       })
     },
     onError: (error) => {
-      console.error('Error updating setting:', error)
+      // The server's reason for refusing the value.
       addNotification({
-        message: 'There was an error updating the setting. Please try again.',
+        message: error.message || 'There was an error updating the setting. Please try again.',
         type: 'error',
       })
     },
@@ -424,7 +426,8 @@ export default function ModelsPage(props: {
           </div>
 
           <StyledSectionHeader title="Installed Models" className="mt-12 mb-4" />
-          <div className="bg-surface-primary rounded-lg border border-border-subtle p-6">
+          {/* overflow-x-auto: on a phone the table scrolls inside the card instead of widening the page. */}
+          <div className="overflow-x-auto bg-surface-primary rounded-lg border border-border-subtle p-6">
             {props.models.installedModels.length === 0 ? (
               <p className="text-text-muted">
                 No models installed. Browse the model catalog below to get started.
@@ -433,16 +436,16 @@ export default function ModelsPage(props: {
               <table className="min-w-full divide-y divide-border-subtle">
                 <thead>
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
+                    <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold text-ink-2">
                       Model
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
+                    <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold text-ink-2">
                       Parameters
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-text-muted uppercase tracking-wider">
+                    <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold text-ink-2">
                       Disk Size
                     </th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-text-muted uppercase tracking-wider">
+                    <th className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold text-ink-2">
                       Action
                     </th>
                   </tr>
@@ -486,8 +489,8 @@ export default function ModelsPage(props: {
               Connect to any OpenAI-compatible API server — Ollama, LM Studio, llama.cpp, and others are all supported.
               For remote Ollama instances, the host must be started with <code className="bg-surface-secondary px-1 rounded">OLLAMA_HOST=0.0.0.0</code>.
             </p>
-            <div className="flex items-end gap-3">
-              <div className="flex-1">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-0 flex-1 basis-64">
                 <Input
                   name="remoteOllamaUrl"
                   label="Remote Ollama/OpenAI API URL"
@@ -499,7 +502,7 @@ export default function ModelsPage(props: {
                   }}
                 />
                 {remoteOllamaError && (
-                  <p className="text-sm text-red-600 mt-1">{remoteOllamaError}</p>
+                  <p className="text-sm text-danger-fg mt-1">{remoteOllamaError}</p>
                 )}
               </div>
               <StyledButton
@@ -535,7 +538,7 @@ export default function ModelsPage(props: {
             message="If you are connected to an OpenAI API host (e.g. LM Studio), please download models directly in that application."
             className="mb-4"
           />
-          <div className="flex justify-start items-center gap-3 mt-4">
+          <div className="flex flex-wrap justify-start items-center gap-3 mt-4">
             <Input
               name="search"
               label=""
@@ -545,7 +548,7 @@ export default function ModelsPage(props: {
                 setQueryUI(e.target.value)
                 debouncedSetQuery(e.target.value)
               }}
-              className="w-1/3"
+              className="w-full sm:w-1/3"
               leftIcon={<IconSearch className="w-5 h-5 text-text-muted" />}
             />
             <StyledButton

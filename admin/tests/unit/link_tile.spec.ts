@@ -119,12 +119,13 @@ test('every link tile color ships complete, literal Tailwind classes', () => {
   // Tailwind scans for literal class strings, so an interpolated name would be
   // dropped from the build and the tile would render untinted.
   for (const option of LINK_TILE_COLORS) {
-    assert.ok(option.border.startsWith('border-desert-'), option.id)
-    assert.ok(option.bg.startsWith('bg-desert-'), option.id)
+    // desert-* palette colors, or a tile-* token where the palette color is the page canvas.
+    assert.match(option.border, /^border-(?:desert|tile)-/, option.id)
+    assert.match(option.bg, /^bg-(?:desert|tile)-/, option.id)
     assert.ok(option.marker.startsWith('text-desert-'), option.id)
     // The swatch is the same color solid; a tint that works on a card is
     // indistinguishable at 28px.
-    assert.ok(option.swatch.startsWith('bg-desert-'), option.id)
+    assert.match(option.swatch, /^bg-(?:desert|tile)-/, option.id)
     assert.ok(!option.swatch.includes('/'), `${option.id} swatch must be solid`)
     assert.ok(
       !`${option.border}${option.bg}${option.marker}${option.swatch}`.includes('${'),

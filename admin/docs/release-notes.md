@@ -26,6 +26,7 @@
 - **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
 - **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
 - **Settings**: An internet test address saved before localhost and link-local addresses were refused is now ignored, and the default test addresses are used instead.
+- **Settings**: When Nomad refuses a setting, the page now says why instead of showing an error and then a success message.
 - **Storage**: Temporary upload files no longer pile up in the system temp folder.
 - **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one). It replaces the compose file and helper scripts, so manual edits to the compose file are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
 - **Updates**: `docker compose up` no longer pulls a new admin image on its own, so bringing the stack back after a storage move or a recovery works offline. When a release is published, the installer and `update_nomad.sh` pin the admin to it and only ever move it forward, so a host on an early-access prerelease is not taken back to an older release.
@@ -46,11 +47,13 @@
 - **Reliability**: The downloads page no longer makes the admin app's memory use grow over time.
 - **Manual**: A mistyped manual link shows the not-found page instead of a server error.
 - **Home**: Edit and Remove on your own link tiles now work from the keyboard and on phones.
+- **Home**: The Sand link tile colour no longer blends into the page, the colour picker shows true colours, and hiding the benchmark notice says why when Nomad refuses it.
 - **Settings**: On phones and tablets the settings menu opens from a labelled button in the top bar and no longer covers page titles.
 - **AI Chat**: The chat window no longer freezes the page when the AI backend is unreachable or still loading.
 - **AI Chat**: Attaching an unsupported, oversized or extra image now shows a clear message instead of silently dropping your selection.
 - **AI Chat**: Screen readers are told when the assistant is thinking or answering, and new messages and finished answers are announced. The chat window also has a name.
 - **AI Chat**: An answer that stops while the model is still reasoning no longer looks as if it is still being written.
+- **AI Chat**: If the chat cannot load, for example in a tab left open across an update, a dialog offers to reload instead of the whole page breaking. A refused Knowledge Base switch says why, and sending twice quickly no longer starts two chats.
 - **Easy Setup**: If the appliance does not accept an install or download, the wizard stays on the review step and shows exactly what was not started. Pressing Complete Setup again retries only those items.
 - **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, and the page no longer scrolls sideways.
 - **System Update**: A failed update check now says so and keeps your version shown, instead of reporting 'System is up to date'. Start Update explains why it was refused, and reloading the page during an update shows its progress again.
@@ -62,11 +65,20 @@
 - **Content Manager**: If the list of downloaded ZIM files cannot be loaded, the Content Manager and Content Explorer now show one error message instead of four
 - **Maps**: A failed map collection download, custom map download or map file deletion no longer also shows a success message, and a failed deletion keeps its dialog open
 - **Maps**: The map pages open on an offline Nomad whose base map files are missing, with a notice to download them, instead of an error page, and the check before a map download gives up after 15 seconds on a server that never answers.
+- **Maps**: The Saved Locations panel fits on the map, so its whole list can be scrolled, and the country picker's Start Download button waits for the size estimate of your current selection.
+- **Maps**: In the pin form, a selected green colour or custom icon is now marked in the dark theme too.
+- **Maps Manager**: Downloading the base map or the global map and refreshing collections no longer report success after a failure, and an offline Nomad no longer shows an error each time you open the page.
 - **Content Explorer**: A failed content tier download no longer also shows a "Started downloading" message
+- **Content Explorer**: When the online Kiwix library cannot be reached, a notice with Try again replaces the list and the error messages. Refreshing, downloading and managing custom libraries no longer report success after a failure, a refused library says why, and books that are already downloading are no longer offered.
 - **AI Assistant**: A failed model download or deletion now shows one error message instead of two
+- **AI Assistant**: The AI Assistant settings page fits on phones, and a refused change there says why instead of also reporting success.
 - **Knowledge Base**: The data for reading text from images and scanned PDFs is kept in Nomad's storage, so it is downloaded once instead of again after every update.
 - **Knowledge Base**: When its database is missing or stopped, the error now says how to fix it (Start Qdrant in the Knowledge Base panel, or reinstall the AI Assistant from the Supply Depot) instead of pointing to Settings.
+- **Knowledge Base**: Failed requests in the Knowledge Base no longer also report success, and Start Qdrant says why when it cannot start the database.
+- **Creator Packs**: Installing or removing a pack no longer reports success after the request failed.
+- **Supply Depot**: An app's Manage menu closes when you pick an item, and when Nomad refuses to add, edit, delete or uninstall an app, or to update a custom app, it now shows the reason, such as a leftover container, instead of a generic error.
 - **UI**: The Knowledge Base View button, and the Maps Manager's Choose Countries button and country download notice, show their icons again
+- **Tooltips**: Info tooltips are as wide as their text and stay on the screen on phones, instead of showing one word per line.
 - **Drug Reference**: Searching by situation no longer lists allergy medicines or cold-sore creams under Fever, decongestants or blood pressure medicines under Gas & bloating, or colorectal labels under Hemorrhoids, and lists far fewer cold-sore creams under Common cold. Fever reducers and cold-and-flu medicines are still listed where they belong.
 - **Drug Reference**: A drug's Commonly used for list now matches whole words, so ulcer and reflux medicines no longer show Gas & bloating there.
 
@@ -78,6 +90,7 @@
 - **Readability**: A single warm palette in both themes: page, cards and help text now match, and small grey text is readable on every surface (WCAG AA).
 - **Dark theme**: The dark theme follows your device's dark-mode setting until you choose one, and switches without flashing. Status panels inside the Knowledge Base and chat follow the toggle rather than the device.
 - **Dark theme**: Warning banners, error text, links and the accent stay readable in the dark. Links in the guides change colour when you point at them and keep a visible underline.
+- **Dark theme**: The upload panels in the Content Manager and the Knowledge Base, and the Nomad.md editor, follow the light and dark switch. Where the browser blocks site data, pages no longer open light before turning to your device's dark setting.
 - **Printing**: Reference pages print cleanly in black on white, without menus, buttons or open dialogs, even when the dark theme is on.
 - **Accessibility**: Animations stop when your system asks for reduced motion, and checkboxes and radio buttons use Nomad's olive accent in both themes.
 - **Docs**: Documentation pages now fit phone screens, and each one shows its own title in the browser tab.
@@ -85,16 +98,23 @@
 - **Accessibility**: Screen readers announce each new page and keyboard focus moves to its content. Pages with the top bar start with a Skip to content link, and focused items are never hidden under the bar.
 - **Speed**: Pages load less code; the chat loads when you open it.
 - **Dialogs**: Press Escape or click outside a dialog to close it, except while it is still working, and dialog text now lines up on the left
+- **Dialogs**: The country picker, custom app, Manage Collections and download link dialogs open at a width that suits them instead of the widest size.
 - **Accessibility**: Most buttons keep keyboard focus while they work, and keyboard focus is clearly visible on buttons, fields, switches and table expand buttons
+- **Accessibility**: Keyboard focus now shows at once, and on more controls such as map popups, the pin panel and the Supply Depot Manage menu, and text fields in the chat, the Knowledge Base, the country picker and the pin panel have clearer edges. More buttons and switches are announced by name, and small controls on phones, such as country chips, are easier to tap.
+- **Accessibility**: When your system asks for reduced motion, Easy Setup, links into the docs and new chat replies jump into view instead of scrolling smoothly. The automatic update and Knowledge Base switches, the chat box and the Send button keep keyboard focus while they work.
+- **Updates**: The release notes email field has a visible Email address label, and your browser can fill it in.
 - **Screen readers**: Info tooltips and the icon-only close, remove and cancel buttons in the tier picker, custom app form and download lists are announced by name
 - **Tooltips**: Info tooltips stay open while you move the pointer onto them, and Escape closes them
 - **Appearance**: Alerts, text fields and switches are readable in both light and dark mode, and the System page uses plain flat cards
 - **System**: The CPU, memory and swap gauges and the memory bar turn amber and then red as usage climbs, the gauge track is visible in dark mode, and benchmark score gauges use three clearly different colours
+- **Benchmark**: Scores, badges and cards use the app's colours in light and dark mode, also in the report shown after a run, and the links to install the AI Assistant now name the Supply Depot.
 - **Easy Setup**: A clearer storage bar, a one-line step indicator on phones, and capabilities, map regions and AI models you can pick with the keyboard
 - **Settings**: A grouped settings menu with an Updates entry, the same page margins everywhere, and pages that fit on phones
 - **Settings**: Clearer error messages on the Advanced page and disk bars on the System page that match their labels
 - **Dialogs**: Add a Link and Add Custom App keep their buttons in view on small screens
 - **Content**: Light content cards that work with the keyboard, and an Open Supply Depot button when Kiwix or the AI Assistant is missing
+- **Maps**: The map's toolbar sits above the map instead of covering its top edge, and wraps onto a second row on phones.
+- **Downloads**: Pages no longer show an empty downloads section; it appears when a download starts. Download cards show failed and stalled downloads in the app's colours in light and dark mode, and their status dots no longer pulse.
 - **Supply Depot**: Calmer app cards with neutral category labels, plain port numbers and a smaller Install button
 - **Drug Reference**: The page lines up with the rest of the app and has a calmer empty state
 - **Docs**: Documentation pages match the rest of the app, with smaller headings, readable links, light tables and code blocks you can scroll with the keyboard
@@ -102,7 +122,8 @@
 - **Drug Reference**: Drug detail pages now show the warnings before the dose, in the same order as a Drug Facts label.
 - **AI Assistant**: The assistant now tells you when it is unsure, marks answers that did not come from your Knowledge Base, and names the source it used. For medicines, first aid, water and food safety, electricity, fuel and firearms, it gives the safest well-established advice, lists the warning signs that mean you should get help now, and tells you to check doses against the product label and the reference material on your Nomad. The added instructions are short, so small models still have room for your Knowledge Base passages.
 - **AI Assistant**: When the FDA drug data is installed, the assistant points drug questions to the offline Drug Reference and the product label.
-- **Legal**: The Privacy Statement in Settings > Legal Notices now lists every network connection Nomad makes, when it happens and what is sent. That includes the usage beacon of the bundled log viewer, Dozzle, and how to turn it off. The list fits phone, tablet and laptop screens without scrolling sideways.
+- **AI Chat**: On narrow screens the chat header wraps its controls onto more rows instead of squeezing them.
+- **Legal**: The Privacy Statement in Settings > Legal Notices now lists every network connection Nomad makes, when it happens and what is sent, including those of the bundled log viewer, Dozzle. The list fits phone, tablet and laptop screens without scrolling sideways. The page now also credits Nomad's fonts, says where Nomad keeps its database and your apps' data instead of naming Docker volumes, and says the uninstall script asks before it deletes Nomad's folder.
 
 ## Version 1.35.3 - December 8, 2026
 

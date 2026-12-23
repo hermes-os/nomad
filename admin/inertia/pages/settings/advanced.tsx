@@ -28,8 +28,9 @@ export default function AdvancedPage(props: {
   const [serviceLogsUrl, setServiceLogsUrl] = useState(props.advanced.serviceLogsUrl ?? '')
   const [serviceLogsUrlError, setServiceLogsUrlError] = useState<string | null>(null)
 
-  // Mirror the backend validation (admin/app/validators/settings.ts) for instant
-  // feedback. The backend remains the source of truth and returns 422 on failure.
+  // Mirror the backend's format check (admin/app/validators/settings.ts) for instant feedback.
+  // The backend remains the source of truth: it also refuses loopback and link-local hosts, and
+  // its 422 reason is shown in the same place.
   function validateTestUrl(value: string): string | null {
     if (value.trim() === '') return null // empty clears the setting
     try {
@@ -47,14 +48,13 @@ export default function AdvancedPage(props: {
     mutationFn: async (value: string) => {
       return await api.updateSetting('system.internetStatusTestUrl', value)
     },
-    onSuccess: () => {
-      addNotification({ message: 'Setting updated successfully.', type: 'success' })
+    onSuccess: (data) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (data) addNotification({ message: 'Setting updated successfully.', type: 'success' })
     },
-    onError: (error: any) => {
-      const msg =
-        error?.response?.data?.message ||
-        error?.message ||
-        'There was an error updating the setting. Please try again.'
+    onError: (error) => {
+      // The server's reason for refusing the value.
+      const msg = error.message || 'There was an error updating the setting. Please try again.'
       setTestUrlError(msg)
       addNotification({ message: msg, type: 'error' })
     },
@@ -96,17 +96,17 @@ export default function AdvancedPage(props: {
     mutationFn: async (value: string) => {
       return await api.updateSetting('ui.serviceLogsUrl', value)
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (!data) return
       // The sidebar reads this setting through useSystemSetting; refresh it so the
       // link picks up the new address without a page reload.
       queryClient.invalidateQueries({ queryKey: ['system-setting', 'ui.serviceLogsUrl'] })
       addNotification({ message: 'Setting updated successfully.', type: 'success' })
     },
-    onError: (error: any) => {
-      const msg =
-        error?.response?.data?.message ||
-        error?.message ||
-        'There was an error updating the setting. Please try again.'
+    onError: (error) => {
+      // The server's reason for refusing the value.
+      const msg = error.message || 'There was an error updating the setting. Please try again.'
       setServiceLogsUrlError(msg)
       addNotification({ message: msg, type: 'error' })
     },

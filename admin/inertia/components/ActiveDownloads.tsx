@@ -3,12 +3,18 @@ import useDownloads, { useDownloadsProps } from '~/hooks/useDownloads'
 import { extractFileName, formatBytes } from '~/lib/util'
 import { formatSpeed } from '../../app/utils/misc'
 import StyledSectionHeader from './StyledSectionHeader'
-import { IconAlertTriangle, IconX, IconLoader2, IconRefresh, IconExternalLink } from '@tabler/icons-react'
+import StyledButton from './StyledButton'
+import { IconAlertTriangle, IconX, IconLoader2, IconExternalLink } from '@tabler/icons-react'
 import api from '~/lib/api'
 
 interface ActiveDownloadProps {
   filetype?: useDownloadsProps['filetype']
   withHeader?: boolean
+  /** Keep the section, with a "No active downloads" line, while nothing is downloading.
+   * Defaults to true for the unfiltered list (Easy Setup's summary of everything it started)
+   * and false for a list of one file type, which stays out of the way of its page until a
+   * download starts. */
+  showEmpty?: boolean
 }
 
 type DownloadStatus = 'queued' | 'active' | 'stalled' | 'failed'
@@ -29,7 +35,11 @@ function getDownloadStatus(download: {
   return 'active'
 }
 
-const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) => {
+const ActiveDownloads = ({
+  filetype,
+  withHeader = false,
+  showEmpty = filetype === undefined,
+}: ActiveDownloadProps) => {
   const { data: downloads, invalidate } = useDownloads({ filetype })
   const [cancellingJobs, setCancellingJobs] = useState<Set<string>>(new Set())
   const [confirmingCancel, setConfirmingCancel] = useState<string | null>(null)
@@ -110,11 +120,14 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
     }
   }
 
+  const hasDownloads = !!downloads && downloads.length > 0
+  if (!hasDownloads && !showEmpty) return null
+
   return (
     <>
       {withHeader && <StyledSectionHeader title="Active Downloads" className="mt-12 mb-4" />}
       <div className="space-y-4">
-        {downloads && downloads.length > 0 ? (
+        {hasDownloads ? (
           downloads.map((download) => {
             const filename = extractFileName(download.filepath) || download.url
             const status = getDownloadStatus(download)
@@ -127,16 +140,14 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
             return (
               <div
                 key={download.jobId}
-                className={`rounded-lg p-4 border shadow-sm hover:shadow-lg transition-shadow ${
-                  status === 'failed'
-                    ? 'bg-surface-primary border-red-300'
-                    : 'bg-surface-primary border-default'
+                className={`rounded-lg border bg-surface p-4 ${
+                  status === 'failed' ? 'border-danger-border' : 'border-line'
                 }`}
               >
                 {status === 'failed' ? (
                   <div className="space-y-3">
                     <div className="flex items-start gap-2">
-                      <IconAlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+                      <IconAlertTriangle className="w-5 h-5 text-danger-fg flex-shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-text-primary truncate">
                           {download.title || filename}
@@ -144,43 +155,41 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
                         {download.title && (
                           <p className="text-xs text-text-muted truncate">{filename}</p>
                         )}
-                        <p className="text-xs text-red-600 mt-0.5">
+                        <p className="text-xs text-danger-fg mt-0.5">
                           Download failed{download.failedReason ? `: ${download.failedReason}` : ''}
                         </p>
                       </div>
                       <button
+                        type="button"
                         onClick={() => handleDismiss(download.jobId)}
-                        className="flex-shrink-0 p-1 rounded hover:bg-red-100 transition-colors"
+                        className="flex-shrink-0 p-1 rounded text-ink-3 hover:bg-danger-bg hover:text-danger-fg transition-[color,background-color] focus-visible:focus-ring"
                         title="Dismiss failed download"
                         aria-label="Dismiss failed download"
                       >
-                        <IconX className="w-4 h-4 text-red-400 hover:text-red-600" />
+                        <IconX className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="flex items-center gap-2 pl-7">
-                      <button
+                      <StyledButton
+                        size="sm"
+                        icon="IconRefresh"
                         onClick={() => handleRetry(download.jobId)}
-                        disabled={isRetrying}
-                        className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-desert-green text-white hover:bg-desert-green-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        loading={isRetrying}
                         title="Retry download"
                       >
-                        {isRetrying ? (
-                          <IconLoader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <IconRefresh className="w-3.5 h-3.5" />
-                        )}
-                        {isRetrying ? 'Retrying...' : 'Retry'}
-                      </button>
+                        Retry
+                      </StyledButton>
                       {download.url && download.url.startsWith('http') && (
                         <a
                           href={download.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-desert-stone-lighter text-text-secondary hover:bg-desert-stone-light transition-colors"
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-2 transition-[color,background-color] focus-visible:focus-ring"
                           title="Open resource download page"
                         >
-                          <IconExternalLink className="w-3.5 h-3.5" />
+                          <IconExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                           Download page
+                          <span className="sr-only">(opens in a new tab)</span>
                         </a>
                       )}
                     </div>
@@ -211,35 +220,38 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
                       </div>
                       {isConfirming ? (
                         <div className="flex items-center gap-1 flex-shrink-0">
-                          <button
+                          <StyledButton
+                            size="sm"
+                            variant="danger"
                             onClick={() => handleCancel(download.jobId)}
-                            className="text-xs px-2 py-1 rounded bg-red-100 text-red-700 hover:bg-red-200 transition-colors"
                           >
                             Confirm
-                          </button>
-                          <button
+                          </StyledButton>
+                          <StyledButton
+                            size="sm"
+                            variant="secondary"
                             onClick={() => setConfirmingCancel(null)}
-                            className="text-xs px-2 py-1 rounded bg-desert-stone-lighter text-text-muted hover:bg-desert-stone-light transition-colors"
                           >
                             Keep
-                          </button>
+                          </StyledButton>
                         </div>
                       ) : isCancelling ? (
                         <IconLoader2 className="w-4 h-4 text-text-muted animate-spin flex-shrink-0" />
                       ) : (
                         <button
+                          type="button"
                           onClick={() => setConfirmingCancel(download.jobId)}
-                          className="flex-shrink-0 p-1 rounded hover:bg-red-100 transition-colors"
+                          className="flex-shrink-0 p-1 rounded text-ink-3 hover:bg-danger-bg hover:text-danger-fg transition-[color,background-color] focus-visible:focus-ring"
                           title="Cancel download"
                           aria-label="Cancel download"
                         >
-                          <IconX className="w-4 h-4 text-text-muted hover:text-red-500" />
+                          <IconX className="w-4 h-4" />
                         </button>
                       )}
                     </div>
 
                     {/* Size info */}
-                    <div className="flex justify-between items-baseline text-sm text-text-muted font-mono">
+                    <div className="flex justify-between items-baseline text-sm text-text-muted tabular-nums">
                       <span>
                         {download.downloadedBytes && download.totalBytes
                           ? `${formatBytes(download.downloadedBytes, 1)} / ${formatBytes(download.totalBytes, 1)}`
@@ -249,17 +261,17 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
 
                     {/* Progress bar */}
                     <div className="relative">
-                      <div className="h-6 bg-desert-green-lighter bg-opacity-20 rounded-lg border border-default overflow-hidden">
+                      <div className="h-6 bg-surface-2 rounded-lg border border-line-strong overflow-hidden">
                         <div
-                          className="h-full rounded-lg transition-all duration-1000 ease-out bg-desert-green"
+                          className="h-full rounded-lg transition-all duration-1000 ease-out bg-accent"
                           style={{ width: `${download.progress}%` }}
                         />
                       </div>
                       <div
-                        className={`absolute top-1/2 -translate-y-1/2 font-bold text-xs ${
+                        className={`absolute top-1/2 -translate-y-1/2 font-semibold text-xs tabular-nums ${
                           download.progress > 15
-                            ? 'left-2 text-white drop-shadow-md'
-                            : 'right-2 text-desert-green'
+                            ? 'left-2 text-on-accent'
+                            : 'right-2 text-accent-ink'
                         }`}
                       >
                         {Math.round(download.progress)}%
@@ -276,7 +288,7 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
                       )}
                       {status === 'active' && (
                         <>
-                          <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                          <div className="w-2 h-2 rounded-full bg-success-solid" />
                           <span className="text-xs text-text-muted">
                             Downloading...{speed > 0 ? ` ${formatSpeed(speed)}` : ''}
                           </span>
@@ -284,8 +296,8 @@ const ActiveDownloads = ({ filetype, withHeader = false }: ActiveDownloadProps) 
                       )}
                       {status === 'stalled' && download.lastProgressTime && (
                         <>
-                          <div className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                          <span className="text-xs text-orange-600">
+                          <div className="w-2 h-2 rounded-full bg-warning-solid" />
+                          <span className="text-xs text-warning-fg">
                             No data received for{' '}
                             {Math.floor((Date.now() - download.lastProgressTime) / 60_000)}m...
                           </span>

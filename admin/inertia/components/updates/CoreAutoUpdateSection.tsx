@@ -8,6 +8,7 @@ import Switch from '~/components/inputs/Switch'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNotifications } from '~/context/NotificationContext'
 import { useAutoUpdateStatus } from '~/hooks/useAutoUpdateStatus'
+import { refusalToast, saveSettingsInOrder } from './save_settings'
 
 const COOLOFF_OPTIONS = [
   { value: 24, label: '24 hours (1 day)' },
@@ -34,43 +35,46 @@ export default function CoreAutoUpdateSection() {
     }
   }, [status?.windowStart, status?.windowEnd, status?.cooloffHours])
 
-  const saveMutation = useMutation({
-    mutationFn: ({ key, value }: { key: string; value: any }) => api.updateSetting(key, value),
-    onSuccess: () => {
+  const toggleMutation = useMutation({
+    mutationFn: (value: boolean) => api.updateSetting('autoUpdate.enabled', value),
+    onSuccess: (data, value) => {
+      // No data: the request failed and api.ts has already shown the error.
+      if (!data) return
       queryClient.invalidateQueries({ queryKey: ['auto-update-status'] })
+      addNotification({
+        type: 'success',
+        message: value ? 'Automatic updates enabled.' : 'Automatic updates disabled.',
+      })
     },
-    onError: () => {
-      addNotification({ type: 'error', message: 'Failed to update auto-update setting.' })
+    onError: (error) => {
+      // The server's reason for refusing the value.
+      addNotification({
+        type: 'error',
+        message: refusalToast('Failed to update auto-update setting.', error.message),
+      })
     },
   })
 
   const enabled = status?.enabled ?? false
   const autoDisabled = !!status?.autoDisabledReason
 
-  const handleToggle = (value: boolean) => {
-    saveMutation.mutate(
-      { key: 'autoUpdate.enabled', value },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: ['auto-update-status'] })
-          addNotification({
-            type: 'success',
-            message: value ? 'Automatic updates enabled.' : 'Automatic updates disabled.',
-          })
-        },
-      }
-    )
-  }
-
   const handleSaveWindow = async () => {
-    try {
-      await api.updateSetting('autoUpdate.windowStart', windowStart)
-      await api.updateSetting('autoUpdate.windowEnd', windowEnd)
-      await api.updateSetting('autoUpdate.cooloffHours', String(cooloff))
+    const result = await saveSettingsInOrder(
+      [
+        ['autoUpdate.windowStart', windowStart],
+        ['autoUpdate.windowEnd', windowEnd],
+        ['autoUpdate.cooloffHours', String(cooloff)],
+      ],
+      (key, value) => api.updateSetting(key, value)
+    )
+    if (result.status === 'saved') {
       queryClient.invalidateQueries({ queryKey: ['auto-update-status'] })
       addNotification({ type: 'success', message: 'Auto-update schedule saved.' })
-    } catch {
-      addNotification({ type: 'error', message: 'Failed to save auto-update schedule.' })
+    } else if (result.status === 'refused') {
+      addNotification({
+        type: 'error',
+        message: refusalToast('Failed to save auto-update schedule.', result.reason),
+      })
     }
   }
 
@@ -90,8 +94,9 @@ export default function CoreAutoUpdateSection() {
 
         <Switch
           checked={enabled}
-          onChange={handleToggle}
-          disabled={saveMutation.isPending || isLoading}
+          onChange={(value) => toggleMutation.mutate(value)}
+          disabled={isLoading}
+          busy={toggleMutation.isPending}
           label="Enable Automatic Core Updates"
           description="Automatically install minor and patch updates during your chosen window. Major versions always require a manual update due to their potentially breaking nature."
         />
@@ -128,7 +133,7 @@ export default function CoreAutoUpdateSection() {
               value={cooloff}
               onChange={(e) => setCooloff(Number(e.target.value))}
               disabled={!enabled}
-              className="mt-1.5 block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-line-strong focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 disabled:opacity-50"
+              className="mt-1.5 block w-full rounded-md bg-surface-primary px-3 py-2 text-base text-text-primary border border-line-strong focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 disabled:bg-disabled-bg disabled:text-disabled-ink"
             >
               {COOLOFF_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

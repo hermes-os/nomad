@@ -48,7 +48,11 @@ export default class PageErrorBoundary extends Component<
   }
 }
 
-/** Inertia's default page rendering, persistent layouts included, for app.tsx's render prop. */
+/**
+ * Inertia's default page rendering for app.tsx's render prop, a page's `layout` property included.
+ * No page sets one today: each page renders its own layout. One that did would not persist across
+ * visits, since app.tsx keys the boundary around it by visit; move the key inside it then.
+ */
 export function renderPage({
   Component,
   key,

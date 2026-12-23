@@ -80,10 +80,12 @@ export default function NomadMdModal({ aiAssistantName, onClose }: NomadMdModalP
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 hover:bg-surface-secondary rounded-lg transition-colors"
+            aria-label="Close"
+            className="p-2.5 hover:bg-surface-secondary rounded-lg transition-[color,background-color] focus-visible:focus-ring"
           >
-            <IconX className="h-6 w-6 text-text-muted" />
+            <IconX className="h-6 w-6 text-text-muted" aria-hidden="true" />
           </button>
         </div>
 
@@ -92,7 +94,12 @@ export default function NomadMdModal({ aiAssistantName, onClose }: NomadMdModalP
             <div className="py-16 text-center text-text-muted">Loading…</div>
           ) : (
             <div className="rounded-lg border border-border-subtle overflow-hidden h-[55vh]">
-              <MarkdownEditor initialValue={content} onChange={setContent} className="h-full text-sm" />
+              <MarkdownEditor
+                initialValue={content}
+                onChange={setContent}
+                ariaLabel="Nomad.md instructions"
+                className="h-full text-sm"
+              />
             </div>
           )}
           <p className="text-xs text-text-muted mt-3">

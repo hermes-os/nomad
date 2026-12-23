@@ -500,7 +500,7 @@ export default function DrugReferenceIndex({
   }
 
   const tabClass = ({ selected }: { selected: boolean }) =>
-    `flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:focus-ring ${
+    `flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-[color,background-color,border-color] focus-visible:focus-ring ${
       selected
         ? 'border-desert-green text-desert-green-darker'
         : 'border-transparent text-desert-stone hover:text-desert-green-darker hover:border-desert-stone-lighter'

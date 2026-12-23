@@ -88,7 +88,7 @@ const WikipediaSelector: React.FC<WikipediaSelectorProps> = ({
             <div
               key={option.id}
               className={classNames(
-                'relative p-4 rounded-lg border-2 transition-colors has-[button:focus-visible]:focus-ring',
+                'relative p-4 rounded-lg border-2 transition-[color,background-color,border-color] has-[button:focus-visible]:focus-ring',
                 unavailable ? 'opacity-60' : '',
                 isInstalled
                   ? 'border-success-fg bg-success-bg'

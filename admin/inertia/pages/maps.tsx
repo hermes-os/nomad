@@ -4,7 +4,7 @@ import { Head, Link, router } from '@inertiajs/react'
 import MapsLayout from '~/layouts/MapsLayout'
 import MapComponent from '~/components/maps/MapComponent'
 import StyledButton from '~/components/StyledButton'
-import { IconArrowLeft, IconCrosshair, IconMapPin, IconPlaneTilt } from '@tabler/icons-react'
+import { IconCrosshair, IconMapPin, IconPlaneTilt } from '@tabler/icons-react'
 import { FileEntry } from '../../types/files'
 import Alert from '~/components/Alert'
 
@@ -18,8 +18,6 @@ type MapCommand = {
 export default function Maps(props: {
   maps: { baseAssetsExist: boolean; worldBasemapExists: boolean; regionFiles: FileEntry[] }
 }) {
-  const [isHoveringUI, setIsHoveringUI] = useState(false)
-
   const [coordinateSearch, setCoordinateSearch] = useState('')
   const [mapCommand, setMapCommand] = useState<MapCommand | null>(null)
   const [showCoordinatesEnabled, setShowCoordinatesEnabled] = useState(true)
@@ -66,76 +64,66 @@ export default function Maps(props: {
     <MapsLayout>
       <Head title="Maps" />
 
-      <div className="relative w-full h-screen overflow-hidden">
-        {/* Navbar */}
-        <div
-          className="absolute top-0 left-0 right-0 z-50 flex justify-between p-4 bg-surface-secondary backdrop-blur-sm shadow-sm"
-          onMouseEnter={() => setIsHoveringUI(true)}
-          onMouseLeave={() => setIsHoveringUI(false)}
-        >
-          <Link href="/home" className="flex items-center">
-            <IconArrowLeft className="mr-2" size={24} />
-            <p className="text-lg text-text-secondary">Back to Home</p>
+      {/* The page fills the space under the app bar: the toolbar on top, the map in the rest. */}
+      <div className="flex h-full w-full flex-col">
+        {/* Toolbar. It sits above the map, not over it, and wraps onto a second row on a phone. */}
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2">
+          <input
+            type="text"
+            placeholder="lat,lng"
+            aria-label="Coordinates (latitude, longitude)"
+            value={coordinateSearch}
+            onChange={(event) => setCoordinateSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') handleCoordinateAction('fly')
+            }}
+            className="min-w-0 flex-1 basis-32 rounded border border-line-strong bg-surface-primary px-2 py-1 text-sm text-text-primary placeholder:text-text-muted focus-visible:focus-ring sm:w-52 sm:flex-none"
+          />
+
+          <button
+            type="button"
+            onClick={() => handleCoordinateAction('fly')}
+            className="rounded border border-border-default bg-surface-primary p-2 text-text-secondary hover:bg-surface-secondary focus-visible:focus-ring"
+            title="Fly to coordinates"
+            aria-label="Fly to coordinates"
+          >
+            <IconPlaneTilt size={18} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleCoordinateAction('marker')}
+            className="rounded border border-border-default bg-surface-primary p-2 text-text-secondary hover:bg-surface-secondary focus-visible:focus-ring"
+            title="Add marker at coordinates"
+            aria-label="Add marker at coordinates"
+          >
+            <IconMapPin size={18} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCoordinatesEnabled((prev) => !prev)}
+            className={`rounded border border-border-default p-2 transition-[color,background-color] focus-visible:focus-ring ${
+              showCoordinatesEnabled
+                ? 'bg-desert-green text-white'
+                : 'bg-surface-primary text-text-secondary hover:bg-surface-secondary'
+            }`}
+            title={showCoordinatesEnabled ? 'Hide coordinates' : 'Show coordinates'}
+            aria-label="Show coordinates under the pointer"
+            aria-pressed={showCoordinatesEnabled}
+          >
+            <IconCrosshair size={18} aria-hidden="true" />
+          </button>
+
+          <Link href="/settings/maps" className="sm:ml-auto">
+            <StyledButton variant="primary" icon="IconSettings">
+              Manage Map Regions
+            </StyledButton>
           </Link>
-
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              placeholder="lat,lng"
-              value={coordinateSearch}
-              onChange={(event) => setCoordinateSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') handleCoordinateAction('fly')
-              }}
-              className="w-52 rounded border border-border-default bg-surface-primary px-2 py-1 text-sm text-text-primary placeholder:text-text-muted focus:border-desert-green focus:outline-none"
-            />
-
-            <button
-              type="button"
-              onClick={() => handleCoordinateAction('fly')}
-              className="rounded border border-border-default bg-surface-primary p-2 text-text-secondary hover:bg-surface-secondary"
-              title="Fly to coordinates"
-            >
-              <IconPlaneTilt size={18}/>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleCoordinateAction('marker')}
-              className="rounded border border-border-default bg-surface-primary p-2 text-text-secondary hover:bg-surface-secondary"
-              title="Add marker at coordinates"
-            >
-              <IconMapPin size={18}/>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowCoordinatesEnabled((prev) => !prev)}
-              className={`rounded border border-border-default p-2 transition-colors ${
-                showCoordinatesEnabled
-                  ? 'bg-desert-green text-white'
-                  : 'bg-surface-primary text-text-secondary hover:bg-surface-secondary'
-              }`}
-              title={showCoordinatesEnabled ? 'Hide coordinates' : 'Show coordinates'}
-            >
-              <IconCrosshair size={18}/>
-            </button>
-
-            <Link href="/settings/maps" className="mr-4">
-              <StyledButton variant="primary" icon="IconSettings">
-                Manage Map Regions
-              </StyledButton>
-            </Link>
-          </div>
         </div>
 
-        {/* Alert */}
         {alertMessage && (
-          <div
-            className="absolute top-20 left-4 right-4 z-50"
-            onMouseEnter={() => setIsHoveringUI(true)}
-            onMouseLeave={() => setIsHoveringUI(false)}
-          >
+          <div className="shrink-0 px-4 pt-4">
             <Alert
               title={alertMessage}
               type="warning"
@@ -151,14 +139,8 @@ export default function Maps(props: {
           </div>
         )}
 
-        {/* Map */}
-
-        <div className="absolute inset-0">
-          <MapComponent
-            mapCommand={mapCommand}
-            isHoveringUI={isHoveringUI}
-            showCoordinatesEnabled={showCoordinatesEnabled}
-          />
+        <div className="relative min-h-0 flex-1">
+          <MapComponent mapCommand={mapCommand} showCoordinatesEnabled={showCoordinatesEnabled} />
         </div>
       </div>
     </MapsLayout>

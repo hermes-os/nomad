@@ -2,6 +2,7 @@ import { Head } from '@inertiajs/react'
 import { useEffect } from 'react'
 import MarkdocRenderer from '~/components/MarkdocRenderer'
 import DocsLayout from '~/layouts/DocsLayout'
+import { scrollBehavior } from '~/lib/motion'
 
 /** The text of a rendered Markdoc node: a string, or its children's text joined. */
 function textOf(node: any): string {
@@ -25,7 +26,9 @@ export default function Show({ content }: { content: any; }) {
     if (!hash) return
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        document
+          .getElementById(hash)
+          ?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
       })
     )
   }, [content])

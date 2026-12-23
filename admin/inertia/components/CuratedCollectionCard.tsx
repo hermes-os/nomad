@@ -31,7 +31,7 @@ const CuratedCollectionCard: React.FC<CuratedCollectionCardProps> = ({
         selected ? 'border-accent-ink ring-1 ring-accent-ink' : 'border-line',
         onClick &&
           !collection.all_installed &&
-          'transition-colors hover:border-line-strong has-[button:focus-visible]:focus-ring',
+          'transition-[color,background-color,border-color] hover:border-line-strong has-[button:focus-visible]:focus-ring',
         { 'opacity-65': collection.all_installed },
         { 'h-56': size === 'small', 'h-80': size === 'large' }
       )}

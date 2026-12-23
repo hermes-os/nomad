@@ -10,6 +10,8 @@ interface CollectionComboboxProps {
   placeholder?: string
   allowUncategorized?: boolean
   className?: string
+  /** Takes no input while true, as while a change saves. The field stays read-only rather than
+   * disabled, because a disabled field drops keyboard focus to <body>. */
   disabled?: boolean
 }
 
@@ -128,7 +130,7 @@ export default function CollectionCombobox({
       <input
         type="text"
         value={query}
-        disabled={disabled}
+        readOnly={disabled}
         onChange={(e) => {
           setQuery(e.target.value)
           setIsOpen(true)
@@ -136,6 +138,7 @@ export default function CollectionCombobox({
         }}
         onFocus={() => setIsOpen(true)}
         onKeyDown={(e) => {
+          if (disabled) return
           if (e.key === 'Enter') {
             e.preventDefault()
             const trimmed = query.trim()
@@ -151,7 +154,7 @@ export default function CollectionCombobox({
           }
         }}
         placeholder={placeholder}
-        className="w-full rounded border border-border-subtle bg-surface-primary px-2 py-1 text-sm text-text-primary disabled:opacity-50"
+        className="w-full rounded border border-line-strong bg-surface-primary px-2 py-1 text-sm text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring read-only:bg-disabled-bg read-only:text-disabled-ink"
       />
       {isOpen && !disabled && position && createPortal(
         <div

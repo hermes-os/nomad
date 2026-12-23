@@ -60,7 +60,7 @@ const DownloadURLModal: React.FC<DownloadURLModalProps> = ({
       confirmVariant="primary"
       confirmLoading={loading}
       cancelLoading={loading}
-      large
+      size="md"
     >
       <div className="flex flex-col pb-4">
         <p className="text-text-secondary mb-8">
@@ -76,7 +76,7 @@ const DownloadURLModal: React.FC<DownloadURLModalProps> = ({
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
-        <div className="min-h-24 max-h-96 overflow-y-auto bg-surface-secondary p-4 rounded border border-border-default text-left">
+        <div className="min-h-24 max-h-96 overflow-y-auto bg-surface-secondary p-4 rounded border border-border-default">
           {messages.map((message, idx) => (
             <p
               key={idx}

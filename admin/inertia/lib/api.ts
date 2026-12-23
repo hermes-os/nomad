@@ -11,7 +11,8 @@ import { DownloadJobWithProgress, WikipediaState } from '../../types/downloads'
 import type { Country, CountryCode, CountryGroup, MapExtractPreflight } from '../../types/maps'
 import { EmbedJobWithProgress, FileWarningsResult, StoredFileInfo } from '../../types/rag'
 import type { CategoryWithStatus, CollectionWithStatus, ContentUpdateCheckResult, CreatorPackWithStatus, ResourceUpdateInfo } from '../../types/collections'
-import { catchInternal } from './util'
+import { catchInternal, reportInternalError } from './util'
+import { refusalMessage } from './refusal_message'
 import { NomadChatResponse, NomadInstalledModel, NomadOllamaModel, OllamaChatRequest } from '../../types/ollama'
 import BenchmarkResult from '#models/benchmark_result'
 import { BenchmarkType, RunBenchmarkResponse, SubmitBenchmarkResponse, UpdateBuilderTagResponse } from '../../types/benchmark'
@@ -37,6 +38,19 @@ function serializeChatRequest(chatRequest: OllamaChatRequestWithImages): {
   formData.append('payload', JSON.stringify(payload))
   images.forEach((image) => formData.append('images', image, image.name))
   return { body: formData }
+}
+
+/**
+ * For a caller that shows `message` when `success` is false: the result for a failed request
+ * whose answer carries the server's own message, such as a container left over from an earlier
+ * app, or a 500 that says the app was kept because its container could not be removed. Unlike
+ * refusalMessage, a 5xx counts. Null for any other failure, which the helper reports as internal.
+ */
+function serverFailure(error: unknown): { success: false; message: string } | null {
+  const message = error instanceof AxiosError ? error.response?.data?.message : undefined
+  return typeof message === 'string' && message.trim()
+    ? { success: false, message: message.trim() }
+    : null
 }
 
 class API {
@@ -111,11 +125,11 @@ class API {
     })()
   }
 
+  // Not wrapped in catchInternal: a failure throws, so Maps Manager says what went wrong
+  // instead of the generic toast followed by its success message.
   async setupWorldBasemap() {
-    return catchInternal(async () => {
-      const response = await this.client.post<{ success: boolean }>('/maps/setup-world-basemap')
-      return response.data
-    })()
+    const response = await this.client.post<{ success: boolean }>('/maps/setup-world-basemap')
+    return response.data
   }
 
   async downloadMapCollection(slug: string): Promise<
@@ -702,27 +716,27 @@ class API {
     }
   }
 
+  // Not wrapped in catchInternal: the lookup needs the internet, so on an offline Nomad it fails on
+  // every visit to Maps Manager. A failure only hides the global map cards; a toast would give the
+  // user nothing to act on.
   async getGlobalMapInfo() {
-    return catchInternal(async () => {
-      const response = await this.client.get<{
-        url: string
-        date: string
-        size: number
-        key: string
-      }>('/maps/global-map-info')
-      return response.data
-    })()
+    const response = await this.client.get<{
+      url: string
+      date: string
+      size: number
+      key: string
+    }>('/maps/global-map-info')
+    return response.data
   }
 
+  // Not wrapped in catchInternal, like setupWorldBasemap: Maps Manager reports the failure.
   async downloadGlobalMap() {
-    return catchInternal(async () => {
-      const response = await this.client.post<{
-        message: string
-        filename: string
-        jobId?: string
-      }>('/maps/download-global-map')
-      return response.data
-    })()
+    const response = await this.client.post<{
+      message: string
+      filename: string
+      jobId?: string
+    }>('/maps/download-global-map')
+    return response.data
   }
 
   async listCountries() {
@@ -874,16 +888,16 @@ class API {
     query?: string
     language?: string
   }) {
-    return catchInternal(async () => {
-      return await this.client.get<ListRemoteZimFilesResponse>('/zim/list-remote', {
-        params: {
-          start,
-          count,
-          query,
-          language,
-        },
-      })
-    })()
+    // Not wrapped in catchInternal: when the online catalogue cannot be reached, the Content
+    // Explorer says so in place of the list instead of a toast per request.
+    return await this.client.get<ListRemoteZimFilesResponse>('/zim/list-remote', {
+      params: {
+        start,
+        count,
+        query,
+        language,
+      },
+    })
   }
 
   async listCatalogLanguages() {
@@ -903,14 +917,22 @@ class API {
     })()
   }
 
+  // Like updateSetting: a refusal (an address that is not a URL, the limit of 10 libraries)
+  // throws with the server's reason, so Content Explorer can show it; other failures resolve
+  // to undefined after the generic error toast.
   async addCustomLibrary(name: string, base_url: string) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.post<{
         message: string
         library: { id: number; name: string; base_url: string }
       }>('/zim/custom-libraries', { name, base_url })
       return response.data
-    })()
+    } catch (error) {
+      const refusal = refusalMessage(error)
+      if (refusal) throw new Error(refusal)
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async removeCustomLibrary(id: number) {
@@ -1259,14 +1281,24 @@ class API {
     })()
   }
 
+  /**
+   * A value the server will not store comes back as a 4xx with its reason, which is thrown for
+   * the caller to show: the server is the one judge of what a setting accepts. Any other failure
+   * shows the generic toast and resolves to undefined.
+   */
   async updateSetting(key: string, value: any) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.patch<{ success: boolean; message: string }>(
         '/system/settings',
         { key, value }
       )
       return response.data
-    })()
+    } catch (error) {
+      const refusal = refusalMessage(error)
+      if (refusal) throw new Error(refusal)
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async getNomadMd() {
@@ -1306,7 +1338,7 @@ class API {
   async preflightCustomApp(payload: {
     image?: string
     ports?: number[]
-    volumes?: Array<{ host_path: string; container_path: string }>
+    volumes?: Array<{ host_path: string; container_path: string; mode?: string }>
     exclude_service?: string
   }) {
     return catchInternal(async () => {
@@ -1323,7 +1355,7 @@ class API {
     friendly_name: string
     image: string
     ports?: Array<{ container: number; host: number }>
-    volumes?: Array<{ host_path: string; container_path: string }>
+    volumes?: Array<{ host_path: string; container_path: string; mode?: string }>
     env?: string[]
     category?: string
     icon?: string
@@ -1331,14 +1363,19 @@ class API {
     cpus?: number
     force?: boolean
   }) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.post<{
         success: boolean
         message: string
         service_name: string
       }>('/system/services/custom', payload)
       return response.data
-    })()
+    } catch (error) {
+      const failure = serverFailure(error)
+      if (failure) return failure
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async setServiceCustomUrl(service_name: string, custom_url: string | null) {
@@ -1352,33 +1389,48 @@ class API {
   }
 
   async deleteCustomApp(service_name: string, remove_image = false) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.delete<{ success: boolean; message: string }>(
         '/system/services/custom',
         { data: { service_name, remove_image } }
       )
       return response.data
-    })()
+    } catch (error) {
+      const failure = serverFailure(error)
+      if (failure) return failure
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async uninstallService(service_name: string, remove_image = false) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.post<{ success: boolean; message: string }>(
         '/system/services/uninstall',
         { service_name, remove_image }
       )
       return response.data
-    })()
+    } catch (error) {
+      const failure = serverFailure(error)
+      if (failure) return failure
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async updateCustomAppImage(service_name: string) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.post<{ success: boolean; message: string }>(
         '/system/services/custom/update',
         { service_name }
       )
       return response.data
-    })()
+    } catch (error) {
+      const failure = serverFailure(error)
+      if (failure) return failure
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async getServiceLogs(service_name: string, tail = 200) {
@@ -1418,7 +1470,7 @@ class API {
           category: string
           icon: string
           ports: Array<{ container: number; host: number }>
-          volumes: Array<{ host_path: string; container_path: string }>
+          volumes: Array<{ host_path: string; container_path: string; mode?: string }>
           env: string[]
           memory_mb?: number
           cpus?: number
@@ -1433,7 +1485,7 @@ class API {
     friendly_name: string
     image: string
     ports?: Array<{ container: number; host: number }>
-    volumes?: Array<{ host_path: string; container_path: string }>
+    volumes?: Array<{ host_path: string; container_path: string; mode?: string }>
     env?: string[]
     category?: string
     icon?: string
@@ -1441,14 +1493,19 @@ class API {
     cpus?: number
     force?: boolean
   }) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.put<{
         success: boolean
         message: string
         service_name: string
       }>('/system/services/custom', payload)
       return response.data
-    })()
+    } catch (error) {
+      const failure = serverFailure(error)
+      if (failure) return failure
+      reportInternalError(error)
+      return undefined
+    }
   }
 }
 

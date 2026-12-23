@@ -60,7 +60,7 @@ const Input: React.FC<InputProps> = ({
             required={required}
             className={classNames(
               inputClassName,
-              "block w-full rounded-md bg-surface px-3 py-2 text-base text-ink border border-line-strong placeholder:text-ink-3 focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6",
+              "block w-full rounded-md bg-surface px-3 py-2 text-base text-ink border border-line-strong placeholder:text-ink-3 focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring sm:text-sm/6 disabled:bg-disabled-bg disabled:text-disabled-ink",
               leftIcon ? "pl-10" : "pl-3",
               error ? "!border-danger-fg focus:outline-danger-fg !bg-danger-bg" : ""
             )}
