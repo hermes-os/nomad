@@ -134,6 +134,11 @@ test('pages keep inside the screen and the bar does not hide content', async () 
   // A flex item is as wide as its longest line unless it may shrink: one long command in a
   // docs code block widened the whole page on a phone.
   assert.match(await read('../../inertia/pages/docs/show.tsx'), /\bw-full min-w-0\b/)
+  // So did one long command in inline code (the FAQ's curl of update_nomad.sh at 320-390px).
+  assert.match(
+    await read('../../inertia/components/MarkdocRenderer.tsx'),
+    /const InlineCode[\s\S]*?<code className="[^"]*\bwrap-anywhere\b/
+  )
   const shell = await read('../../inertia/layouts/AppShell.tsx')
   // The old layout pinned "Back to Home" and the settings menu button over the page.
   assert.doesNotMatch(shell, /\babsolute\b/)

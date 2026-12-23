@@ -40,10 +40,11 @@ const Link = ({
   )
 }
 
-// Inline code component
+// Inline code component. A long command or setting has no space to break at, so it may wrap
+// anywhere instead of widening the page past a phone screen.
 const InlineCode = ({ content, children }: { content?: string; children?: React.ReactNode }) => {
   return (
-    <code className="bg-surface-2 text-ink border border-line px-1.5 py-0.5 rounded text-[0.875em] font-mono">
+    <code className="bg-surface-2 text-ink border border-line px-1.5 py-0.5 rounded text-[0.875em] font-mono wrap-anywhere">
       {content || children}
     </code>
   )

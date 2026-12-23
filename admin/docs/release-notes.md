@@ -128,7 +128,7 @@
 - **Dark theme**: Comments, links and headings in the Nomad.md editor are easier to read in the dark theme.
 - **Printing**: Reference pages print cleanly in black on white, without menus, buttons or open dialogs, even when the dark theme is on.
 - **Accessibility**: Animations stop when your system asks for reduced motion, and checkboxes and radio buttons use Nomad's olive accent in both themes.
-- **Docs**: Documentation pages now fit phone screens, and each one shows its own title in the browser tab.
+- **Docs**: Documentation pages now fit phone screens, long commands included, and each one shows its own title in the browser tab.
 - **Errors**: Missing pages and server errors show a clear message and a way back to the dashboard.
 - **Accessibility**: Screen readers announce each new page and keyboard focus moves to its content. Pages with the top bar start with a Skip to content link, and focused items are never hidden under the bar.
 - **Speed**: Pages load less code; the chat loads when you open it.
