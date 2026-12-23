@@ -8,6 +8,7 @@ STATUS_FILE="${SHARED_DIR}/update-status"
 LOG_FILE="${SHARED_DIR}/update-log"
 COMPOSE_FILE="/opt/nomad/compose.yml"
 COMPOSE_PROJECT_NAME="nomad"
+ADMIN_IMAGE_REPO="ghcr.io/hermes-os/nomad"
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
@@ -26,6 +27,27 @@ write_status() {
   "timestamp": "$(date -Iseconds)"
 }
 EOF
+}
+
+# Only tags of this shape may reach the sed on compose.yml in perform_update:
+# "latest", or a release tag such as v1.36.0 with an optional prerelease suffix
+# (v1.36.0-rc.1, offered when early access is on). The admin writes the request
+# file from a GitHub release tag_name; a `|`, `&` or newline in it would
+# otherwise rewrite compose.yml as sed commands. SystemUpdateService applies the
+# same check before it writes the request.
+is_valid_image_tag() {
+    [[ "$1" =~ ^(latest|v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]
+}
+
+# Puts the pre-update compose.yml back after a failed step. The backup stays on
+# disk for inspection.
+restore_compose_file() {
+    local backup="$1"
+    if [[ -f "$backup" ]] && cp "$backup" "$COMPOSE_FILE" 2>> "$LOG_FILE"; then
+        log "Restored compose.yml from ${backup}"
+    else
+        log "WARNING: Could not restore compose.yml from ${backup}"
+    fi
 }
 
 # Close the unauthenticated Dozzle web shell on hosts whose deployed
@@ -53,6 +75,7 @@ migrate_dozzle_shell_setting() {
 
 perform_update() {
     local target_tag="$1"
+    local compose_backup="${COMPOSE_FILE}.pre-update"
 
     log "Update request received - starting system update (target tag: ${target_tag})"
 
@@ -64,34 +87,61 @@ perform_update() {
     log "System update initiated"
     sleep 1
 
+    if ! is_valid_image_tag "$target_tag"; then
+        log "ERROR: Refusing target image tag '${target_tag}': expected 'latest' or a release tag such as v1.36.0"
+        write_status "error" 0 "Invalid target image tag - check logs"
+        return 1
+    fi
+
     # Close the unauthenticated Dozzle web shell BEFORE the pull and the
     # per-service recreate below, so the recreated dozzle container picks up
     # DOZZLE_ENABLE_SHELL=false. Never aborts the update on failure.
     migrate_dozzle_shell_setting
 
-    # Apply target image tag to compose.yml before pulling
+    # Stage 2: pull the admin image BEFORE compose.yml names it. If the pull
+    # fails (registry unreachable, release without an image), compose.yml must
+    # still point at an image that is on disk, or every later `docker compose
+    # up` would try to pull the missing tag and fail offline.
+    write_status "pulling" 20 "Pulling ${ADMIN_IMAGE_REPO}:${target_tag}..."
+    log "Pulling ${ADMIN_IMAGE_REPO}:${target_tag}..."
+
+    # Snapshot the images backing our managed repos before the pull supersedes
+    # them, so the post-update cleanup can drop only Nomad's own dangling layers.
+    PRE_UPDATE_IMAGE_IDS=$(snapshot_managed_image_ids)
+
+    if ! docker pull "${ADMIN_IMAGE_REPO}:${target_tag}" >> "$LOG_FILE" 2>&1; then
+        log "ERROR: Failed to pull ${ADMIN_IMAGE_REPO}:${target_tag}; compose.yml was left unchanged"
+        write_status "error" 0 "Failed to pull the admin image - check logs"
+        return 1
+    fi
+    log "Pulled ${ADMIN_IMAGE_REPO}:${target_tag}"
+
+    # Keep the pre-update compose.yml so a failure below can put the previous tag back.
+    if ! cp "$COMPOSE_FILE" "$compose_backup" 2>> "$LOG_FILE"; then
+        log "ERROR: Failed to back up compose.yml to ${compose_backup}"
+        write_status "error" 0 "Failed to back up compose.yml - check logs"
+        return 1
+    fi
+
     log "Applying image tag '${target_tag}' to compose.yml..."
     if sed -i "s|\(image: ghcr\.io/hermes-os/nomad\):.*|\1:${target_tag}|" "$COMPOSE_FILE" 2>> "$LOG_FILE"; then
         log "Successfully updated compose.yml admin image tag to '${target_tag}'"
     else
         log "ERROR: Failed to update compose.yml image tag"
+        restore_compose_file "$compose_backup"
         write_status "error" 0 "Failed to update compose.yml image tag - check logs"
         return 1
     fi
 
-    # Stage 2: Pulling images
-    write_status "pulling" 20 "Pulling latest Docker images..."
-    log "Pulling latest Docker images..."
-
-    # Snapshot the images backing our managed repos before the pull supersedes
-    # them, so the post-update cleanup can drop only Nomad's own dangling layers.
-    PRE_UPDATE_IMAGE_IDS=$(snapshot_managed_image_ids)
+    write_status "pulling" 40 "Pulling the remaining Docker images..."
+    log "Pulling the remaining Docker images..."
 
     if docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" pull >> "$LOG_FILE" 2>&1; then
         log "Successfully pulled latest images"
         write_status "pulled" 60 "Images pulled successfully"
     else
         log "ERROR: Failed to pull images"
+        restore_compose_file "$compose_backup"
         write_status "error" 0 "Failed to pull Docker images - check logs"
         return 1
     fi
@@ -126,6 +176,12 @@ perform_update() {
             log "  ✓ Successfully recreated $service"
         else
             log "  ERROR: Failed to recreate $service"
+            if [[ "$service" == "admin" ]]; then
+                # The new admin never started, so the previous tag is still the one to run.
+                restore_compose_file "$compose_backup"
+            else
+                log "  compose.yml keeps tag '${target_tag}' because the new admin already runs on it; the previous compose.yml is at ${compose_backup}"
+            fi
             write_status "error" $current_progress "Failed to recreate $service - check logs"
             return 1
         fi

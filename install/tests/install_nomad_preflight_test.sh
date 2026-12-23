@@ -137,7 +137,23 @@ assert_failure_with "occupied Dozzle port identifies the port" "Port 9999/tcp is
 is_port_in_use() { [[ "$1" == "8080" ]]; }
 assert_failure_with "occupied Admin port identifies the port" "Port 8080/tcp is already in use" run_host_preflight "$COMPOSE_FILE"
 
-assert_failure_with "occupied port warns that rerunning resets the database" "Rerunning the installer is not an update path" run_host_preflight "$COMPOSE_FILE"
+assert_failure_with "occupied port points at the update script instead of a re-run" "Rerunning the installer is not an update path" run_host_preflight "$COMPOSE_FILE"
+
+# The advice names scripts that exist on the host. A pre-fork installation keeps them in the
+# legacy directory until the installer has moved it, so NOMAD_DIR does not exist there yet.
+preflight_dirs=$(mktemp -d)
+mkdir -p "$preflight_dirs/legacy" "$preflight_dirs/nomad"
+# shellcheck disable=SC2034  # NOMAD_DIR and LEGACY_NOMAD_DIR are read by run_host_preflight
+run_host_preflight_in() {
+  local NOMAD_DIR="$1" LEGACY_NOMAD_DIR="$2"
+  run_host_preflight "$COMPOSE_FILE"
+}
+assert_failure_with "occupied port on a pre-fork host points at its own stop script" \
+  "Rerunning the installer is not an update path for a running installation: stop it with ${preflight_dirs}/legacy/stop_nomad.sh, then re-run the installer to move it to ${preflight_dirs}/missing." \
+  run_host_preflight_in "$preflight_dirs/missing" "$preflight_dirs/legacy"
+assert_failure_with "occupied port on an installed host points at its update script" \
+  "Rerunning the installer is not an update path: run ${preflight_dirs}/nomad/update_nomad.sh to update" \
+  run_host_preflight_in "$preflight_dirs/nomad" "$preflight_dirs/legacy"
 
 preflight_line=$(grep -n '^[[:space:]]*run_host_preflight ' "$INSTALLER" | tail -n 1 | cut -d: -f1)
 create_line=$(grep -n '^[[:space:]]*create_nomad_directory$' "$INSTALLER" | tail -n 1 | cut -d: -f1)
@@ -186,6 +202,7 @@ else
 fi
 
 rm -f /tmp/nomad-preflight-test.out /tmp/nomad-preflight-main-test.out "$edge_compose"
+rm -rf "$preflight_dirs"
 
 if (( failures > 0 )); then
   printf '\n%d test(s) failed\n' "$failures"

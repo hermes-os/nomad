@@ -18,8 +18,11 @@ x-logging: &default-logging
 
 services:
   admin:
+    # The installer pins this tag to the release it installs; the in-app updater and update_nomad.sh
+    # move it to the next release after pulling that image. There is deliberately no
+    # `pull_policy: always`: `docker compose up` starts from the image already on disk, so a storage
+    # relocation or a recovery works offline and never silently upgrades the admin.
     image: ghcr.io/hermes-os/nomad:latest
-    pull_policy: always
     container_name: nomad_admin
     logging: *default-logging
     restart: unless-stopped

@@ -11,6 +11,20 @@ interface UpdateStatus {
   timestamp: string
 }
 
+/**
+ * Tags the sidecar may be asked to install: `latest`, or a release tag such as
+ * `v1.36.0` with an optional prerelease suffix (`v1.36.0-rc.1`, offered when early
+ * access is on). The sidecar splices `target_tag` into a host-side `sed` on
+ * /opt/nomad/compose.yml (install/sidecar-updater/update-watcher.sh), so a `|`,
+ * `&` or newline in a GitHub release `tag_name` must be stopped before the
+ * request is written. The sidecar applies the same pattern.
+ */
+export const IMAGE_TAG_PATTERN = /^(latest|v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$/
+
+export function isValidImageTag(tag: string): boolean {
+  return IMAGE_TAG_PATTERN.test(tag)
+}
+
 export class SystemUpdateService {
   private static SHARED_DIR = '/app/update-shared'
   private static REQUEST_FILE = join(SystemUpdateService.SHARED_DIR, 'update-request')
@@ -45,6 +59,17 @@ export class SystemUpdateService {
       if (!targetTag) {
         const latestVersion = await KVStore.getValue('system.latestVersion')
         targetTag = latestVersion ? `v${latestVersion}` : 'latest'
+      }
+
+      if (!isValidImageTag(targetTag)) {
+        logger.error(
+          `[SystemUpdateService]: Refusing to request an update to image tag ${JSON.stringify(targetTag)}: expected 'latest' or a release tag such as v1.36.0`
+        )
+        return {
+          success: false,
+          message:
+            'The update target is not a valid release tag. Check for updates again and retry.',
+        }
       }
 
       const requestData = {

@@ -2,8 +2,8 @@
 
 ## Install scripts never refresh themselves, so fixes in them do not reach installed hosts
 Where: `install/update_nomad.sh`, `install/sidecar-updater/update-watcher.sh`, `install/install_nomad.sh` (`download_helper_scripts`), `install/management_compose.yaml` (`updater` service).
-What happens: `/opt/nomad/update_nomad.sh` is written once, by the installer (`install_nomad.sh`, `download_helper_scripts`), and `update_nomad.sh` contains no `curl` or `wget`. The in-app updater recreates only `admin mysql redis dozzle` (`update-watcher.sh:106`); the `updater` container is built from `./sidecar-updater` and is rebuilt only by the installer or the one-shot `install/run_updater_fixes.sh`. So the Dozzle shell migration in both scripts only runs on hosts that already hold the new scripts. A host on the old scripts that updates by either path keeps `DOZZLE_ENABLE_SHELL=true` in `/opt/nomad/compose.yml`; re-running the installer is the only path that re-downloads the compose file (`install_nomad.sh`, `download_management_compose_file`). Still true after the upstream 1.35.3 merge: neither script contains `curl` or `wget`, and the compose template now also builds the disk-collector sidecar from downloaded files that nothing refreshes.
-How found: reading `install/` at a20a047 and again after the upstream 1.35.3 merge on 2026-12-22; `grep -c 'curl\|wget'` returns 0 for `update_nomad.sh` and `update-watcher.sh`.
+What happens: `/opt/nomad/update_nomad.sh` is written once, by the installer (`install_nomad.sh`, `download_helper_scripts`), and `update_nomad.sh` never downloads a newer copy of itself or of the sidecar files (its only `curl` reads the GitHub releases redirect for the admin image tag). The in-app updater recreates only `admin mysql redis dozzle` (`update-watcher.sh:156`); the `updater` container is built from `./sidecar-updater` and is rebuilt only by the installer or the one-shot `install/run_updater_fixes.sh`. So the Dozzle shell migration in both scripts only runs on hosts that already hold the new scripts. A host on the old scripts that updates by either path keeps `DOZZLE_ENABLE_SHELL=true` in `/opt/nomad/compose.yml`; re-running the installer is the only path that re-downloads the compose file (`install_nomad.sh`, `download_management_compose_file`). Still true after the upstream 1.35.3 merge and the December 2026 sprint: neither script refreshes itself, and the compose template now also builds the disk-collector sidecar from downloaded files that nothing refreshes.
+How found: reading `install/` at a20a047 and again after the upstream 1.35.3 merge on 2026-12-22; `update-watcher.sh` has no `curl` or `wget`, and the only `curl` in `update_nomad.sh` reads the releases redirect (rechecked 2026-12-23).
 
 ## Dozzle shell migration has never run on a real Debian host
 Where: `install/update_nomad.sh` (`migrate_legacy_compose_file`), `install/sidecar-updater/update-watcher.sh` (`migrate_dozzle_shell_setting`).
@@ -11,7 +11,7 @@ What happens: only temp-file tests exercise the migration (`install/tests/test_d
 How found: `npm test` at a20a047 (21 passed, 0 failed) covers temp files only.
 
 ## Dozzle shell migration rewrites by line, not by service
-Where: `install/update_nomad.sh:133-134`, `install/sidecar-updater/update-watcher.sh:44-45`.
+Where: `install/update_nomad.sh:135-136`, `install/sidecar-updater/update-watcher.sh:66-67`.
 What happens: the anchored `sed` flips any `- DOZZLE_ENABLE_SHELL=true` list item in the file, whichever service it belongs to, and also one inside a `command: |` block. The shipped template has a single occurrence under `dozzle`, so stock installs are unaffected; a hand-edited compose file with a second matching line would be rewritten. An operator who set `true` on purpose is reset on every update.
 How found: direct execution of the expressions against fixture files while verifying e6aa951.
 

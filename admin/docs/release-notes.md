@@ -18,6 +18,11 @@
 - **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
 - **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
 - **Storage**: Temporary upload files no longer pile up in the system temp folder.
+- **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one). It replaces the compose file and helper scripts, so manual edits to the compose file are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
+- **Updates**: `docker compose up` no longer pulls a new admin image on its own, so bringing the stack back after a storage move or a recovery works offline. When a release is published, the installer and `update_nomad.sh` pin the admin to it and only ever move it forward, so a host on an early-access prerelease is not taken back to an older release.
+- **Updates**: When an in-app update cannot pull the new admin image (registry unreachable, missing image), the compose file stays on the installed version. When pulling the other images or starting the new admin fails, the updater puts the previous compose file back from `compose.yml.pre-update`. Malformed release tags are refused before they reach the host.
+- **System**: Drives and network shares whose name or mount point contains a space (for example a USB drive labelled "My Passport") now appear in disk usage instead of being left out or blanking the whole panel, and a network share that stops responding no longer holds up the disk figures.
+- **Reliability**: The admin waits for the database to be ready before running migrations, so restarts and updates no longer log spurious migration failures.
 
 ### Improvements
 - **Install**: The updater and disk-collector sidecars are built on the host from this repository's files instead of pulled from the upstream registry, so in-app updates target this fork's image and install directory

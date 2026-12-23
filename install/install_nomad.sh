@@ -41,9 +41,12 @@ SIDECAR_DISK_COLLECTOR_SCRIPT_URL="https://raw.githubusercontent.com/hermes-os/n
 START_SCRIPT_URL="https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/start_nomad.sh"
 STOP_SCRIPT_URL="https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/stop_nomad.sh"
 UPDATE_SCRIPT_URL="https://raw.githubusercontent.com/hermes-os/nomad/refs/heads/main/install/update_nomad.sh"
+ADMIN_IMAGE_REPO="ghcr.io/hermes-os/nomad"
+RELEASES_LATEST_URL="https://github.com/hermes-os/nomad/releases/latest"
 script_option_debug='true'
 accepted_terms='false'
 local_ip_address=''
+admin_image_tag='latest'
 LEGACY_MIGRATION_PERFORMED='false'
 preflight_compose_file=''
 
@@ -378,7 +381,8 @@ setup_nvidia_container_toolkit() {
 
 get_install_confirmation(){
   echo -e "${YELLOW}#${RESET} This script will install Nomad and its dependencies on your machine."
-  echo -e "${YELLOW}#${RESET} If you already have Nomad installed with customized config or data, please be aware that running this installation script may overwrite existing files and configurations. It is highly recommended to back up any important data/configs before proceeding."
+  echo -e "${YELLOW}#${RESET} If Nomad is already installed here, re-running this script replaces ${NOMAD_DIR}/compose.yml and the helper scripts with the current versions, keeps the existing credentials, database and storage, and moves the admin to the latest Nomad release when one can be reached (never to an older one). Any manual edits to compose.yml are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. ${NOMAD_DIR}/update_nomad.sh is the usual way to update."
+  echo -e "${YELLOW}#${RESET} Back up anything important before proceeding."
   read -p "Are you sure you want to continue? (y/N): " choice
   case "$choice" in
     y|Y )
@@ -521,11 +525,11 @@ create_disk_info_file() {
 download_management_compose_file() {
   local compose_file_path="${NOMAD_DIR}/compose.yml"
   local compose_temp_path
-  local existing_url
-  local existing_app_key
-  local existing_db_password
-  local existing_db_root_password
-  local existing_mysql_password
+  local existing_url=''
+  local existing_app_key=''
+  local existing_db_password=''
+  local existing_db_root_password=''
+  local existing_mysql_password=''
 
   if [[ -f "$compose_file_path" ]]; then
     existing_url=$(sed -n 's/^[[:space:]]*- URL=//p' "$compose_file_path" | head -n1)
@@ -567,16 +571,28 @@ download_management_compose_file() {
   local db_user_password="${existing_db_password:-${existing_mysql_password:-$(generateRandomPass)}}"
   local application_url="${existing_url:-http://${local_ip_address}:8080}"
 
-  # If MySQL data directory exists from a previous install attempt, remove it.
-  # MySQL only initializes credentials on first startup when the data dir is empty.
-  # If stale data exists, MySQL ignores the new passwords above and uses the old ones,
-  # causing "Access denied" errors when the admin container tries to connect.
-  if [[ -d "${NOMAD_DIR}/mysql" ]]; then
-    echo -e "${YELLOW}#${RESET} Removing existing MySQL data directory to ensure credentials match...\\n"
-    sudo rm -rf "${NOMAD_DIR}/mysql"
+  # MySQL reads MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD only when it initializes an empty data
+  # directory. When compose.yml carried credentials, they were reused above and the data in
+  # ${NOMAD_DIR}/mysql belongs to them, so it stays: that directory holds every setting,
+  # installed-resource record and chat of an existing installation. Only when there are no
+  # credentials to reuse (a first attempt that failed before compose.yml was written) would the
+  # freshly generated passwords not match the data; then the directory is moved aside under a
+  # timestamped name, never deleted, so MySQL initializes a fresh database that the new
+  # passwords open.
+  if [[ -d "${NOMAD_DIR}/mysql" && ( -z "$existing_db_root_password" || -z "${existing_db_password:-$existing_mysql_password}" ) ]]; then
+    local orphaned_mysql_dir
+    orphaned_mysql_dir="${NOMAD_DIR}/mysql.orphaned.$(date +%Y%m%d%H%M%S)"
+    echo -e "${YELLOW}#${RESET} Found a MySQL data directory at ${NOMAD_DIR}/mysql but no database credentials to reuse in ${compose_file_path}."
+    echo -e "${YELLOW}#${RESET} Moving it to ${orphaned_mysql_dir} so the new credentials can initialize a fresh database. Delete that directory once you are sure it holds nothing you need.\\n"
+    if ! sudo mv "${NOMAD_DIR}/mysql" "$orphaned_mysql_dir"; then
+      rm -f "$compose_temp_path"
+      echo -e "${RED}#${RESET} Failed to move the existing MySQL data directory aside."
+      exit 1
+    fi
   fi
 
-  # Inject dynamic env values into the compose file
+  # Inject dynamic env values into the compose file. The admin image tag was resolved by
+  # resolve_admin_image_tag (a validated release tag, the installed one, or `latest`).
   echo -e "${YELLOW}#${RESET} Configuring docker-compose file env variables...\\n"
   if ! sed -i \
     -e "s|URL=replaceme|URL=${application_url}|g" \
@@ -584,6 +600,7 @@ download_management_compose_file() {
     -e "s|DB_PASSWORD=replaceme|DB_PASSWORD=${db_user_password}|g" \
     -e "s|MYSQL_ROOT_PASSWORD=replaceme|MYSQL_ROOT_PASSWORD=${db_root_password}|g" \
     -e "s|MYSQL_PASSWORD=replaceme|MYSQL_PASSWORD=${db_user_password}|g" \
+    -e "s|^\([[:space:]]*image: ghcr\.io/hermes-os/nomad\):.*|\1:${admin_image_tag:-latest}|" \
     "$compose_temp_path"; then
     rm -f "$compose_temp_path"
     echo -e "${RED}#${RESET} Failed to configure the docker compose file."
@@ -603,6 +620,82 @@ download_management_compose_file() {
   fi
 
   echo -e "${GREEN}#${RESET} Docker compose file configured successfully.\\n"
+}
+
+# Picks the admin image tag that compose.yml will name. A re-run starts from the release tag
+# the existing compose.yml names when that image is on disk (a host pinned by the in-app
+# updater or update_nomad.sh), so a failed release lookup or pull never swaps a pinned release
+# for whatever `latest` image is on disk; pin_newer_release moves it forward when it can. Any
+# other tag starts from `latest` like a first install, including an upstream tag that the
+# legacy migration carried over onto this image name, which may never have been published
+# here. When the tag stays `latest`, that image is refreshed, as the template's former
+# `pull_policy: always` did on every start.
+resolve_admin_image_tag() {
+  local installed
+  installed=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "${NOMAD_DIR}/compose.yml" 2>/dev/null | head -n1)
+  admin_image_tag='latest'
+  if [[ "$installed" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+    && sudo docker image inspect "${ADMIN_IMAGE_REPO}:${installed}" > /dev/null 2>&1; then
+    admin_image_tag="$installed"
+  fi
+  if pin_newer_release || [[ "$admin_image_tag" != 'latest' ]]; then
+    return 0
+  fi
+  echo -e "${YELLOW}#${RESET} Refreshing ${ADMIN_IMAGE_REPO}:latest...\\n"
+  if ! sudo docker pull "${ADMIN_IMAGE_REPO}:latest"; then
+    echo -e "${YELLOW}#${RESET} Could not refresh ${ADMIN_IMAGE_REPO}:latest; the image already on disk, if any, is used.\\n"
+  fi
+}
+
+# Moves admin_image_tag to the newest published release, so compose.yml names a fixed version:
+# `docker compose up` then never pulls a newer image on its own, and it works offline once that
+# image is on disk. GitHub redirects /releases/latest to /releases/tag/vX.Y.Z, or to /releases
+# while nothing is published; the tag is read from that URL, must look like a release tag before
+# it can reach sed, must be newer than admin_image_tag (release_is_newer), and its image is
+# pulled here so a release without a published image cannot break the start. Fails, leaving
+# admin_image_tag as it was, otherwise.
+pin_newer_release() {
+  local release_url tag
+  if ! release_url=$(curl -fsSLI --connect-timeout 10 --max-time 30 -o /dev/null -w '%{url_effective}' "$RELEASES_LATEST_URL" 2>/dev/null); then
+    echo -e "${YELLOW}#${RESET} Could not resolve the latest Nomad release; the admin image keeps the '${admin_image_tag}' tag.\\n"
+    return 1
+  fi
+  if [[ "$release_url" != */releases/tag/* ]]; then
+    echo -e "${YELLOW}#${RESET} No published Nomad release found; the admin image keeps the '${admin_image_tag}' tag.\\n"
+    return 1
+  fi
+  tag="${release_url##*/}"
+  if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo -e "${YELLOW}#${RESET} Unexpected release tag '${tag}'; the admin image keeps the '${admin_image_tag}' tag.\\n"
+    return 1
+  fi
+  if ! release_is_newer "$admin_image_tag" "$tag"; then
+    echo -e "${GREEN}#${RESET} The admin image is already at ${admin_image_tag}, not older than release ${tag}; keeping it.\\n"
+    return 1
+  fi
+  echo -e "${YELLOW}#${RESET} Pulling ${ADMIN_IMAGE_REPO}:${tag}...\\n"
+  if ! sudo docker pull "${ADMIN_IMAGE_REPO}:${tag}"; then
+    echo -e "${YELLOW}#${RESET} No ${ADMIN_IMAGE_REPO}:${tag} image could be pulled; the admin image keeps the '${admin_image_tag}' tag.\\n"
+    return 1
+  fi
+  admin_image_tag="$tag"
+  echo -e "${GREEN}#${RESET} The admin image is pinned to release ${tag}.\\n"
+}
+
+# Succeeds when release tag $2 (vX.Y.Z) is newer than the admin image tag $1 that compose.yml
+# names now. A tag without a version (latest, or none) always counts as older. A prerelease
+# (vX.Y.Z-rc.N, installed through early access) counts as older than its own vX.Y.Z but newer
+# than every earlier release, so an early-access host is never moved back to an older admin
+# that would run against a database the prerelease has already migrated.
+release_is_newer() {
+  local installed="$1" release="${2#v}" installed_version
+  [[ "$installed" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)(-.+)?$ ]] || return 0
+  installed_version="${BASH_REMATCH[1]}"
+  if [[ "$installed_version" == "$release" ]]; then
+    [[ -n "${BASH_REMATCH[2]}" ]]
+    return
+  fi
+  [[ "$(printf '%s\n%s\n' "$installed_version" "$release" | sort -V | tail -n1)" == "$release" ]]
 }
 
 download_sidecar_file() {
@@ -777,7 +870,13 @@ run_host_preflight() {
     done < <(get_published_management_ports "$compose_file")
 
     if [[ "$port_conflict" == true ]]; then
-      echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path and will reset the database."
+      # A pre-fork installation keeps its helper scripts in the legacy directory until the
+      # installer has moved it, which it can only do once that stack is stopped.
+      if [[ ! -e "$NOMAD_DIR" && -e "$LEGACY_NOMAD_DIR" ]]; then
+        echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path for a running installation: stop it with ${LEGACY_NOMAD_DIR}/stop_nomad.sh, then re-run the installer to move it to ${NOMAD_DIR}."
+      else
+        echo -e "${RED}#${RESET} If Nomad is already installed on this host, these ports are expected to be in use. Rerunning the installer is not an update path: run ${NOMAD_DIR}/update_nomad.sh to update, or stop Nomad with ${NOMAD_DIR}/stop_nomad.sh before re-running the installer to refresh its configuration."
+      fi
     fi
   fi
 
@@ -954,6 +1053,7 @@ main() {
   create_nomad_directory
   download_sidecar_files
   download_helper_scripts
+  resolve_admin_image_tag
   download_management_compose_file "$preflight_compose_file"
   start_management_containers
   migrate_legacy_container_networks || exit 1

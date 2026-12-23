@@ -27,6 +27,8 @@ LEGACY_NOMAD_DIR="${LEGACY_NOMAD_DIR:-/opt/project-nomad}"
 COMPOSE_PROJECT_NAME="nomad"
 LEGACY_COMPOSE_PROJECT_NAME="project-nomad"
 LEGACY_MIGRATION_PERFORMED='false'
+ADMIN_IMAGE_REPO="ghcr.io/hermes-os/nomad"
+RELEASES_LATEST_URL="https://github.com/hermes-os/nomad/releases/latest"
 
 ###################################################################################################################################################################################################
 #                                                                                                                                                                                                 #
@@ -209,8 +211,67 @@ migrate_legacy_container_networks() {
   fi
 }
 
+# Succeeds when release tag $2 (vX.Y.Z) is newer than the admin image tag $1 that compose.yml
+# names now. A tag without a version (latest, or none) always counts as older. A prerelease
+# (vX.Y.Z-rc.N, installed through early access) counts as older than its own vX.Y.Z but newer
+# than every earlier release, so an early-access host is never moved back to an older admin
+# that would run against a database the prerelease has already migrated.
+release_is_newer() {
+  local installed="$1" release="${2#v}" installed_version
+  [[ "$installed" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)(-.+)?$ ]] || return 0
+  installed_version="${BASH_REMATCH[1]}"
+  if [[ "$installed_version" == "$release" ]]; then
+    [[ -n "${BASH_REMATCH[2]}" ]]
+    return
+  fi
+  [[ "$(printf '%s\n%s\n' "$installed_version" "$release" | sort -V | tail -n1)" == "$release" ]]
+}
+
+# Moves compose.yml's admin image forward to the newest published release. The installer and
+# the in-app updater pin that tag, so a plain `docker compose pull` would only refresh the
+# version already installed. GitHub redirects /releases/latest to /releases/tag/vX.Y.Z, or to
+# /releases while nothing is published; the tag must look like a release tag before it reaches
+# sed, it must be newer than the tag compose.yml names (release_is_newer), and its image is
+# pulled before compose.yml names it, so a failed pull leaves the file pointing at an image that
+# is on disk. Without a reachable release the current tag stays; the `docker compose pull` in
+# force_recreate still needs the registry.
+pin_admin_image_to_latest_release() {
+  local compose_file="$1"
+  local release_url tag installed
+
+  if ! release_url=$(curl -fsSLI --connect-timeout 10 --max-time 30 -o /dev/null -w '%{url_effective}' "$RELEASES_LATEST_URL" 2>/dev/null); then
+    echo -e "${YELLOW}#${RESET} Could not resolve the latest Nomad release; keeping the admin image tag in ${compose_file}."
+    return 0
+  fi
+  if [[ "$release_url" != */releases/tag/* ]]; then
+    echo -e "${YELLOW}#${RESET} No published Nomad release found; keeping the admin image tag in ${compose_file}."
+    return 0
+  fi
+  tag="${release_url##*/}"
+  if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo -e "${YELLOW}#${RESET} Unexpected release tag '${tag}'; keeping the admin image tag in ${compose_file}."
+    return 0
+  fi
+  installed=$(sed -n 's|^[[:space:]]*image: ghcr\.io/hermes-os/nomad:||p' "$compose_file" | head -n1)
+  if ! release_is_newer "$installed" "$tag"; then
+    echo -e "${GREEN}#${RESET} The admin image is already at ${installed}, not older than release ${tag}; keeping it."
+    return 0
+  fi
+  echo -e "${YELLOW}#${RESET} Pulling ${ADMIN_IMAGE_REPO}:${tag}..."
+  if ! docker pull "${ADMIN_IMAGE_REPO}:${tag}"; then
+    echo -e "${YELLOW}#${RESET} Could not pull ${ADMIN_IMAGE_REPO}:${tag}; keeping the admin image tag in ${compose_file}."
+    return 0
+  fi
+  if ! sed -i "s|^\([[:space:]]*image: ghcr\.io/hermes-os/nomad\):.*|\1:${tag}|" "$compose_file"; then
+    echo -e "${RED}#${RESET} Failed to set the admin image tag in ${compose_file}."
+    exit 1
+  fi
+  echo -e "${GREEN}#${RESET} Admin image set to release ${tag} in ${compose_file}."
+}
+
 force_recreate() {
   migrate_legacy_compose_file "${NOMAD_DIR}/compose.yml"
+  pin_admin_image_to_latest_release "${NOMAD_DIR}/compose.yml"
 
   echo -e "${YELLOW}#${RESET} Pulling the latest Docker images..."
   if ! docker compose -p "$COMPOSE_PROJECT_NAME" -f "${NOMAD_DIR}/compose.yml" pull; then
