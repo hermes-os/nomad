@@ -45,7 +45,7 @@
 - **AI Chat**: Screen readers are told when the assistant is thinking or answering, and new messages and finished answers are announced. The chat window also has a name.
 - **AI Chat**: An answer that stops while the model is still reasoning no longer looks as if it is still being written.
 - **Easy Setup**: If the appliance does not accept an install or download, the wizard stays on the review step and shows exactly what was not started. Pressing Complete Setup again retries only those items.
-- **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, and the page no longer scrolls sideways.
+- **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, the page no longer scrolls sideways, and the app cards give their text more room on small phones.
 - **System Update**: A failed update check now says so and keeps your version shown, instead of reporting 'System is up to date'. Start Update explains why it was refused, and reloading the page during an update shows its progress again.
 - **Benchmark**: Run Full Benchmark and AI Only now correctly require the AI Assistant to be installed.
 - **Debug Info**: The Copy button only says 'Copied!' when the text really was copied. Otherwise it leaves the text selected and asks you to press Ctrl/Cmd+C.

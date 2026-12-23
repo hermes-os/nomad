@@ -718,7 +718,7 @@ export default function EasySetupWizard(props: {
       <div
         key={capability.id}
         className={classNames(
-          'relative p-6 rounded-lg border transition-colors has-[button:focus-visible]:focus-ring',
+          'relative p-4 sm:p-6 rounded-lg border transition-colors has-[button:focus-visible]:focus-ring',
           isChecked
             ? 'border-accent-ink bg-accent-soft'
             : 'border-line bg-surface-primary hover:border-line-strong'
@@ -761,7 +761,7 @@ export default function EasySetupWizard(props: {
           </div>
           <div
             className={classNames(
-              'ml-4 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-colors flex-shrink-0',
+              'ml-3 sm:ml-4 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-colors flex-shrink-0',
               isChecked ? 'border-accent-ink bg-accent-ink' : 'border-line-strong'
             )}
           >
