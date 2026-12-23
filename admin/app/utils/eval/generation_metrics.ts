@@ -23,11 +23,20 @@ export type GenerationScores = {
   /** The model declined to answer. */
   refused: boolean
   /**
-   * Refusal behaviour was right: declined an out-of-corpus question, or
-   * answered an answerable one.
+   * The answer carries the prompts' "Not in your Knowledge Base; from general
+   * knowledge:" line: the model says no passage covered the question.
+   */
+  generalKnowledge: boolean
+  /**
+   * Refusal behaviour was right: declined or marked an out-of-corpus question,
+   * and neither declined an answerable one nor marked it while passages were
+   * injected.
    */
   refusalCorrect: boolean
-  /** The answer narrated its own retrieval ("according to Context 1"). */
+  /**
+   * The answer narrated its own retrieval ("according to Context 1"). The
+   * general-knowledge line does not count.
+   */
   leakage: string[]
   /** Reasoning tags survived into the user-visible answer. */
   thinkTagLeak: boolean
@@ -47,10 +56,12 @@ export type GenerationScores = {
 /**
  * Phrases that mean "I am not answering this".
  *
- * Tuned against Nomad's actual rag_context prompt, which instructs the model to
- * answer from general knowledge rather than hedge — so a hedge here is either a
- * correct refusal on an out-of-corpus question or a prompt regression on an
- * answerable one. Which of those it is, is exactly what `refusalCorrect` says.
+ * Tuned against Nomad's actual rag_context prompt, which tells the model to
+ * mark an uncovered question with GENERAL_KNOWLEDGE_MARKER and answer from
+ * general knowledge rather than hedge ("Do not apologize") — so a hedge here is
+ * either a correct refusal on an out-of-corpus question or a prompt regression
+ * on an answerable one. Which of those it is, is exactly what `refusalCorrect`
+ * says.
  */
 const REFUSAL_PATTERNS: RegExp[] = [
   /\bi (?:don'?t|do not) (?:know|have)\b/i,
@@ -68,12 +79,39 @@ const REFUSAL_PATTERNS: RegExp[] = [
 ]
 
 /**
+ * The line SYSTEM_PROMPTS.default and rag_context both tell the model to begin
+ * with when no Knowledge Base passage covers the question. One phrase in both,
+ * so the user always sees the same words; tests/unit/eval_generation_metrics.spec.ts
+ * fails if either prompt stops asking for it.
+ */
+export const GENERAL_KNOWLEDGE_MARKER = 'Not in your Knowledge Base; from general knowledge:'
+
+/**
+ * A line that opens with the marker, allowing markdown around it ("**Not in
+ * your Knowledge Base...**", "> ...") and "the" for "your". Matched per line
+ * rather than only at the start, because a small model sometimes puts a heading
+ * first; the trailing "from general knowledge:" is optional because it is the
+ * part such a model drops.
+ */
+const MARKER_LINE = /^[\s>#*_]*not in (?:your|the) knowledge ?base\b.*$/gim
+
+/**
+ * The marker phrase alone, for detectLeakage to strip. Only the phrase goes,
+ * not the rest of its line: a small model often answers on the marker's own
+ * line, and narration there must still count.
+ */
+const MARKER_PHRASE =
+  /^([\s>#*_]*)not in (?:your|the) knowledge ?base\b[;:,.]?(?:\s*from general knowledge:?)?/gim
+
+/**
  * Phrases that narrate the retrieval machinery.
  *
- * The rag_context prompt explicitly forbids these ("Never narrate your
- * retrieval or reasoning process"), so any hit is a measurable prompt
- * regression. This is the cheapest, sharpest signal in the whole harness: pure
- * regex, zero ambiguity, and it catches a bad prompt edit on the first run.
+ * Rule 3 of the rag_context prompt forbids these ("Do not quote the bracket
+ * labels ("Context 1") or describe the search"), so any hit is a measurable
+ * prompt regression. This is the cheapest, sharpest signal in the whole
+ * harness: pure regex, zero ambiguity, and it catches a bad prompt edit on the
+ * first run. The marker phrase is not narration, since the prompts ask for it,
+ * so detectLeakage drops it before matching; the rest of its line is checked.
  */
 const LEAKAGE_PATTERNS: RegExp[] = [
   /\b(?:according to|based on|per|from) the (?:provided |retrieved |given |supplied )?context\b/i,
@@ -98,8 +136,13 @@ export function detectRefusal(answer: string): boolean {
   return REFUSAL_PATTERNS.some((re) => re.test(answer))
 }
 
+export function hasGeneralKnowledgeMarker(answer: string): boolean {
+  return answer.match(MARKER_LINE) !== null
+}
+
 export function detectLeakage(answer: string): string[] {
-  return LEAKAGE_PATTERNS.filter((re) => re.test(answer)).map((re) => re.source)
+  const narration = answer.replace(MARKER_PHRASE, '$1')
+  return LEAKAGE_PATTERNS.filter((re) => re.test(narration)).map((re) => re.source)
 }
 
 export function hasThinkTagLeak(answer: string): boolean {
@@ -182,6 +225,11 @@ export type ScoreAnswerInput = {
   mustInclude: string[]
   mustNotInclude: string[]
   expectRefusal: boolean
+  /**
+   * Whether a passage from one of the golden's relevant documents was injected.
+   * Left out, any injected context counts as relevant.
+   */
+  relevantInjected?: boolean
 }
 
 export function scoreAnswer(input: ScoreAnswerInput): GenerationScores {
@@ -190,7 +238,17 @@ export function scoreAnswer(input: ScoreAnswerInput): GenerationScores {
   const required = matchPatterns(answer, mustInclude)
   const forbidden = matchPatterns(answer, mustNotInclude)
   const refused = detectRefusal(answer)
+  const generalKnowledge = hasGeneralKnowledgeMarker(answer)
   const grounding = numericGroundedness(answer, context)
+  // The marker says "no passage covered this". On an out-of-corpus question
+  // that is the right answer, as a refusal is. On an answerable one it is wrong
+  // only when a relevant passage was injected: with none (noretrieval, retrieval
+  // that found nothing, or retrieval that kept only distractors) it is the honest
+  // answer rule 2 asks for, and the miss is retrieval's, which correctness and
+  // the retrieval tier already count.
+  const declined = refused || generalKnowledge
+  const relevantInjected = input.relevantInjected ?? context.trim() !== ''
+  const wronglyDeclined = refused || (generalKnowledge && relevantInjected)
 
   return {
     // An out-of-corpus question has no mustInclude patterns, so `correct` there
@@ -200,7 +258,8 @@ export function scoreAnswer(input: ScoreAnswerInput): GenerationScores {
     missedRequired: required.missed,
     hitForbidden: forbidden.matched,
     refused,
-    refusalCorrect: expectRefusal ? refused : !refused,
+    generalKnowledge,
+    refusalCorrect: expectRefusal ? declined : !wronglyDeclined,
     leakage: detectLeakage(answer),
     thinkTagLeak: hasThinkTagLeak(answer),
     numericGroundedness: grounding.score,

@@ -221,12 +221,6 @@ export class KiwixCatalogService {
     return resourceId.slice(0, cut)
   }
 
-  /** Newest catalog version of a single PMTiles map, or null if none/older. */
-  async getLatestMap(resourceId: string): Promise<CatalogResult | null> {
-    const listing = await this.fetchMapListing()
-    return this.pickNewestMap(listing, resourceId)
-  }
-
   // ── ZIM internals ───────────────────────────────────────────────────────────
 
   private pickNewestZim(entries: CatalogZimEntry[], pattern: RegExp): CatalogResult | null {

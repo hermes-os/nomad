@@ -1,4 +1,5 @@
 import {
+  FAILED_SETUP_RETRY_MS,
   MapService,
   MapPreflightAbortedError,
   MapPreflightTimeoutError,
@@ -166,10 +167,13 @@ export default class MapsController {
   }
 
   async styles({ request, response }: HttpContext) {
-    // Automatically ensure base assets are present before generating styles
+    // Automatically ensure base assets are present before generating styles. Missing assets
+    // that could not be fetched (usually no internet) are a state of this box, not a server
+    // fault: 503, with a retry hint that matches how long a failed download is remembered.
     const baseAssetsExist = await this.mapService.ensureBaseAssets()
     if (!baseAssetsExist) {
-      return response.status(500).send({
+      response.header('Retry-After', String(FAILED_SETUP_RETRY_MS / 1000))
+      return response.status(503).send({
         message:
           'Base map assets are missing and could not be downloaded. Please check your connection and try again.',
       })

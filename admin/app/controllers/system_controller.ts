@@ -60,6 +60,21 @@ export function parseDockerBind(bind: string): BindMountInput {
         : { host_path: hostPath, container_path: containerPath }
 }
 
+/** The service name a custom app gets from its name. Create and its preflight both derive it here. */
+export function customAppServiceName(friendlyName: string): string {
+    const slug = friendlyName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+    return `nomad_custom_${slug}`
+}
+
+const customAppNameTaken = (friendlyName: string) =>
+    `A custom app named "${friendlyName}" already exists. Choose a different name.`
+
+const leftoverContainer = (serviceName: string) =>
+    `A container named ${serviceName} is left over from an earlier app. Remove that container on the host, or choose a different name.`
+
 @inject()
 export default class SystemController {
     constructor(
@@ -288,7 +303,7 @@ export default class SystemController {
         if (result.success) {
             response.send({ success: true, message: result.message })
         } else {
-            response.status(400).send({ error: result.message })
+            response.status(400).send({ success: false, message: result.message })
         }
     }
 
@@ -381,10 +396,22 @@ export default class SystemController {
             ? conflicts.filter((c) => c.usedBy !== payload.exclude_service)
             : conflicts
         const guard = evaluateCustomApp({ image: payload.image, volumes: payload.volumes })
+        // The same name checks as createCustomApp, so the form says so before Install is clicked.
+        // An edit keeps its service name, so it has none to check.
+        const blocked = [...guard.blocked]
+        const friendlyName = payload.friendly_name
+        if (friendlyName && !payload.exclude_service) {
+            const serviceName = customAppServiceName(friendlyName)
+            if (await Service.query().where('service_name', serviceName).first()) {
+                blocked.push(customAppNameTaken(friendlyName))
+            } else if (await this.dockerService._checkIfServiceContainerExists(serviceName)) {
+                blocked.push(leftoverContainer(serviceName))
+            }
+        }
         return response.send({
             portConflicts,
             resourceWarnings: [...resourceWarnings, ...guard.warnings],
-            blocked: guard.blocked,
+            blocked,
         })
     }
 
@@ -392,18 +419,13 @@ export default class SystemController {
     async createCustomApp({ request, response }: HttpContext) {
         const payload = await request.validateUsing(customAppValidator)
 
-        // Derive a stable service_name from the friendly name
-        const slug = payload.friendly_name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '_')
-            .replace(/^_+|_+$/g, '')
-        const serviceName = `nomad_custom_${slug}`
+        const serviceName = customAppServiceName(payload.friendly_name)
 
         const existing = await Service.query().where('service_name', serviceName).first()
         if (existing) {
             return response.status(409).send({
                 success: false,
-                message: `A custom app named "${payload.friendly_name}" already exists. Choose a different name.`,
+                message: customAppNameTaken(payload.friendly_name),
             })
         }
         // A container can outlive its row (a delete or a failed install that could not remove
@@ -412,7 +434,7 @@ export default class SystemController {
         if (await this.dockerService._checkIfServiceContainerExists(serviceName)) {
             return response.status(409).send({
                 success: false,
-                message: `A container named ${serviceName} is left over from an earlier app. Remove that container on the host, or choose a different name.`,
+                message: leftoverContainer(serviceName),
             })
         }
 
@@ -498,10 +520,10 @@ export default class SystemController {
 
         const service = await Service.query().where('service_name', payload.service_name).first()
         if (!service) {
-            return response.status(404).send({ error: `Service ${payload.service_name} not found` })
+            return response.status(404).send({ success: false, message: `Service ${payload.service_name} not found` })
         }
         if (!service.is_custom) {
-            return response.status(403).send({ error: 'Only custom apps can be deleted.' })
+            return response.status(403).send({ success: false, message: 'Only custom apps can be deleted.' })
         }
 
         const removal = await this.dockerService.removeCustomAppContainer(
@@ -530,16 +552,16 @@ export default class SystemController {
 
         const service = await Service.query().where('service_name', payload.service_name).first()
         if (!service) {
-            return response.status(404).send({ error: `Service ${payload.service_name} not found` })
+            return response.status(404).send({ success: false, message: `Service ${payload.service_name} not found` })
         }
         if (service.is_custom) {
-            return response.status(403).send({ error: 'Custom apps are removed via delete.' })
+            return response.status(403).send({ success: false, message: 'Custom apps are removed via delete.' })
         }
         if (service.is_dependency_service) {
-            return response.status(403).send({ error: 'Dependency services cannot be uninstalled directly.' })
+            return response.status(403).send({ success: false, message: 'Dependency services cannot be uninstalled directly.' })
         }
         if (!service.installed) {
-            return response.status(409).send({ error: `Service ${payload.service_name} is not installed` })
+            return response.status(409).send({ success: false, message: `Service ${payload.service_name} is not installed` })
         }
 
         const result = await this.dockerService.uninstallService(

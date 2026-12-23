@@ -217,15 +217,77 @@ interface IMapService {
   downloadRemoteSuccessCallback: DownloadRemoteSuccessCallback
 }
 
+/**
+ * After a base asset download or world basemap extract fails (usually no internet), page views
+ * and style requests wait this long before they try again, so an offline box does not repeat the
+ * attempt on every request. The explicit download actions always try.
+ */
+export const FAILED_SETUP_RETRY_MS = 60_000
+
+/** What the map setup in one storage directory is doing, shared by every MapService instance. */
+interface MapSetupState {
+  baseAssetsDownload: Promise<boolean> | null
+  baseAssetsFailedAt: number | null
+  worldBasemapExtract: Promise<void> | null
+  worldBasemapFailedAt: number | null
+}
+
+/**
+ * Keyed by storage directory. The container builds a MapService per request, so state kept on
+ * the instance guarded nothing: two map pages opened at once each started a pmtiles extract into
+ * the same file.
+ */
+const mapSetupStates = new Map<string, MapSetupState>()
+
+/**
+ * Map files a request has checked and is about to queue, across every MapService instance.
+ * Setting up the base assets first can take minutes, and the job is only in the queue once it is
+ * dispatched, so the queue alone cannot tell that the file is taken.
+ */
+const mapFilesBeingQueued = new Set<string>()
+
+function failedRecently(failedAt: number | null): boolean {
+  return failedAt !== null && Date.now() - failedAt < FAILED_SETUP_RETRY_MS
+}
+
 export class MapService implements IMapService {
   private readonly mapStoragePath = '/storage/maps'
   private readonly baseStylesFile = BASE_ASSETS_STYLES_FILE
   private readonly basemapsAssetsDir = BASE_ASSETS_DIR
   private readonly baseAssetsTarFile = 'base-assets.tar.gz'
   private readonly baseDirPath = join(process.cwd(), this.mapStoragePath)
-  private baseAssetsExistCache: boolean | null = null
-  private worldBasemapReady = false
-  private worldBasemapInFlight: Promise<void> | null = null
+
+  private get setupState(): MapSetupState {
+    const key = resolve(this.baseDirPath)
+    let state = mapSetupStates.get(key)
+    if (!state) {
+      state = {
+        baseAssetsDownload: null,
+        baseAssetsFailedAt: null,
+        worldBasemapExtract: null,
+        worldBasemapFailedAt: null,
+      }
+      mapSetupStates.set(key, state)
+    }
+    return state
+  }
+
+  /**
+   * Run `work` while no other request in this process may queue `filepath`, and refuse if one
+   * already is. The claim is taken before the first await, so two requests cannot both pass.
+   */
+  private async whileQueueing<T>(filepath: string, name: string, work: () => Promise<T>) {
+    const target = resolve(filepath)
+    if (mapFilesBeingQueued.has(target)) {
+      throw new Error(`Download already in progress for ${name}`)
+    }
+    mapFilesBeingQueued.add(target)
+    try {
+      return await work()
+    } finally {
+      mapFilesBeingQueued.delete(target)
+    }
+  }
 
   async listRegions() {
     const files = (await this.listAllMapStorageItems()).filter(
@@ -240,7 +302,21 @@ export class MapService implements IMapService {
     }
   }
 
-  async downloadBaseAssets() {
+  /**
+   * Download and extract the base assets. A caller that comes while a download is running joins
+   * it instead of writing the same archive a second time.
+   */
+  async downloadBaseAssets(): Promise<boolean> {
+    const state = this.setupState
+    if (!state.baseAssetsDownload) {
+      state.baseAssetsDownload = this.fetchBaseAssets().finally(() => {
+        state.baseAssetsDownload = null
+      })
+    }
+    return state.baseAssetsDownload
+  }
+
+  private async fetchBaseAssets(): Promise<boolean> {
     const tempTarPath = join(this.baseDirPath, this.baseAssetsTarFile)
 
     try {
@@ -264,9 +340,7 @@ export class MapService implements IMapService {
       await deleteFileIfExists(tempTarPath)
     }
 
-    // Invalidate cache since we just downloaded new assets
-    this.baseAssetsExistCache = true
-
+    this.setupState.baseAssetsFailedAt = null
     return true
   }
 
@@ -309,27 +383,38 @@ export class MapService implements IMapService {
 
       const filepath = join(process.cwd(), this.mapStoragePath, 'pmtiles', filename)
       // The same file from another link (a pasted mirror link) has its own job id; both jobs
-      // would write one .tmp file.
-      if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+      // would write one .tmp file. The claim covers the queue check and the dispatch, so a link
+      // download for the file cannot slip in between them. Nothing awaits between the has()
+      // check and whileQueueing(), so whileQueueing() does not refuse here.
+      const skip = () =>
         logger.warn(`[MapService] ${filename} is already being downloaded, skipping.`)
+      if (mapFilesBeingQueued.has(resolve(filepath))) {
+        skip()
+        continue
+      }
+      const queued = await this.whileQueueing(filepath, filename, async () => {
+        if (await RunDownloadJob.getActiveByFilepath(filepath)) return false
+        await RunDownloadJob.dispatch({
+          url: resource.url,
+          filepath,
+          timeout: 30000,
+          allowedMimeTypes: PMTILES_MIME_TYPES,
+          forceNew: true,
+          filetype: 'map',
+          title: (resource as any).title || undefined,
+          resourceMetadata: {
+            resource_id: resource.id,
+            version: resource.version,
+            collection_ref: slug,
+          },
+        })
+        return true
+      })
+      if (!queued) {
+        skip()
         continue
       }
       downloadFilenames.push(filename)
-
-      await RunDownloadJob.dispatch({
-        url: resource.url,
-        filepath,
-        timeout: 30000,
-        allowedMimeTypes: PMTILES_MIME_TYPES,
-        forceNew: true,
-        filetype: 'map',
-        title: (resource as any).title || undefined,
-        resourceMetadata: {
-          resource_id: resource.id,
-          version: resource.version,
-          collection_ref: slug,
-        },
-      })
     }
 
     return downloadFilenames.length > 0 ? downloadFilenames : null
@@ -418,47 +503,53 @@ export class MapService implements IMapService {
     }
 
     const filepath = join(process.cwd(), this.mapStoragePath, 'pmtiles', filename)
-    // Another link to the same file (a fresh presigned link) has its own job id; both jobs
-    // would write one .tmp file.
-    if (await RunDownloadJob.getActiveByFilepath(filepath)) {
-      throw new Error(`Download already in progress for ${filename}`)
-    }
+    return this.whileQueueing(filepath, filename, async () => {
+      // First, ensure base assets are present - regions depend on them. Asked for by the user,
+      // so a download that failed a moment ago (on a page view) is tried again.
+      const baseAssetsExist = await this.ensureBaseAssets({ retryAfterFailure: true })
+      if (!baseAssetsExist) {
+        throw new Error(
+          'Base map assets are missing and could not be downloaded. Please check your connection and try again.'
+        )
+      }
 
-    // First, ensure base assets are present - regions depend on them
-    const baseAssetsExist = await this.ensureBaseAssets()
-    if (!baseAssetsExist) {
-      throw new Error(
-        'Base map assets are missing and could not be downloaded. Please check your connection and try again.'
-      )
-    }
+      // Another link to the same file (a fresh presigned link) has its own job id; both jobs
+      // would write one .tmp file. Checked here, after the base assets, which can take minutes
+      // to set up, so a job queued meanwhile (a collection install) is seen.
+      if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+        throw new Error(`Download already in progress for ${filename}`)
+      }
 
-    // Parse resource metadata
-    const parsedFilename = CollectionManifestService.parseMapFilename(filename)
-    const resourceMetadata = parsedFilename
-      ? { resource_id: parsedFilename.resource_id, version: parsedFilename.version, collection_ref: null }
-      : undefined
+      const parsedFilename = CollectionManifestService.parseMapFilename(filename)
+      const resourceMetadata = parsedFilename
+        ? {
+            resource_id: parsedFilename.resource_id,
+            version: parsedFilename.version,
+            collection_ref: null,
+          }
+        : undefined
 
-    // Dispatch background job
-    const result = await RunDownloadJob.dispatch({
-      url,
-      filepath,
-      timeout: 30000,
-      allowedMimeTypes: PMTILES_MIME_TYPES,
-      forceNew: true,
-      filetype: 'map',
-      resourceMetadata,
+      const result = await RunDownloadJob.dispatch({
+        url,
+        filepath,
+        timeout: 30000,
+        allowedMimeTypes: PMTILES_MIME_TYPES,
+        forceNew: true,
+        filetype: 'map',
+        resourceMetadata,
+      })
+
+      if (!result.job) {
+        throw new Error('Failed to dispatch download job')
+      }
+
+      logger.info(`[MapService] Dispatched download job ${result.job.id} for URL ${url}`)
+
+      return {
+        filename,
+        jobId: result.job?.id,
+      }
     })
-
-    if (!result.job) {
-      throw new Error('Failed to dispatch download job')
-    }
-
-    logger.info(`[MapService] Dispatched download job ${result.job.id} for URL ${url}`)
-
-    return {
-      filename,
-      jobId: result.job?.id,
-    }
   }
 
   async downloadRemotePreflight(
@@ -507,7 +598,10 @@ export class MapService implements IMapService {
 
     const rawStyles = JSON.parse(baseStyle.toString()) as BaseStylesFile
 
-    const regions = (await this.listRegions()).files
+    const [regions, worldBasemapExists] = await Promise.all([
+      this.listRegions().then((result) => result.files),
+      this.checkWorldBasemapExists(),
+    ])
 
     /** If we have the host, use it to build public URLs, otherwise we'll fallback to defaults
     * This is mainly useful because we need to know what host the user is accessing from in order to
@@ -515,7 +609,7 @@ export class MapService implements IMapService {
     * e.g. user is accessing from "example.com", but we would by default generate "localhost:8080/..." so maps would
     * fail to load.
     */
-    const sources = this.generateSourcesArray(host, regions, protocol)
+    const sources = this.generateSourcesArray(host, regions, protocol, worldBasemapExists)
     const baseUrl = this.getPublicFileBaseUrl(host, this.basemapsAssetsDir, protocol)
 
     const styles = await this.generateStylesFile(
@@ -538,11 +632,19 @@ export class MapService implements IMapService {
     return manifestService.fetchAndCacheSpec('maps')
   }
 
-  async ensureBaseAssets(): Promise<boolean> {
-    if (!(await this.ensureBaseAssetFiles())) return false
+  /**
+   * Make sure the base assets are there, and try the world basemap. Page views and style requests
+   * call this as is, so after a failed download they skip it for FAILED_SETUP_RETRY_MS. A user
+   * action that needs the assets (starting a map download) passes `retryAfterFailure: true` and
+   * tries the download again. The world basemap stays throttled either way: a download does not
+   * need it.
+   */
+  async ensureBaseAssets(options: { retryAfterFailure?: boolean } = {}): Promise<boolean> {
+    const retryAfterFailure = options.retryAfterFailure ?? false
+    if (!(await this.ensureBaseAssetFiles({ retryAfterFailure }))) return false
 
     try {
-      await this.ensureWorldBasemap()
+      await this.ensureWorldBasemap({ retryAfterFailure: false })
     } catch (err) {
       logger.warn(`[MapService] World basemap setup failed, continuing without it: ${err}`)
     }
@@ -551,31 +653,34 @@ export class MapService implements IMapService {
   }
 
   /**
-   * Whether the low-zoom world basemap is present on disk. Checked directly (rather than trusting
-   * the in-process `worldBasemapReady` flag) so callers get an accurate answer regardless of whether
-   * `ensureWorldBasemap()` has run yet this process. Used to warn the user instead of showing a
-   * silent grey map when the basemap was never provisioned (e.g. installed straight offline, #1030).
+   * Whether the low-zoom world basemap is present on disk. Used to warn the user instead of
+   * showing a silent grey map when the basemap was never provisioned (e.g. installed straight
+   * offline, #1030), and to leave it out of the style when it is missing. A file that an extract
+   * is still writing does not count.
    */
   async checkWorldBasemapExists(): Promise<boolean> {
+    if (this.setupState.worldBasemapExtract) return false
+    return this.worldBasemapOnDisk()
+  }
+
+  private async worldBasemapOnDisk(): Promise<boolean> {
     const basePath = resolve(join(this.baseDirPath, 'pmtiles'))
     const filepath = resolve(join(basePath, WORLD_BASEMAP_FILENAME))
     if (!filepath.startsWith(basePath + sep)) return false
     const stats = await getFileStatsIfExists(filepath)
-    const exists = !!stats && Number(stats.size) > 0
-    if (exists) this.worldBasemapReady = true
-    return exists
+    return !!stats && Number(stats.size) > 0
   }
 
   /**
    * Explicitly (re)provision the world basemap on demand. Ensures base assets exist, then extracts
    * the basemap if it isn't present yet. Requires internet — surfaced to the user as a "download the
    * base map" action so the one network dependency can be satisfied deliberately while online (#1030).
+   * Being asked for, it tries again even if the last attempt failed a moment ago.
    */
   async provisionWorldBasemap(): Promise<boolean> {
-    // Skip ensureBaseAssets(): it runs its own swallowed ensureWorldBasemap(), so a failure there
-    // would clear the in-flight promise and the call below would launch a second extract.
-    if (!(await this.ensureBaseAssetFiles())) return false
-    await this.ensureWorldBasemap()
+    // Skip ensureBaseAssets(): it swallows a failed extract, and this action reports it.
+    if (!(await this.ensureBaseAssetFiles({ retryAfterFailure: true }))) return false
+    await this.ensureWorldBasemap({ retryAfterFailure: true })
     return this.checkWorldBasemapExists()
   }
 
@@ -584,31 +689,57 @@ export class MapService implements IMapService {
    * regional extract's polygon. Cheap (~15 MB, a handful of HTTP range
    * requests) and layered underneath regional sources at render time.
    *
-   * Memoizes success in-process, and de-duplicates concurrent callers via a
-   * shared in-flight promise so two simultaneous `/maps` requests on a cold
-   * start don't both launch `pmtiles extract` against the same output path.
+   * Concurrent callers in this process share one extract, so two `/maps` requests on a cold
+   * start don't both launch `pmtiles extract` against the same output path. After a failure,
+   * callers that did not ask for a retry skip the extract for FAILED_SETUP_RETRY_MS.
    */
-  private async ensureWorldBasemap(): Promise<void> {
-    if (this.worldBasemapReady) return
-    if (this.worldBasemapInFlight) return this.worldBasemapInFlight
-    this.worldBasemapInFlight = this._setupWorldBasemap().finally(() => {
-      this.worldBasemapInFlight = null
-    })
-    return this.worldBasemapInFlight
+  private async ensureWorldBasemap(options: { retryAfterFailure: boolean }): Promise<void> {
+    const state = this.setupState
+    if (state.worldBasemapExtract) return state.worldBasemapExtract
+    // Claim the extract only when the file is missing: while a claim is held,
+    // checkWorldBasemapExists() answers false, and every page view comes through here.
+    if (await this.worldBasemapOnDisk()) return
+    // Read again after the await. From here to the claim nothing awaits, so two callers that
+    // both found the file missing still share one extract.
+    if (state.worldBasemapExtract) return state.worldBasemapExtract
+    if (!options.retryAfterFailure && failedRecently(state.worldBasemapFailedAt)) return
+    state.worldBasemapExtract = this._setupWorldBasemap()
+      .then(
+        () => {
+          state.worldBasemapFailedAt = null
+        },
+        (err) => {
+          state.worldBasemapFailedAt = Date.now()
+          throw err
+        }
+      )
+      .finally(() => {
+        state.worldBasemapExtract = null
+      })
+    return state.worldBasemapExtract
   }
 
   /**
    * Download the style/sprite/font base assets if missing. Does not touch the world basemap.
    * A failed download (usually no internet) answers false, so the maps pages render their
-   * missing-assets alert instead of a 500. The explicit download endpoint calls
-   * downloadBaseAssets() itself, so it still reports the failure.
+   * missing-assets alert instead of a 500, and callers that did not ask for a retry answer false
+   * without downloading for FAILED_SETUP_RETRY_MS. The explicit download endpoint calls
+   * downloadBaseAssets() itself, so it always tries and still reports the failure.
    */
-  private async ensureBaseAssetFiles(): Promise<boolean> {
-    const exists = await this.checkBaseAssetsExist()
-    if (exists) return true
+  private async ensureBaseAssetFiles(options: { retryAfterFailure: boolean }): Promise<boolean> {
+    if (await this.checkBaseAssetsExist()) return true
+    const state = this.setupState
+    if (
+      !state.baseAssetsDownload &&
+      !options.retryAfterFailure &&
+      failedRecently(state.baseAssetsFailedAt)
+    ) {
+      return false
+    }
     try {
       return await this.downloadBaseAssets()
     } catch (err) {
+      state.baseAssetsFailedAt = Date.now()
       logger.warn(`[MapService] Base map assets are missing and could not be downloaded: ${err}`)
       return false
     }
@@ -624,10 +755,7 @@ export class MapService implements IMapService {
     await ensureDirectoryExists(basePath)
 
     const existing = await getFileStatsIfExists(filepath)
-    if (existing && Number(existing.size) > 0) {
-      this.worldBasemapReady = true
-      return
-    }
+    if (existing && Number(existing.size) > 0) return
 
     const info = await this.getGlobalMapInfo()
     const args = buildPmtilesExtractArgs({
@@ -645,7 +773,6 @@ export class MapService implements IMapService {
         timeout: WORLD_BASEMAP_EXTRACT_TIMEOUT_MS,
         maxBuffer: DRY_RUN_MAX_BUFFER,
       })
-      this.worldBasemapReady = true
     } catch (err: any) {
       await deleteFileIfExists(filepath)
       throw new Error(
@@ -654,12 +781,11 @@ export class MapService implements IMapService {
     }
   }
 
-  private async checkBaseAssetsExist(useCache: boolean = true): Promise<boolean> {
-    // Return cached result if available and caching is enabled
-    if (useCache && this.baseAssetsExistCache !== null) {
-      return this.baseAssetsExistCache
-    }
-
+  /**
+   * Checked on disk every time, not cached: a cache shared across requests would go stale when
+   * the files are removed or put back by hand, and the check is two stat calls.
+   */
+  private async checkBaseAssetsExist(): Promise<boolean> {
     await ensureDirectoryExists(this.baseDirPath)
 
     const baseStylePath = join(this.baseDirPath, this.baseStylesFile)
@@ -670,12 +796,7 @@ export class MapService implements IMapService {
       getFileStatsIfExists(basemapsAssetsPath),
     ])
 
-    const exists = !!baseStyleExists && !!basemapsAssetsExists
-
-    // update cache
-    this.baseAssetsExistCache = exists
-
-    return exists
+    return !!baseStyleExists && !!basemapsAssetsExists
   }
 
   private async listAllMapStorageItems(): Promise<FileEntry[]> {
@@ -695,14 +816,19 @@ export class MapService implements IMapService {
     return a < b ? -1 : 1
   }
 
-  private generateSourcesArray(host: string | null, regions: FileEntry[], protocol: string = 'http'): BaseStylesFile['sources'][] {
+  private generateSourcesArray(
+    host: string | null,
+    regions: FileEntry[],
+    protocol: string = 'http',
+    includeWorldBasemap: boolean = false
+  ): BaseStylesFile['sources'][] {
     const sources: BaseStylesFile['sources'][] = []
     const baseUrl = this.getPublicFileBaseUrl(host, 'pmtiles', protocol)
 
     // World basemap goes first so its layers render underneath regional extracts.
-    // Only emitted when ensureWorldBasemap() succeeded — otherwise the style would
+    // Only emitted when the file is on disk — otherwise the style would
     // reference a file that doesn't exist and produce 404s on every tile request.
-    if (this.worldBasemapReady) {
+    if (includeWorldBasemap) {
       const worldSource: BaseStylesFile['sources'] = {}
       worldSource[WORLD_BASEMAP_SOURCE_NAME] = {
         type: 'vector',
@@ -834,34 +960,41 @@ export class MapService implements IMapService {
       throw new Error(`Download already in progress for ${info.key}`)
     }
 
-    // First, ensure base assets are present - the global map depends on them
-    const baseAssetsExist = await this.ensureBaseAssets()
-    if (!baseAssetsExist) {
-      throw new Error(
-        'Base map assets are missing and could not be downloaded. Please check your connection and try again.'
-      )
-    }
+    return this.whileQueueing(filepath, info.key, async () => {
+      // First, ensure base assets are present - the global map depends on them
+      const baseAssetsExist = await this.ensureBaseAssets({ retryAfterFailure: true })
+      if (!baseAssetsExist) {
+        throw new Error(
+          'Base map assets are missing and could not be downloaded. Please check your connection and try again.'
+        )
+      }
 
-    // forceNew: false so retries resume partial downloads
-    const result = await RunDownloadJob.dispatch({
-      url: info.url,
-      filepath,
-      timeout: 30000,
-      allowedMimeTypes: PMTILES_MIME_TYPES,
-      forceNew: false,
-      filetype: 'map',
+      // Again, right before dispatch: setting up the base assets can take minutes.
+      if (await RunDownloadJob.getActiveByFilepath(filepath)) {
+        throw new Error(`Download already in progress for ${info.key}`)
+      }
+
+      // forceNew: false so retries resume partial downloads
+      const result = await RunDownloadJob.dispatch({
+        url: info.url,
+        filepath,
+        timeout: 30000,
+        allowedMimeTypes: PMTILES_MIME_TYPES,
+        forceNew: false,
+        filetype: 'map',
+      })
+
+      if (!result.job) {
+        throw new Error('Failed to dispatch download job')
+      }
+
+      logger.info(`[MapService] Dispatched global map download job ${result.job.id}`)
+
+      return {
+        filename: info.key,
+        jobId: result.job?.id,
+      }
     })
-
-    if (!result.job) {
-      throw new Error('Failed to dispatch download job')
-    }
-
-    logger.info(`[MapService] Dispatched global map download job ${result.job.id}`)
-
-    return {
-      filename: info.key,
-      jobId: result.job?.id,
-    }
   }
 
   async listCountries(): Promise<Country[]> {
@@ -958,7 +1091,7 @@ export class MapService implements IMapService {
     const maxzoom = params.maxzoom ?? EXTRACT_DEFAULT_MAX_ZOOM
 
     const [baseAssetsExist, info, groups] = await Promise.all([
-      this.ensureBaseAssets(),
+      this.ensureBaseAssets({ retryAfterFailure: true }),
       this.getGlobalMapInfo(),
       countriesService.listGroups(),
     ])

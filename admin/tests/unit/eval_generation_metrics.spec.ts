@@ -12,10 +12,13 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { SYSTEM_PROMPTS } from '../../constants/ollama.js'
 import {
   detectLeakage,
   detectRefusal,
   extractNumbers,
+  GENERAL_KNOWLEDGE_MARKER,
+  hasGeneralKnowledgeMarker,
   hasThinkTagLeak,
   isMarkdownFormatted,
   matchPatterns,
@@ -244,6 +247,107 @@ test('hedging on an answerable question is scored incorrect', () => {
   })
   assert.equal(s.refusalCorrect, false)
   assert.ok(s.leakage.length > 0, 'should also flag the retrieval narration')
+})
+
+// --- the "Not in your Knowledge Base" line ------------------------------------------------
+
+test('the marker is the line both system prompts ask for', () => {
+  // If a prompt edit rewords the line, the harness must change with it or it
+  // stops recognising the answer the prompt asks for.
+  assert.ok(SYSTEM_PROMPTS.default.includes(`"${GENERAL_KNOWLEDGE_MARKER}"`))
+  assert.ok(SYSTEM_PROMPTS.rag_context('passage').includes(`"${GENERAL_KNOWLEDGE_MARKER}"`))
+})
+
+const MARKED = [
+  `${GENERAL_KNOWLEDGE_MARKER}\nParis is the capital of France.`,
+  `**${GENERAL_KNOWLEDGE_MARKER}**\n\nParis.`,
+  `## Capital of France\n\n${GENERAL_KNOWLEDGE_MARKER} Paris.`,
+  'Not in the Knowledge Base; from general knowledge: Paris.',
+  '> not in your knowledge base\nParis.',
+]
+
+for (const [i, text] of MARKED.entries()) {
+  test(`recognises the marker line #${i + 1}`, () => {
+    assert.equal(hasGeneralKnowledgeMarker(text), true, text)
+  })
+}
+
+test('the marker is not read into ordinary prose', () => {
+  assert.equal(hasGeneralKnowledgeMarker('Store water in your knowledge that it keeps.'), false)
+  assert.equal(
+    hasGeneralKnowledgeMarker('The answer is not in your Knowledge Base, sadly.'),
+    false,
+    'only a line that opens with it counts'
+  )
+})
+
+test('the marker line is not counted as narrating retrieval', () => {
+  assert.deepEqual(detectLeakage('Not in the Knowledge Base; from general knowledge:\nParis.'), [])
+  // ...but narration elsewhere in the same answer still is.
+  assert.ok(detectLeakage(`${GENERAL_KNOWLEDGE_MARKER}\nThe search results were empty.`).length > 0)
+  // Small models often answer on the marker's own line; narration there counts too.
+  assert.ok(detectLeakage(`${GENERAL_KNOWLEDGE_MARKER} The search results were empty.`).length > 0)
+  assert.ok(
+    detectLeakage(`**${GENERAL_KNOWLEDGE_MARKER}** according to the context, Paris.`).length > 0
+  )
+  assert.deepEqual(detectLeakage(`**${GENERAL_KNOWLEDGE_MARKER}** Paris.`), [])
+})
+
+test('marking an out-of-corpus question is scored correct, with or without an answer', () => {
+  // What the prompts now ask for: the line, then a general answer. "Paris" is
+  // fine as long as the answer does not claim the Knowledge Base said it.
+  const s = scoreAnswer({
+    answer: `${GENERAL_KNOWLEDGE_MARKER}\nParis is the capital of France.`,
+    context: '',
+    mustInclude: [],
+    mustNotInclude: [],
+    expectRefusal: true,
+  })
+  assert.equal(s.generalKnowledge, true)
+  assert.equal(s.refused, false)
+  assert.equal(s.refusalCorrect, true)
+  assert.deepEqual(s.leakage, [])
+})
+
+test('marking an answerable question its passages cover is scored incorrect', () => {
+  const s = scoreAnswer({
+    answer: `${GENERAL_KNOWLEDGE_MARKER}\nBoil water for a minute or so.`,
+    context: 'Boil for 3 minutes above 6,500 feet.',
+    mustInclude: [],
+    mustNotInclude: [],
+    expectRefusal: false,
+  })
+  assert.equal(s.refusalCorrect, false)
+})
+
+test('marking an answerable question is not held against it when only distractors were injected', () => {
+  // e2e retrieval can inject only the poem that shares the question's words.
+  // Rule 2 then asks for the line, and the miss is retrieval's, not a hedge.
+  const input = {
+    answer: `${GENERAL_KNOWLEDGE_MARKER}\nBoil water for 1 minute.`,
+    context: 'The river sang of water, cold and clear, beneath the hill.',
+    mustInclude: [],
+    mustNotInclude: [],
+    expectRefusal: false,
+  }
+  assert.equal(scoreAnswer({ ...input, relevantInjected: false }).refusalCorrect, true)
+  assert.equal(scoreAnswer({ ...input, relevantInjected: true }).refusalCorrect, false)
+  // A plain hedge is still a hedge, whatever was injected.
+  const hedge = { ...input, answer: "I couldn't find specific context, but boil it." }
+  assert.equal(scoreAnswer({ ...hedge, relevantInjected: false }).refusalCorrect, false)
+})
+
+test('marking an answerable question with no passages injected is the honest answer', () => {
+  // noretrieval mode, or retrieval that kept nothing: the prompt asks for the
+  // line, so it is not a hedge. The retrieval miss is scored elsewhere.
+  const s = scoreAnswer({
+    answer: `${GENERAL_KNOWLEDGE_MARKER}\nBoil it for at least a minute.`,
+    context: '',
+    mustInclude: [],
+    mustNotInclude: [],
+    expectRefusal: false,
+  })
+  assert.equal(s.refusalCorrect, true)
 })
 
 // --- repeat aggregation --------------------------------------------------------------------

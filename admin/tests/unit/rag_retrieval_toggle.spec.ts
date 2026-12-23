@@ -32,7 +32,7 @@ function makeFakes(
     onTopic?: boolean
   } = {}
 ) {
-  const calls = { hasDocuments: 0, search: 0, chat: 0, judge: 0 }
+  const calls = { hasDocuments: 0, search: 0, chat: 0, judge: 0, hasRows: 0 }
   const judged = { question: '', model: '' }
   const args = { minFinalScore: undefined as number | undefined }
 
@@ -119,13 +119,24 @@ function makeFakes(
     },
   }
 
+  // Without this the default would be the real DrugReferenceService, which asks
+  // MySQL whether the FDA dataset has rows. content_drug_reference_prompt.spec.ts
+  // covers that block; here it stays out of the prompt.
+  const drugReference = {
+    async hasRows() {
+      calls.hasRows++
+      return false
+    },
+  }
+
   const service = new RagPipelineService(
     ollamaService as any,
     ragService as any,
     nomadMdService as any,
     contextWindowService as any,
     tokenCalibration as any,
-    relevanceJudge as any
+    relevanceJudge as any,
+    drugReference as any
   )
 
   return { service, calls, args, judged }
@@ -158,13 +169,15 @@ test.group('buildPrompt | skipRetrieval', () => {
   test('still injects the default system prompt and Nomad.md when disabled', async ({ assert }) => {
     // Neither of these is RAG; turning retrieval off must not silently strip
     // the user's persistent instructions or the formatting prompt.
-    const { service } = makeFakes({ nomadMd: 'Always answer in metric units.' })
+    const { service, calls } = makeFakes({ nomadMd: 'Always answer in metric units.' })
 
     const trace = await service.buildPrompt(userTurn, 'llama3.1:8b', { skipRetrieval: true })
 
     const systems = systemContents(trace.messages)
     assert.include(systems, SYSTEM_PROMPTS.default)
     assert.include(systems, 'Always answer in metric units.')
+    // The fake answered, not the database.
+    assert.equal(calls.hasRows, 1)
   })
 
   test('retrieves as normal when the option is omitted', async ({ assert }) => {

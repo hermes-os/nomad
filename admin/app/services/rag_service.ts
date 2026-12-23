@@ -82,6 +82,8 @@ export class RagService {
   // on first use). Its default is the working directory, /app in the container, which every
   // update recreates, so the file used to be downloaded again after each update.
   public static OCR_CACHE_STORAGE_PATH = 'storage/ocr'
+  // Seam for tests: what extractImageText starts its tesseract.js worker with.
+  public static createOcrWorker = createWorker
   public static CONTENT_COLLECTION_NAME = 'nomad_knowledge_base'
   public static EMBEDDING_DIMENSION = 768 // Nomic Embed Text v1.5 dimension is 768
   // Upper bound on distinct sources returned by Qdrant's facet API. Real
@@ -580,7 +582,7 @@ export class RagService {
     // tesseract.js writes the cache with a plain writeFile and ignores a failure, so a
     // missing folder would quietly mean a fresh download on every OCR run.
     await ensureDirectoryExists(options.cachePath)
-    const worker = await createWorker('eng', undefined, options)
+    const worker = await RagService.createOcrWorker('eng', undefined, options)
     const result = await worker.recognize(filebuffer)
     await worker.terminate()
     return result.data.text

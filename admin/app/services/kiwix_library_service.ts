@@ -33,10 +33,6 @@ export class KiwixLibraryService {
     return join(process.cwd(), KIWIX_LIBRARY_XML_PATH)
   }
 
-  containerLibraryPath(): string {
-    return '/data/kiwix-library.xml'
-  }
-
   private _filenameToTitle(filename: string): string {
     const withoutExt = filename.endsWith('.zim') ? filename.slice(0, -4) : filename
     const parts = withoutExt.split('_')
@@ -286,50 +282,6 @@ export class KiwixLibraryService {
     await this._atomicWrite(xml)
     logger.info(`[KiwixLibraryService] Rebuilt library XML with ${books.length} book(s).`)
     return books.length
-  }
-
-  async addBook(filename: string): Promise<void> {
-    const zimFilename = filename.endsWith('.zim') ? filename : `${filename}.zim`
-    const containerPath = `${CONTAINER_DATA_PATH}/${zimFilename}`
-
-    const filePath = this.getLibraryFilePath()
-    let existingBooks: KiwixBook[] = []
-
-    try {
-      const content = await readFile(filePath, 'utf-8')
-      existingBooks = this._parseExistingBooks(content)
-    } catch (err: any) {
-      if (err.code === 'ENOENT') {
-        // XML doesn't exist yet — rebuild from disk; the completed download is already there
-        await this.rebuildFromDisk()
-        return
-      }
-      throw err
-    }
-
-    if (existingBooks.some((b) => b.path === containerPath)) {
-      logger.info(`[KiwixLibraryService] ${zimFilename} already in library, skipping.`)
-      return
-    }
-
-    const fullPath = join(process.cwd(), ZIM_STORAGE_PATH, zimFilename)
-    const meta = await this._readZimMetadata(fullPath)
-
-    if (meta === null) {
-      logger.error(`[KiwixLibraryService] Cannot add ${zimFilename}: file is invalid or corrupted.`)
-      return
-    }
-
-    existingBooks.push({
-      ...meta,
-      id: meta?.id ?? zimFilename.slice(0, -4),
-      path: containerPath,
-      title: meta?.title ?? this._filenameToTitle(zimFilename),
-    })
-
-    const xml = this._buildXml(existingBooks)
-    await this._atomicWrite(xml)
-    logger.info(`[KiwixLibraryService] Added ${zimFilename} to library XML.`)
   }
 
   async removeBook(filename: string): Promise<void> {

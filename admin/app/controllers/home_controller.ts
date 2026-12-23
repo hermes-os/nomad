@@ -16,10 +16,13 @@ export default class HomeController {
     }
 
     async home({ inertia }: HttpContext) {
-        const services = await this.systemService.getServices({ installedOnly: true });
+        const { services, dockerAvailable } = await this.systemService.getServicesWithDockerState({
+            installedOnly: true,
+        });
         return inertia.render('home', {
             system: {
-                services
+                services,
+                dockerAvailable,
             },
             // Gate the Drug Reference / "When to use what" tiles behind the FDA
             // dataset install state. Installed when the curated-tier ingest has

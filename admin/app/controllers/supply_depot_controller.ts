@@ -7,7 +7,10 @@ export default class SupplyDepotController {
   constructor(private systemService: SystemService) {}
 
   async index({ inertia }: HttpContext) {
-    const services = await this.systemService.getServices({ installedOnly: false })
-    return inertia.render('supply-depot', { system: { services } })
+    // dockerAvailable false: the statuses are unknown, and the page says Docker cannot be reached.
+    const { services, dockerAvailable } = await this.systemService.getServicesWithDockerState({
+      installedOnly: false,
+    })
+    return inertia.render('supply-depot', { system: { services, dockerAvailable } })
   }
 }

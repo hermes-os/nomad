@@ -137,10 +137,17 @@ export class SystemService {
         // Probe all test endpoints in parallel and resolve as soon as the first one
         // responds. Any HTTP response (including non-2xx) means we reached the
         // internet, so accept all status codes rather than requiring a strict 200.
+        // Redirects are not followed: a 3xx already proves the host answered, and following one
+        // would let a LAN test URL send the admin container on to a loopback or link-local
+        // address (a cloud metadata endpoint, say) that the settings rule keeps out.
         await Promise.any(
           testUrls.map((testUrl) => {
             logger.debug(`[SystemService] Checking internet connectivity via: ${testUrl}`)
-            return axios.get(testUrl, { timeout: 5000, validateStatus: () => true })
+            return axios.get(testUrl, {
+              timeout: 5000,
+              maxRedirects: 0,
+              validateStatus: () => true,
+            })
           })
         )
         return true

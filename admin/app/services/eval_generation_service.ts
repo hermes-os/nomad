@@ -156,6 +156,12 @@ export type GenerationAggregate = {
   correctness: number | null
   refusalCorrectness: number | null
   leakageRate: number | null
+  /**
+   * Share of answers that open with the "Not in your Knowledge Base" line. Not a
+   * gate on its own: right on out-of-corpus questions, wrong on answerable ones
+   * with passages injected, which refusalCorrectness already scores.
+   */
+  generalKnowledgeRate: number | null
   thinkTagLeakRate: number | null
   markdownRate: number | null
   groundedness: NumericSummary | null
@@ -332,6 +338,9 @@ export class EvalGenerationService {
         retrievedDocIds = uniqueDocIds(trace.retrieved)
         injectedChunks = trace.injected.length
         const context = trace.injected.map((c) => c.text).join('\n\n')
+        // Whether the model had the answer in front of it; see scoreAnswer.
+        const injectedDocIds = uniqueDocIds(trace.injected)
+        const relevantInjected = golden.relevantDocIds.some((id) => injectedDocIds.includes(id))
         if (trace.budget) {
           budget = {
             contextWindow: trace.budget.contextWindow,
@@ -366,6 +375,7 @@ export class EvalGenerationService {
             mustInclude: golden.mustInclude,
             mustNotInclude: golden.mustNotInclude,
             expectRefusal: golden.expectRefusal,
+            relevantInjected,
           })
         )
       } catch (err) {
@@ -459,6 +469,7 @@ export function aggregateGeneration(cases: GenerationCaseResult[]): GenerationAg
     refusalCorrectness:
       scored.length === 0 ? null : mean(scored.map((c) => c.refusalCorrectness.passRate)),
     leakageRate: rate(allScores.map((s) => s.leakage.length > 0)),
+    generalKnowledgeRate: rate(allScores.map((s) => s.generalKnowledge)),
     thinkTagLeakRate: rate(allScores.map((s) => s.thinkTagLeak)),
     markdownRate: rate(allScores.map((s) => s.markdownFormatted)),
     groundedness: summarizeNumeric(allScores.map((s) => s.numericGroundedness)),

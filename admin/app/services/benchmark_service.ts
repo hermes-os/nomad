@@ -1041,7 +1041,10 @@ export class BenchmarkService {
       const runs: { tps: number; ttft: number }[] = []
       for (let i = 0; i < AI_BENCHMARK_RUNS; i++) {
         this._updateStatus('running_ai', `Running AI benchmark (${i + 1}/${AI_BENCHMARK_RUNS})...`)
-        runs.push(await this._runSingleAIInference(ollamaAPIURL))
+        const run = await this._runSingleAIInference(ollamaAPIURL)
+        runs.push(run)
+        // The live AI tile reads tok/s and the first-token time from the latest run.
+        this.telemetry?.setStageMetric('tokens_per_sec', run.tps, run.ttft)
       }
 
       // Median by tok/s (odd count → middle element).

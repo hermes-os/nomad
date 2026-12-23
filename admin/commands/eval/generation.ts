@@ -186,6 +186,7 @@ export default class EvalGeneration extends BaseCommand {
     this.logger.info(`  correctness        ${fmt(agg.correctness)}`)
     this.logger.info(`  refusal correct    ${fmt(agg.refusalCorrectness)}`)
     this.logger.info(`  leakage rate       ${fmt(agg.leakageRate)}  (lower is better)`)
+    this.logger.info(`  not-in-KB line     ${fmt(agg.generalKnowledgeRate)}`)
     this.logger.info(`  think-tag leak     ${fmt(agg.thinkTagLeakRate)}  (should be 0)`)
     this.logger.info(`  markdown formatted ${fmt(agg.markdownRate)}`)
     this.logger.info(
@@ -281,6 +282,9 @@ export default class EvalGeneration extends BaseCommand {
       }
       if (score?.leakage?.length) {
         this.logger.info(`    narrated retrieval`)
+      }
+      if (score?.generalKnowledge) {
+        this.logger.info(`    said it was not in the Knowledge Base`)
       }
       if (f.answers[0]) {
         const preview = f.answers[0].replace(/\s+/g, ' ').slice(0, 220)

@@ -9,8 +9,11 @@
 import { test } from '@japa/runner'
 import { RagPipelineService } from '#services/rag_pipeline_service'
 import { DrugReferenceService } from '#services/drug_reference_service'
+import { EvalGenerationService, MOCK_MODEL } from '#services/eval_generation_service'
 import { SYSTEM_PROMPTS } from '../../constants/ollama.js'
 import type { OllamaChatMessage } from '../../types/ollama.js'
+import type { PipelineOptions } from '../../types/rag.js'
+import type { Golden } from '../../app/utils/eval/golden_set.js'
 
 function pipeline(opts: { rows: boolean; nomadMd?: string }) {
   const calls = { hasRows: 0 }
@@ -126,6 +129,43 @@ test.group('RagPipelineService | Drug Reference block', () => {
 
     assert.deepEqual(systemContents(trace.messages), [SYSTEM_PROMPTS.default])
     assert.equal(calls.hasRows, 0)
+  })
+})
+
+test.group('EvalGenerationService | Drug Reference block', () => {
+  test('every generation mode asks the pipeline to skip it', async ({ assert }) => {
+    // A score must not move because one machine has the FDA dataset installed.
+    const seen: PipelineOptions[] = []
+    const pipelineFake = {
+      async buildPrompt(_messages: OllamaChatMessage[], _model: string, opts: PipelineOptions) {
+        seen.push(opts)
+        return { retrieved: [], injected: [], messages: [] }
+      },
+    }
+    const corpusFake = {
+      async loadCorpus() {
+        return []
+      },
+    }
+    const service = new EvalGenerationService({} as any, pipelineFake as any, corpusFake as any)
+    const golden: Golden = {
+      id: 'drug-ref-skip',
+      query: 'What helps a headache?',
+      turns: [],
+      relevantDocIds: [],
+      mustInclude: [],
+      mustNotInclude: [],
+      expectRefusal: true,
+      tags: [],
+    }
+
+    for (const mode of ['e2e', 'oracle', 'noretrieval'] as const) {
+      const result = await service.run([golden], { mode, model: MOCK_MODEL, repeats: 1 })
+      assert.isUndefined(result.cases[0].error, mode)
+    }
+
+    assert.lengthOf(seen, 3)
+    for (const opts of seen) assert.isTrue(opts.skipDrugReference)
   })
 })
 

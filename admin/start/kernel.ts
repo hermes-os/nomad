@@ -24,6 +24,9 @@ server.errorHandler(() => import('#exceptions/handler'))
  */
 server.use([
   () => import('#middleware/container_bindings_middleware'),
+  // Every /api request is answered in JSON, errors and unknown /api paths included. Server-level
+  // so the router's 404 for an unmatched /api path is covered too.
+  () => import('#middleware/force_json_response_middleware'),
   // Rejects writes a browser sent from another site, before anything else runs (there is no CSRF
   // token: Nomad has no session). Server-level so unmatched routes and static files are covered too.
   () => import('#middleware/cross_site_guard_middleware'),

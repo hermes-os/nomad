@@ -28,6 +28,15 @@ export const RX_PRODUCT_TYPE = 'HUMAN PRESCRIPTION DRUG'
 
 // ─── Spine parsing (fail-soft) ────────────────────────────────────────────────
 
+/**
+ * Curly and modifier apostrophes (‘ ’ ʼ) as a straight one. The curated spine
+ * writes "athlete’s foot" while label text and typed queries usually use "'", so both sides
+ * of a match go through this.
+ */
+export function normalizeApostrophes(text: string): string {
+  return text.replace(/[\u2018\u2019\u02bc]/g, "'")
+}
+
 /** Trim a value to a non-empty string, or return null. */
 function nonEmptyString(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -56,13 +65,19 @@ export function parseConditionEntry(raw: unknown): Condition | null {
   if (!Array.isArray(r.searchTerms)) return null
   const seen = new Set<string>()
   const searchTerms: string[] = []
+  const add = (term: string) => {
+    const key = term.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    searchTerms.push(term)
+  }
   for (const term of r.searchTerms) {
     const clean = nonEmptyString(term)
     if (!clean) continue
-    const key = clean.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    searchTerms.push(clean)
+    add(clean)
+    // The FULLTEXT and LIKE searches compare the label text as stored, so a term with a curly
+    // apostrophe also goes in with a straight one, the form most FDA labels use.
+    add(normalizeApostrophes(clean))
   }
   if (searchTerms.length === 0) return null
 
@@ -125,11 +140,13 @@ export function toConditionSummary(condition: Condition): ConditionSummary {
 /**
  * A search term as a whole word or phrase, case-insensitive, with an optional plural (-s, -es):
  * "gas" finds "gas" and "gases" but not "gastric", and "minor burn" finds "minor burns" but not
- * "minor burning". A letter or digit of any script on either side means another word.
+ * "minor burning". A letter or digit of any script on either side means another word. The
+ * leading boundary is matched, not looked behind: this module is in the browser bundle, and
+ * the pattern is only tested, never used for positions.
  */
 function wholeTermPattern(term: string): RegExp {
   const literal = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?:e?s)?(?![\\p{L}\\p{N}])`, 'iu')
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${literal}(?:e?s)?(?![\\p{L}\\p{N}])`, 'iu')
 }
 
 /**
@@ -137,7 +154,8 @@ function wholeTermPattern(term: string): RegExp {
  * indications-and-usage text, find which curated situations it treats.
  *
  * A condition matches when ANY of its searchTerms appears in the indications
- * text as a whole word or phrase (wholeTermPattern). Whole words, like the
+ * text as a whole word or phrase (wholeTermPattern), with apostrophes normalised
+ * on both sides. Whole words, like the
  * forward search's FULLTEXT, so "gas" does not file ulcer and reflux labels
  * ("gastric", "gastroesophageal") under Gas & bloating. A pure string operation
  * with no DB. Curated order is preserved and results are deduped by slug.
@@ -151,13 +169,14 @@ export function situationsForIndications(
   if (typeof indicationsText !== 'string') return []
   if (indicationsText.trim().length === 0) return []
 
+  const haystack = normalizeApostrophes(indicationsText)
   const matched: ConditionSummary[] = []
   const seen = new Set<string>()
   for (const condition of conditions) {
     if (seen.has(condition.slug)) continue
     const hit = condition.searchTerms.some((term) => {
-      const needle = term.trim()
-      return needle.length > 0 && wholeTermPattern(needle).test(indicationsText)
+      const needle = normalizeApostrophes(term.trim())
+      return needle.length > 0 && wholeTermPattern(needle).test(haystack)
     })
     if (hit) {
       seen.add(condition.slug)

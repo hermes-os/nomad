@@ -21,6 +21,7 @@
 - **Custom Apps**: If you moved Nomad's storage, editing an app or updating its image now mounts its folders from the new location, as installing it does, and no folder gets a doubled path when the new location is inside the old storage folder.
 - **Custom Apps**: Adding an app whose name a leftover container still uses is refused with a message that names the container, and adding one whose install cannot start no longer leaves a card behind. Deleting an app whose container cannot be removed keeps the app instead of hiding a container that still runs. If saving an edit fails because an old copy of the container is in the way, the app is started again instead of being removed.
 - **Custom Apps**: Apps with a read-only folder, such as MeshCore Web, can be edited and saved again.
+- **Custom Apps**: A volume path with a colon now gets a clear "Not allowed" explanation in the Add Custom App form instead of a general error.
 - **Maps**: Base map assets always come from the built-in source. A damaged or unexpected download leaves your current map styles in place.
 - **Maps**: Map files downloaded from a link that carries a query string get a clean file name.
 - **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
@@ -62,6 +63,7 @@
 - **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, and the page no longer scrolls sideways.
 - **System Update**: A failed update check now says so and keeps your version shown, instead of reporting 'System is up to date'. Start Update explains why it was refused, and reloading the page during an update shows its progress again.
 - **Benchmark**: Run Full Benchmark and AI Only now correctly require the AI Assistant to be installed.
+- **Benchmark**: The live AI tile shows tokens per second and the time to the first token while the AI test runs.
 - **Debug Info**: The Copy button only says 'Copied!' when the text really was copied. Otherwise it leaves the text selected and asks you to press Ctrl/Cmd+C.
 - **Dashboard**: The What's new banner appears after every upgrade to a new Nomad release line, including jumps over several versions.
 - **Support**: Links and the Ko-fi button are readable in light and dark mode, and links are underlined.
@@ -69,6 +71,7 @@
 - **Content Manager**: If the list of downloaded ZIM files cannot be loaded, the Content Manager and Content Explorer now show one error message instead of four
 - **Maps**: A failed map collection download, custom map download or map file deletion no longer also shows a success message, and a failed deletion keeps its dialog open
 - **Maps**: The map pages open on an offline Nomad whose base map files are missing, with a notice to download them, instead of an error page, and the check before a map download gives up after 15 seconds on a server that never answers.
+- **Maps**: Without internet, the map pages no longer try to download the base map files on every visit: they wait a minute after a failed try, and Download Base Assets and Download Base Map in Maps Manager still try at once. Opening the map in two tabs no longer starts two downloads of the world base map, and a second link to a map file that is still getting ready is refused instead of corrupting the download.
 - **Maps**: The Saved Locations panel fits on the map, so its whole list can be scrolled, and the country picker's Start Download button waits for the size estimate of your current selection.
 - **Maps**: In the pin form, a selected green colour or custom icon is now marked in the dark theme too.
 - **Maps Manager**: Downloading the base map or the global map and refreshing collections no longer report success after a failure, and an offline Nomad no longer shows an error each time you open the page.
@@ -85,6 +88,7 @@
 - **Tooltips**: Info tooltips are as wide as their text and stay on the screen on phones, instead of showing one word per line.
 - **Drug Reference**: Searching by situation no longer lists allergy medicines or cold-sore creams under Fever, decongestants or blood pressure medicines under Gas & bloating, or colorectal labels under Hemorrhoids, and lists far fewer cold-sore creams under Common cold. Fever reducers and cold-and-flu medicines are still listed where they belong.
 - **Drug Reference**: A drug's Commonly used for list now matches whole words, so ulcer and reflux medicines no longer show Gas & bloating there.
+- **Drug Reference**: Situations such as athlete's foot, traveler's diarrhea and swimmer's ear now match drug labels whether the label writes the apostrophe straight or curly.
 
 ### Improvements
 - **Install**: The updater and disk-collector sidecars are built on the host from this repository's files instead of pulled from the upstream registry, so in-app updates target this fork's image and install directory

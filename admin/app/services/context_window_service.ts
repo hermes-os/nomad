@@ -22,8 +22,11 @@ import {
  * model whenever a request asks for a different `num_ctx` than the loaded
  * instance — so a window that grew with the conversation would stall a turn and
  * throw away the KV cache exactly when the conversation got interesting. The
- * decision is therefore made once per model and memoized for the process
- * lifetime; it is a property of (model, hardware), not of the current prompt.
+ * decision is therefore a property of (model, hardware, the user's cap), never
+ * of the current prompt, so every turn gets the same number. It is memoized per
+ * model for the life of this instance, which is one request: services are
+ * `@inject()`ed, not singletons. So a changed cap applies from the next request,
+ * and nothing has to invalidate the memo.
  *
  * Inputs, in decreasing order of authority:
  *   - the user's cap (`ai.contextWindow`), which can only lower the result
@@ -42,8 +45,9 @@ export class ContextWindowService {
   ) {}
 
   /**
-   * The context window to request for `model`. Memoized — repeat calls within a
-   * process return the identical number, which is what keeps the model loaded.
+   * The context window to request for `model`. The same inputs give the same
+   * number on every turn, which is what keeps the model loaded; repeat calls on
+   * one instance reuse the first answer.
    */
   async windowFor(model: string): Promise<number> {
     return (await this.decisionFor(model)).contextWindow
@@ -143,12 +147,6 @@ export class ContextWindowService {
     } catch {
       return undefined
     }
-  }
-
-  /** Drop memoized decisions — call when the backend or the user's cap changes. */
-  invalidate(): void {
-    this.decisions.clear()
-    this.availableBytes = null
   }
 }
 

@@ -60,15 +60,26 @@ const volumeSchema = vine.object({
   mode: vine.string().trim().regex(BIND_MODE_PATTERN).optional(),
 })
 
+// The preflight takes the same volumes without the path and option checks: evaluateCustomApp
+// refuses a colon or bad bind options with a message the form shows, where a 422 here would
+// only reach the form as a generic error.
+const preflightVolumeSchema = vine.object({
+  host_path: vine.string().trim(),
+  container_path: vine.string().trim(),
+  mode: vine.string().trim().optional(),
+})
+
 // Environment variables must be KEY=value (value may be empty), matching Docker's Env format.
 const envVarSchema = vine.string().trim().regex(/^[A-Za-z_][A-Za-z0-9_]*=[\s\S]*$/)
 
-// Service-less preflight for the custom-app form: evaluates ports, volumes and image together.
+// Service-less preflight for the custom-app form: evaluates the name, ports, volumes and image together.
 export const preflightCustomValidator = vine.compile(
   vine.object({
+    // A new app's name, checked against existing apps and leftover containers as the create does.
+    friendly_name: vine.string().trim().maxLength(100).optional(),
     image: vine.string().trim().optional(),
     ports: vine.array(vine.number().min(1).max(65535)).optional(),
-    volumes: vine.array(volumeSchema).optional(),
+    volumes: vine.array(preflightVolumeSchema).optional(),
     // When editing, ignore port conflicts caused by this app's own running container.
     exclude_service: vine.string().trim().optional(),
   })

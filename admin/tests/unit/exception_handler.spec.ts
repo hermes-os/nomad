@@ -3,6 +3,7 @@ import app from '@adonisjs/core/services/app'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { HttpContextFactory, RequestFactory, ResponseFactory } from '@adonisjs/core/factories/http'
+import { AxiosError, AxiosHeaders } from 'axios'
 import HttpExceptionHandler from '#exceptions/handler'
 
 // In production the status pages used to receive the raw exception, which Inertia serialised
@@ -22,11 +23,11 @@ function axiosLikeError() {
 }
 
 /** A real HttpContext for a request with this Accept header, with Inertia stubbed. */
-function makeCtx(accept: string) {
+function makeCtx(accept: string | undefined, url = '/maps') {
   const req = new IncomingMessage(new Socket())
   req.method = 'GET'
-  req.url = '/maps'
-  req.headers = { accept }
+  req.url = url
+  req.headers = accept === undefined ? {} : { accept }
   const res = new ServerResponse(req)
   const ctx = new HttpContextFactory()
     .merge({
@@ -106,5 +107,80 @@ test.group('HttpExceptionHandler', () => {
     const body = ctx.response.getBody()
     assert.equal(body.message, 'connect ECONNREFUSED 10.0.0.9:443')
     assert.isAbove(body.frames.length, 0)
+  })
+})
+
+/** A real AxiosError for a call to `url`: answered with `status`, or never answered. */
+function outboundAxiosError(url: string, status?: number) {
+  const config = { url, headers: new AxiosHeaders({ Authorization: 'Bearer sekrit' }) }
+  return new AxiosError(
+    status ? `Request failed with status code ${status}` : 'connect ECONNREFUSED 10.0.0.9:443',
+    status ? 'ERR_BAD_REQUEST' : 'ECONNREFUSED',
+    config,
+    {},
+    status ? { status, statusText: '', headers: {}, config, data: 'denied' } : undefined
+  )
+}
+
+// An unknown /api path used to get the HTML 404 page, and a failed outbound call answered with the
+// remote server's status (a 403 from a catalogue read as the browser being refused).
+test.group('HttpExceptionHandler: /api and outbound calls', () => {
+  test('production: a 404 on an /api path is JSON, even with no Accept header', async ({
+    assert,
+  }) => {
+    for (const accept of [undefined, 'text/html']) {
+      const { ctx, rendered } = makeCtx(accept, '/api/no-such-endpoint')
+      const error = Object.assign(new Error('Cannot GET:/api/no-such-endpoint'), { status: 404 })
+      await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
+      assert.isUndefined(rendered.page, String(accept))
+      assert.equal(ctx.response.getStatus(), 404)
+      assert.deepEqual(ctx.response.getBody(), { message: 'Cannot GET:/api/no-such-endpoint' })
+    }
+  })
+
+  test('production: a 5xx on an /api path is JSON, even with no Accept header', async ({
+    assert,
+  }) => {
+    const { ctx, rendered } = makeCtx(undefined, '/api/system/info')
+    await asEnvironment(true, () => new HttpExceptionHandler().handle(new Error('boom'), ctx))
+    assert.isUndefined(rendered.page)
+    assert.equal(ctx.response.getStatus(), 500)
+    assert.deepEqual(ctx.response.getBody(), { message: 'Something went wrong.' })
+  })
+
+  test('production: a remote 403 answers 502 naming the remote host, and nothing else', async ({
+    assert,
+  }) => {
+    const { ctx } = makeCtx('application/json', '/api/content-updates/check')
+    const error = outboundAxiosError('https://catalog.example.org/v2/entries?key=abc', 403)
+    await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
+    assert.equal(ctx.response.getStatus(), 502)
+    assert.deepEqual(ctx.response.getBody(), {
+      message: 'The remote server at catalog.example.org answered with an error (HTTP 403).',
+    })
+    assert.deepEqual(leaks(ctx.response.getBody()), [])
+  })
+
+  test('production: an unreachable remote server answers 503', async ({ assert }) => {
+    const { ctx } = makeCtx('application/json', '/api/maps/styles')
+    const error = outboundAxiosError('https://catalog.example.org/v2/entries')
+    await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
+    assert.equal(ctx.response.getStatus(), 503)
+    assert.deepEqual(ctx.response.getBody(), {
+      message: 'The remote server at catalog.example.org could not be reached.',
+    })
+  })
+
+  test('production: a remote 404 is a 502 too, not the not-found page', async ({ assert }) => {
+    const { ctx, rendered } = makeCtx('text/html', '/settings/maps')
+    const error = outboundAxiosError('https://catalog.example.org/missing.json', 404)
+    await asEnvironment(true, () => new HttpExceptionHandler().handle(error, ctx))
+    assert.equal(rendered.page, 'errors/server_error')
+    assert.deepEqual(rendered.props, {
+      error: {
+        message: 'The remote server at catalog.example.org answered with an error (HTTP 404).',
+        status: 502,
+      },
+    })
   })
 })
