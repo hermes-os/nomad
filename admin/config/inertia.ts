@@ -3,10 +3,33 @@ import { SystemService } from '#services/system_service'
 import { defineConfig } from '@adonisjs/inertia'
 import type { InferSharedProps } from '@adonisjs/inertia/types'
 
-let _assistantNameCache: { value: string; expiresAt: number } | null = null
+let assistantNameCache: { value: string; expiresAt: number } | null = null
 
 export function invalidateAssistantNameCache() {
-  _assistantNameCache = null
+  assistantNameCache = null
+}
+
+const DEFAULT_ASSISTANT_NAME = 'AI Assistant'
+
+/**
+ * The assistant name shared with every page, error pages included. When the database is
+ * unreachable the default name is used and not cached, so a status page can still render
+ * during the outage that caused it and the custom name returns once the database is back.
+ */
+export async function resolveAssistantName(): Promise<string> {
+  const now = Date.now()
+  if (assistantNameCache && now < assistantNameCache.expiresAt) {
+    return assistantNameCache.value
+  }
+  let customName: string | null
+  try {
+    customName = await KVStore.getValue('ai.assistantCustomName')
+  } catch {
+    return DEFAULT_ASSISTANT_NAME
+  }
+  const value = customName && customName.trim() ? customName : DEFAULT_ASSISTANT_NAME
+  assistantNameCache = { value, expiresAt: now + 60_000 }
+  return value
 }
 
 const inertiaConfig = defineConfig({
@@ -21,16 +44,7 @@ const inertiaConfig = defineConfig({
   sharedData: {
     appVersion: () => SystemService.getAppVersion(),
     environment: process.env.NODE_ENV || 'production',
-    aiAssistantName: async () => {
-      const now = Date.now()
-      if (_assistantNameCache && now < _assistantNameCache.expiresAt) {
-        return _assistantNameCache.value
-      }
-      const customName = await KVStore.getValue('ai.assistantCustomName')
-      const value = (customName && customName.trim()) ? customName : 'AI Assistant'
-      _assistantNameCache = { value, expiresAt: now + 60_000 }
-      return value
-    },
+    aiAssistantName: resolveAssistantName,
   },
 
   /**
@@ -38,8 +52,8 @@ const inertiaConfig = defineConfig({
    */
   ssr: {
     enabled: false,
-    entrypoint: 'inertia/app/ssr.tsx'
-  }
+    entrypoint: 'inertia/app/ssr.tsx',
+  },
 })
 
 export default inertiaConfig

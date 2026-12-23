@@ -105,6 +105,16 @@
     "reason": "Focused migration fixtures use the exact legacy image path."
   },
   {
+    "path": "tests/repository_rename.test.mjs",
+    "text": "crosstalk-solutions/project-nomad-sidecar-updater",
+    "reason": "The sidecar update fixture uses upstream's exact prebuilt updater image."
+  },
+  {
+    "path": "tests/repository_rename.test.mjs",
+    "text": "crosstalk-solutions/project-nomad-disk-collector",
+    "reason": "The sidecar update fixture uses upstream's exact prebuilt disk-collector image."
+  },
+  {
     "path": "install/tests/test_dozzle_shell_migration.sh",
     "text": "project-nomad",
     "reason": "The migration fixture creates a directory with the exact legacy project name to exercise the migration path."

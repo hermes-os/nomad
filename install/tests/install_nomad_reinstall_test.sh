@@ -5,6 +5,7 @@
 # Re-running install_nomad.sh on a host that already has Nomad must keep the
 # MySQL data directory whenever compose.yml holds credentials to reuse, move it
 # aside under a timestamped name (never delete it) only when there are none,
+# carry a relocated storage path over into the new compose.yml,
 # and move the admin image tag only forward, to a validated release tag whose
 # image was pulled, keeping the installed tag otherwise, also when its image has
 # to be pulled again because it is not on disk. It must also rebuild
@@ -166,6 +167,49 @@ else
   cat "$SANDBOX/out"
 fi
 
+# --- Case 3b: a relocated storage folder survives the re-run in all three places the shipped
+# template names it (admin volume, NOMAD_STORAGE_PATH, disk-collector volume).
+NOMAD_DIR="$(new_install_dir case3b)"
+sed -e 's|/opt/nomad/storage|/mnt/My Data/nomad|g' \
+  -e 's|=replaceme|=existing-value|' "$TEMPLATE_FILE" > "$NOMAD_DIR/compose.yml"
+if (download_management_compose_file "$TEMPLATE_FILE") > "$SANDBOX/out" 2>&1 \
+  && grep -qx '      - /mnt/My Data/nomad:/app/storage' "$NOMAD_DIR/compose.yml" \
+  && grep -qx '      - NOMAD_STORAGE_PATH=/mnt/My Data/nomad' "$NOMAD_DIR/compose.yml" \
+  && grep -qx '      - /mnt/My Data/nomad:/storage' "$NOMAD_DIR/compose.yml" \
+  && ! grep -q '/opt/nomad/storage' "$NOMAD_DIR/compose.yml" \
+  && grep -q 'Kept the relocated storage path /mnt/My Data/nomad' "$SANDBOX/out"; then
+  pass "re-run keeps a relocated storage path"
+else
+  fail "re-run keeps a relocated storage path"
+  cat "$SANDBOX/out"
+  grep -n 'storage' "$NOMAD_DIR/compose.yml"
+fi
+
+# --- Case 3c: a storage path that cannot go through sed safely is not carried over, and the
+# installer says so instead of writing a broken compose file.
+NOMAD_DIR="$(new_install_dir case3c)"
+sed -e 's|/opt/nomad/storage:/app/storage|/mnt/a\&b:/app/storage|' "$TEMPLATE_FILE" > "$NOMAD_DIR/compose.yml"
+if (download_management_compose_file "$TEMPLATE_FILE") > "$SANDBOX/out" 2>&1 \
+  && grep -qx '      - /opt/nomad/storage:/app/storage' "$NOMAD_DIR/compose.yml" \
+  && grep -q "Could not carry over the storage path '/mnt/a&b'" "$SANDBOX/out"; then
+  pass "unsafe storage path is reported, not spliced into sed"
+else
+  fail "unsafe storage path is reported, not spliced into sed"
+  cat "$SANDBOX/out"
+fi
+
+# --- Case 3d: the default storage path is left alone without a message.
+NOMAD_DIR="$(new_install_dir case3d)"
+cp "$TEMPLATE_FILE" "$NOMAD_DIR/compose.yml"
+if (download_management_compose_file "$TEMPLATE_FILE") > "$SANDBOX/out" 2>&1 \
+  && grep -qx '      - /opt/nomad/storage:/app/storage' "$NOMAD_DIR/compose.yml" \
+  && ! grep -q 'storage path' "$SANDBOX/out"; then
+  pass "default storage path stays without a message"
+else
+  fail "default storage path stays without a message"
+  cat "$SANDBOX/out"
+fi
+
 # --- Case 4: the installer never deletes a MySQL data directory.
 if ! grep -Eq 'rm[[:space:]]+-rf?[[:space:]].*mysql' "$INSTALLER"; then
   pass "installer contains no rm -rf of the MySQL data directory"
@@ -175,7 +219,7 @@ fi
 
 # --- Case 5: the confirmation prompt and the port-conflict message describe a re-run truthfully.
 if grep -q 'keeps the existing credentials, database and storage' "$INSTALLER" \
-  && grep -q 'including a relocated storage path or changed ports' "$INSTALLER" \
+  && grep -q 'A relocated storage path is kept; any other manual edits' "$INSTALLER" \
   && ! grep -q 'will reset the database' "$INSTALLER"; then
   pass "installer messages say a re-run keeps the database"
 else

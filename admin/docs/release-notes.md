@@ -12,8 +12,10 @@
 - **About**: Settings has an About page with the version and the debug info to copy into a bug report.
 
 ### Bug Fixes
+- **Install**: The update script stops before pulling images, and says to rerun the installer, when a compose file carried over from an upstream install pulls the updater or disk-collector sidecar as a prebuilt image; Nomad builds both on the host and publishes no such images
 - **Benchmark**: Leaderboard submissions are signed with the key the upstream benchmark API currently accepts, so sharing a result works again
 - **Settings**: Scheduled update checks now refresh release information instead of reading stale cached values
+- **Security**: The settings API no longer exposes the Homebox API-key pepper. Upstream 1.35.3 let any client on the network read it or overwrite it, and overwriting it breaks every Homebox API key
 - **Security**: Content update requests whose resource id or version would place the downloaded file outside content storage (including in a subdirectory that does not exist) are now rejected with an "Invalid resource id or version" error instead of being written to the requested path or failing mid-download
 - **Security**: Nomad now refuses changes sent from other websites open in your browser. If you reach Nomad through a reverse proxy and saving fails with a 403 error, set `URL` to the address you use to open Nomad.
 - **Custom Apps**: System folders, the root user's home folder, home folders themselves and the SSH keys, start-up files, other hidden files and bin folder in them, Docker's own data, the system's package database and Nomad's install folder, also under its old upstream name, can no longer be mounted into an app, even with Install anyway. Other folders inside a home folder, Nomad storage you moved into a hidden folder, and data drives still work.
@@ -23,12 +25,12 @@
 - **Custom Apps**: Apps with a read-only folder, such as MeshCore Web, can be edited and saved again.
 - **Maps**: Base map assets always come from the built-in source. A damaged or unexpected download leaves your current map styles in place.
 - **Maps**: Map files downloaded from a link that carries a query string get a clean file name.
-- **Errors**: Error pages no longer include the stack trace or request details. Those stay in the logs.
+- **Errors**: Error pages no longer include the stack trace or request details, and they still show while the database is down instead of the raw error text. Those details stay in the logs.
 - **Settings**: The remote AI server address is set on the AI models page only, and the internet test address cannot be a localhost or link-local address.
 - **Settings**: An internet test address saved before localhost and link-local addresses were refused is now ignored, and the default test addresses are used instead.
 - **Settings**: When Nomad refuses a setting, the page now says why instead of showing an error and then a success message.
 - **Storage**: Temporary upload files no longer pile up in the system temp folder.
-- **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one, unless the version you run is no longer on the machine and cannot be downloaded again). It replaces the compose file and helper scripts, so manual edits to the compose file are lost, including a relocated storage path or changed ports; re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
+- **Install**: Re-running the installer keeps your database, settings and credentials, and moves the admin to the latest release when one can be reached (never to an older one, unless the version you run is no longer on the machine and cannot be downloaded again). It replaces the compose file and helper scripts. A relocated storage folder is kept; other manual edits to the compose file, such as changed ports, are lost: re-apply them after the installer finishes. An existing data directory is only set aside (never deleted) when no credentials can be reused.
 - **Updates**: `docker compose up` no longer pulls a new admin image on its own, so bringing the stack back after a storage move or a recovery works offline. When a release is published, the installer and `update_nomad.sh` pin the admin to it and move it only forward, so a host on an early-access prerelease is not taken back to an older release, unless that prerelease is no longer on the machine and cannot be downloaded again.
 - **Updates**: When an in-app update cannot download the new images (registry unreachable, missing image), Nomad stays on the installed version. Malformed release tags are refused before they reach the host.
 - **Updates**: If Docker cannot start the new version during an in-app update, the updater starts the previous version again instead of leaving Nomad stopped. An existing installation gets this updater when you re-run the installer.
@@ -59,7 +61,7 @@
 - **AI Chat**: An answer that stops while the model is still reasoning no longer looks as if it is still being written.
 - **AI Chat**: If the chat cannot load, for example in a tab left open across an update, a dialog offers to reload instead of the whole page breaking. A refused Knowledge Base switch says why, and sending twice quickly no longer starts two chats.
 - **Easy Setup**: If the appliance does not accept an install or download, the wizard stays on the review step and shows exactly what was not started. Pressing Complete Setup again retries only those items.
-- **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, and the page no longer scrolls sideways.
+- **Easy Setup**: The wizard's buttons fit on phone screens. Nothing is cut off, the page no longer scrolls sideways, and the app cards give their text more room on small phones.
 - **System Update**: A failed update check now says so and keeps your version shown, instead of reporting 'System is up to date'. Start Update explains why it was refused, and reloading the page during an update shows its progress again.
 - **Benchmark**: Run Full Benchmark and AI Only now correctly require the AI Assistant to be installed.
 - **Debug Info**: The Copy button only says 'Copied!' when the text really was copied. Otherwise it leaves the text selected and asks you to press Ctrl/Cmd+C.

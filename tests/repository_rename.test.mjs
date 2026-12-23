@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -459,6 +460,128 @@ test('installer keeps the credential-bearing compose file when refresh download 
 
   assert.notEqual(result.status, 0)
   assert.equal(readFileSync(composePath, 'utf8'), existingCompose)
+})
+
+function runComposeDownload(fixtureRoot, templatePath) {
+  const script = sourceableScript('install/install_nomad.sh', 'Main Script')
+  return spawnSync(
+    'bash',
+    [
+      '-c',
+      [
+        'source "$1"',
+        'NOMAD_DIR="$2"',
+        'TEMPLATE="$3"',
+        'local_ip_address="198.51.100.20"',
+        'curl() { cp "$TEMPLATE" "$4"; }',
+        'sudo() { "$@"; }',
+        'generateRandomPass() { printf "new-random-value"; }',
+        'download_management_compose_file',
+      ].join('; '),
+      'bash',
+      script,
+      fixtureRoot,
+      templatePath,
+    ],
+    { encoding: 'utf8' }
+  )
+}
+
+test('installer keeps the MySQL data of an existing installation when it refreshes the compose file', () => {
+  const fixtureRoot = mkdtempSync(join(tmpdir(), 'nomad-mysql-keep-'))
+  const templatePath = join(repositoryRoot, 'install/management_compose.yaml')
+  writeFileSync(
+    join(fixtureRoot, 'compose.yml'),
+    [
+      'services:',
+      '  admin:',
+      '    environment:',
+      '      - APP_KEY=existing-app-key',
+      '      - DB_PASSWORD=existing-db-password',
+      '  mysql:',
+      '    environment:',
+      '      - MYSQL_ROOT_PASSWORD=existing-root-password',
+      '      - MYSQL_PASSWORD=existing-db-password',
+      '',
+    ].join('\n')
+  )
+  mkdirSync(join(fixtureRoot, 'mysql'))
+  writeFileSync(join(fixtureRoot, 'mysql', 'ibdata1'), 'preserve me')
+
+  const result = runComposeDownload(fixtureRoot, templatePath)
+
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(readFileSync(join(fixtureRoot, 'mysql', 'ibdata1'), 'utf8'), 'preserve me')
+  assert.doesNotMatch(result.stdout, /Removing existing MySQL data directory/)
+  assert.match(readFileSync(join(fixtureRoot, 'compose.yml'), 'utf8'), /MYSQL_ROOT_PASSWORD=existing-root-password/)
+})
+
+test('installer moves a stale MySQL data directory aside when it generates new credentials', () => {
+  const fixtureRoot = mkdtempSync(join(tmpdir(), 'nomad-mysql-stale-'))
+  const templatePath = join(repositoryRoot, 'install/management_compose.yaml')
+  mkdirSync(join(fixtureRoot, 'mysql'))
+  writeFileSync(join(fixtureRoot, 'mysql', 'ibdata1'), 'initialized with lost passwords')
+
+  const result = runComposeDownload(fixtureRoot, templatePath)
+
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(existsSync(join(fixtureRoot, 'mysql')), false)
+  // Set aside, never deleted: the old data stays recoverable beside the fresh directory.
+  const orphaned = readdirSync(fixtureRoot).filter((name) => name.startsWith('mysql.orphaned.'))
+  assert.equal(orphaned.length, 1, readdirSync(fixtureRoot).join(', '))
+  assert.equal(
+    readFileSync(join(fixtureRoot, orphaned[0], 'ibdata1'), 'utf8'),
+    'initialized with lost passwords'
+  )
+  assert.match(readFileSync(join(fixtureRoot, 'compose.yml'), 'utf8'), /MYSQL_ROOT_PASSWORD=new-random-value/)
+})
+
+test('update stops before pulling when the compose file names prebuilt sidecar images', () => {
+  const fixtureRoot = mkdtempSync(join(tmpdir(), 'nomad-sidecars-'))
+  const upstreamCompose = join(fixtureRoot, 'upstream-compose.yml')
+  writeFileSync(
+    upstreamCompose,
+    [
+      'name: project-nomad',
+      'services:',
+      '  admin:',
+      '    image: ghcr.io/crosstalk-solutions/project-nomad:latest',
+      '  updater:',
+      '    image: ghcr.io/crosstalk-solutions/project-nomad-sidecar-updater:latest',
+      '  disk-collector:',
+      '    image: ghcr.io/crosstalk-solutions/project-nomad-disk-collector:latest',
+      '',
+    ].join('\n')
+  )
+
+  const script = sourceableScript('install/update_nomad.sh', 'Main Script')
+  const check = (composePath) =>
+    spawnSync(
+      'bash',
+      [
+        '-c',
+        'source "$1"; migrate_legacy_compose_file "$2"; ensure_sidecars_build_on_host "$2"',
+        'bash',
+        script,
+        composePath,
+      ],
+      { encoding: 'utf8' }
+    )
+
+  const blocked = check(upstreamCompose)
+  assert.notEqual(blocked.status, 0)
+  assert.match(blocked.stdout, /sidecar as a prebuilt image/)
+  assert.match(blocked.stdout, /rerun the Nomad installer/)
+  // The migration has already pointed the sidecars at images nobody publishes.
+  assert.match(readFileSync(upstreamCompose, 'utf8'), /ghcr\.io\/hermes-os\/nomad-sidecar-updater:latest/)
+
+  const nomadCompose = join(fixtureRoot, 'nomad-compose.yml')
+  writeFileSync(
+    nomadCompose,
+    readFileSync(join(repositoryRoot, 'install/management_compose.yaml'), 'utf8')
+  )
+  const allowed = check(nomadCompose)
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr)
 })
 
 test('repository-owned deployment identifiers use nomad', () => {
