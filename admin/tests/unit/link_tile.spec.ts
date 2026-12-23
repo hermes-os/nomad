@@ -10,6 +10,7 @@
  *   npm run test:unit
  */
 import * as assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
 import { normalizeCustomUrl } from '../../app/validators/system.js'
@@ -37,7 +38,10 @@ test('an explicit https scheme is preserved rather than downgraded', () => {
 
 test('a path survives normalisation', () => {
   assert.equal(normalizeCustomUrl('192.168.1.50:8080/admin'), 'http://192.168.1.50:8080/admin')
-  assert.equal(normalizeCustomUrl('https://nas.local/ui/dashboard'), 'https://nas.local/ui/dashboard')
+  assert.equal(
+    normalizeCustomUrl('https://nas.local/ui/dashboard'),
+    'https://nas.local/ui/dashboard'
+  )
 })
 
 test('a query string and port are both kept', () => {
@@ -122,7 +126,7 @@ test('every link tile color ships complete, literal Tailwind classes', () => {
     // desert-* palette colors, or a tile-* token where the palette color is the page canvas.
     assert.match(option.border, /^border-(?:desert|tile)-/, option.id)
     assert.match(option.bg, /^bg-(?:desert|tile)-/, option.id)
-    assert.ok(option.marker.startsWith('text-desert-'), option.id)
+    assert.match(option.marker, /^text-(?:desert|tile)-/, option.id)
     // The swatch is the same color solid; a tint that works on a card is
     // indistinguishable at 28px.
     assert.match(option.swatch, /^bg-(?:desert|tile)-/, option.id)
@@ -136,4 +140,97 @@ test('every link tile color ships complete, literal Tailwind classes', () => {
 
 test('the default color is one of the offered options', () => {
   assert.ok(LINK_TILE_COLOR_IDS.includes(DEFAULT_LINK_TILE_COLOR))
+})
+
+/** The light (@theme) and dark ([data-theme="dark"]) hex values tokens.css gives a colour token. */
+async function tokenColors(name: string) {
+  const css = await readFile(new URL('../../inertia/css/tokens.css', import.meta.url), 'utf8')
+  const value = (block: string) => {
+    const found = new RegExp(`${name}:\\s*(#[0-9a-f]{6});`, 'i').exec(block)
+    assert.ok(found, `${name} must be a hex colour in ${block.slice(0, 30)}`)
+    return found[1].toLowerCase()
+  }
+  const lightBlock = css.slice(css.indexOf('@theme {'), css.indexOf('@theme inline {'))
+  const darkStart = css.indexOf('[data-theme="dark"] {', css.indexOf('@media screen'))
+  const darkBlock = css.slice(darkStart, css.indexOf('}', darkStart))
+  return { light: value(lightBlock), dark: value(darkBlock) }
+}
+
+function luminance(hex: string) {
+  const [r, g, b] = hex
+    .slice(1)
+    .match(/.{2}/g)!
+    .map((channel) => Number.parseInt(channel, 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrast(a: string, b: string) {
+  const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+test('the olive tile has its own token, so it differs from the green tile in the dark', async () => {
+  // Green is the accent fill and desert-olive the success fill, and the dark theme gives both
+  // the same colour, so the picker's two swatches and the two tiles could not be told apart.
+  const olive = linkTileColor('olive')
+  assert.equal(olive.swatch, 'bg-tile-olive')
+  assert.match(olive.border, /^border-tile-olive\b/)
+  assert.match(olive.bg, /^bg-tile-olive\b/)
+  assert.equal(olive.marker, 'text-tile-olive', 'the tile icon takes the olive tile colour too')
+  assert.equal(linkTileColor('green').swatch, 'bg-desert-green', 'green is the accent fill')
+  assert.equal(linkTileColor('green').marker, 'text-desert-green', 'green icons are accent ink')
+
+  const tile = await tokenColors('--color-tile-olive')
+  const accent = await tokenColors('--color-accent')
+  for (const mode of ['light', 'dark'] as const) {
+    assert.ok(
+      contrast(tile[mode], accent[mode]) >= 1.3,
+      `${mode}: olive ${tile[mode]} must stand apart from green ${accent[mode]}`
+    )
+    assert.ok(
+      contrast('#ffffff', tile[mode]) >= 4.5,
+      `${mode}: white on olive ${tile[mode]} must read at 4.5:1`
+    )
+  }
+})
+
+/** `fg` at `alpha` over `bg`, as a /10 tint composites. */
+function mix(fg: string, bg: string, alpha: number) {
+  const channels = (hex: string) =>
+    hex
+      .slice(1)
+      .match(/.{2}/g)!
+      .map((channel) => Number.parseInt(channel, 16))
+  const [f, b] = [channels(fg), channels(bg)]
+  return `#${f
+    .map((c, i) => Math.round(c * alpha + b[i] * (1 - alpha)))
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')}`
+}
+
+test('the olive tile icon reads on its tint and differs from the green icon', async () => {
+  // The icon is the marker class (home.tsx). text-desert-olive is success-fg in the dark,
+  // the same pale olive as Green's accent-ink icon (1.02:1), so the tiles still matched.
+  const tile = await tokenColors('--color-tile-olive')
+  const greenIcon = await tokenColors('--color-accent-ink')
+  for (const page of ['--color-canvas', '--color-surface']) {
+    const under = await tokenColors(page)
+    for (const mode of ['light', 'dark'] as const) {
+      const tint = mix(tile[mode], under[mode], 0.1)
+      assert.ok(
+        contrast(tile[mode], tint) >= 3,
+        `${mode}: the olive icon ${tile[mode]} must read at 3:1 on its tint ${tint} (${page})`
+      )
+    }
+  }
+  assert.ok(
+    contrast(tile.dark, greenIcon.dark) >= 2,
+    `dark: the olive icon ${tile.dark} must stand apart from the green icon ${greenIcon.dark}`
+  )
+})
+
+test('no two link tile swatches share a class', () => {
+  const swatches = LINK_TILE_COLORS.map((option) => option.swatch)
+  assert.equal(new Set(swatches).size, swatches.length)
 })

@@ -83,7 +83,8 @@ export default function CollectionsManager({ onClose }: CollectionsManagerProps)
                     autoFocus
                     value={editValue}
                     onChange={(e) => setEditValue(e.target.value)}
-                    className="flex-1 rounded border border-border-subtle bg-surface-primary px-2 py-1 text-sm text-text-primary"
+                    aria-label={`New name for ${name}`}
+                    className="flex-1 min-w-0 rounded border border-line-strong bg-surface-primary px-2 py-1 text-sm text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
                   />
                   <StyledButton
                     variant="primary"

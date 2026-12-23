@@ -9,8 +9,9 @@ import ts from 'typescript'
  * updateSetting, throw only a refusal and report other failures the same way through
  * reportInternalError. So a page must check such a helper's result before it says the request
  * worked, or a failure ends in a success message as well (a mutation counts undefined as
- * success, and its onError never runs). A helper that always throws leaves the failure to the
- * caller's onError or catch.
+ * success, and its onError never runs). A helper that throws, or lets axios's rejection through,
+ * leaves the failure to the caller's onError or catch. components_failed_requests.spec.ts covers
+ * the components.
  */
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8')
@@ -178,20 +179,31 @@ test('a handler does not report success after a request whose result it ignores'
   assert.deepEqual(unchecked, [], 'success reported after a request whose result is ignored')
 })
 
-/** Names of the api.ts helpers that throw, a refusal at least, instead of resolving to undefined. */
+/**
+ * Names of the api.ts helpers that can reject instead of resolving to undefined: those that
+ * throw a refusal themselves, and those that leave axios's rejection alone, with no try and no
+ * call to catchInternal, reportInternalError or serverFailure.
+ */
 async function helpersThatThrow(): Promise<Set<string>> {
   const file = parse('api.ts', await read('../../inertia/lib/api.ts'))
   const names = new Set<string>()
   for (const method of findAll(file, ts.isMethodDeclaration)) {
-    if (!method.body) continue
+    const body = method.body
+    if (!body) continue
     // A throw inside catchInternal's callback is caught there; only the method's own throws count.
-    const own = findAll(method.body, ts.isThrowStatement).filter((statement) => {
+    const own = findAll(body, ts.isThrowStatement).filter((statement) => {
       for (let node: ts.Node = statement.parent; node !== method; node = node.parent) {
         if (ts.isFunctionLike(node)) return false
       }
       return true
     })
-    if (own.length) names.add(method.name.getText())
+    const calls = (name: string) => findAll(body, isCallTo(name)).length > 0
+    const catches =
+      calls('catchInternal') ||
+      calls('reportInternalError') ||
+      calls('serverFailure') ||
+      findAll(body, ts.isTryStatement).length > 0
+    if (own.length || !catches) names.add(method.name.getText())
   }
   return names
 }
@@ -208,6 +220,11 @@ function rejectionHandled(call: ts.CallExpression): boolean {
   for (let current: ts.Node = node; current.parent; current = current.parent) {
     const parent = current.parent
     if (ts.isTryStatement(parent) && parent.tryBlock === current && parent.catchClause) return true
+    // saveSettingsInOrder(settings, (key, value) => api.updateSetting(key, value)) catches a
+    // rejection of its callback and returns it as a refusal.
+    if (isFunction(current) && isCallTo('saveSettingsInOrder')(parent)) {
+      return parent.arguments.includes(current)
+    }
     if (ts.isFunctionLike(current)) {
       // mutationFn: () => api.x(...): React Query catches the rejection and hands it to onError.
       const option = ts.isPropertyAssignment(parent) ? parent.name.getText() : ''
@@ -226,8 +243,11 @@ function rejectionHandled(call: ts.CallExpression): boolean {
 test('a page handles the refusal a request helper throws', async () => {
   // updateSetting and the like throw the server's reason for a refusal. Awaited bare in a click
   // handler, a 4xx became an unhandled rejection and the user saw nothing.
+  // setupWorldBasemap and the like throw nothing themselves: axios rejects and nothing catches it.
   const throwing = await helpersThatThrow()
   assert.ok(throwing.has('updateSetting'))
+  assert.ok(throwing.has('setupWorldBasemap') && throwing.has('listRemoteZimFiles'))
+  assert.ok(!throwing.has('deleteCustomApp'), 'a helper wrapped in catchInternal resolves')
   const unhandled: string[] = []
   for (const [file, source] of await pages()) {
     for (const call of findAll(source, ts.isCallExpression)) {

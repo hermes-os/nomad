@@ -165,22 +165,16 @@ test('Maps Manager asks for the global map build once', async () => {
   assert.match(page, /queryFn: \(\) => api\.getGlobalMapInfo\(\),[^}]*\bretry: false,/)
 })
 
-test('choosing a Manage item closes the menu and keeps keyboard focus', async () => {
+test('the Manage menu is a real menu', async () => {
   const page = await read('../../inertia/pages/supply-depot.tsx')
-  // The menu closed only on a click outside it, so it stayed open behind the dialog an item
-  // opened. Any click inside it closes it now, and focus goes back to the Manage button.
-  const close =
-    /onClick=\{\(e\) => \{\s*onOpenDropdown\(null\)\s*e\.currentTarget\.parentElement\?\.querySelector\('button'\)\?\.focus\(\)\s*\}\}/
-  assert.match(page, close)
-  const menu = page.slice(page.search(close), page.indexOf('function DropdownItem'))
-  const item = page.slice(page.indexOf('function DropdownItem'))
-  // Nothing in the menu stops a click on its way to it.
-  assert.doesNotMatch(menu + item, /stopPropagation/)
-  // Items show keyboard focus, drawn inside them because the menu clips its rounded corners.
+  // Headless UI's Menu gives Manage aria-haspopup and aria-expanded, arrow keys, and Escape and
+  // Tab to close it; choosing an item closes it with focus back on Manage, so it never stays open
+  // behind the dialog the item opens.
+  assert.match(page, /import \{ Menu, MenuButton, MenuItem, MenuItems \} from '@headlessui\/react'/)
+  assert.doesNotMatch(page, /openDropdown|stopPropagation/)
+  // The item Headless UI has active shows the ring, drawn inside it.
   const itemClasses = /const MENU_ITEM =\s*'([^']*)'/.exec(page)?.[1] ?? assert.fail('no MENU_ITEM')
-  assert.ok(itemClasses.includes('focus-visible:focus-ring focus-visible:-outline-offset-2'))
-  assert.equal(item.match(/\$\{MENU_ITEM\}/g)?.length, 1)
-  assert.equal(menu.match(/\$\{MENU_ITEM\}/g)?.length, 2, 'the Docs and migration links')
+  assert.ok(itemClasses.includes('data-focus:focus-ring data-focus:-outline-offset-2'))
 })
 
 test('the legal page credits every typeface the interface bundles', async () => {

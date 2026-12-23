@@ -1,8 +1,9 @@
 /*
  * Nomad role tokens (the Field Manual look).
  *
- * app.css is upstream's file and stays byte-identical apart from the @import that pulls this
- * file in after upstream's theme. Everything the fork adds to the theme lives here:
+ * app.css is upstream's file and stays as upstream wrote it apart from the @import that pulls
+ * this file in after upstream's theme and the removal of its four dark .text-desert-green rules
+ * (see --text-color-desert-green below). Everything the fork adds to the theme lives here:
  *
  *  1. role tokens: light values in @theme, dark values under [data-theme="dark"];
  *  2. upstream's desert-*, surface-*, text-*, border-* and btn-* names kept alive as aliases
@@ -98,6 +99,7 @@
   --color-disabled-bg: #e9e4d6;
   --color-disabled-ink: #6f6b60;
   --color-tile-sand: #c9b99f;
+  --color-tile-olive: #6d7042;
 }
 
 /* Upstream names as aliases of the roles. Status families: the base name is the fill, -dark the
@@ -130,6 +132,12 @@
   --color-desert-green-lighter: var(--color-accent-soft);
   --color-btn-green-hover: var(--color-accent-hover);
   --color-btn-green-active: var(--color-accent-active);
+
+  /* desert-green is the accent fill; as text (text-desert-green and its hover:, group-hover: and
+     /alpha forms) it is the accent text colour, which is the same colour in the light theme and
+     readable on dark surfaces. Tailwind reads --text-color-* before --color-* for text-*, so this
+     stays an ordinary layered utility that hover:text-white and the like still override. */
+  --text-color-desert-green: var(--color-accent-ink);
 
   --color-desert-orange: var(--color-warning-solid);
   --color-desert-orange-dark: var(--color-warning-fg);
@@ -212,10 +220,14 @@ body {
     --color-disabled-bg: #2f2f2a;
     --color-disabled-ink: #8a877c;
     --color-tile-sand: #3d3c2a;
+    /* Olive tiles: the dark accent and success fills are one colour, so the Green and Olive
+       tiles need a second, lighter and greener olive. White text still reads at 4.6:1. */
+    --color-tile-olive: #647d3f;
   }
 
   /* Status colours used as text. The alias is the fill, so the text form takes the fg token in
-     the dark: the same mechanism as upstream's .text-desert-green shims in app.css. Delete each
+     the dark. These are un-layered, so they also beat a state variant such as hover:text-white on
+     the same element; no call site combines them today. Delete each
      rule once its call sites use text-{warning,danger,success}-fg or text-on-accent. */
   [data-theme="dark"] :is(.text-desert-orange, .hover\:text-desert-orange:hover) {
     color: var(--color-warning-fg);
@@ -239,21 +251,6 @@ body {
 
   [data-theme="dark"] .text-desert-white {
     color: var(--color-on-accent);
-  }
-
-  /* Upstream still paints code blocks and card-corner wedges with the text greens and hovers
-     three hand-rolled buttons to them. Keep those dark in the dark until they move to
-     bg-code-surface / text-code-ink / hover:bg-accent-hover. */
-  [data-theme="dark"] :is(.bg-desert-green-dark, .bg-desert-green-darker) {
-    background-color: var(--color-code-surface);
-  }
-
-  [data-theme="dark"] .text-desert-green-lighter {
-    color: var(--color-code-ink);
-  }
-
-  [data-theme="dark"] .hover\:bg-desert-green-dark:hover {
-    background-color: var(--color-accent-hover);
   }
 
   /* The map pin form's fields: app.css edges them in the accent fill (1.3:1 on their background)
@@ -313,7 +310,8 @@ body {
   --color-desert-olive-lighter: var(--color-success-bg);
   --color-desert-tan: var(--color-info-solid);
 
-  /* The four upstream .text-desert-green shims read this: accent as text, not the fill. */
+  /* Upstream's dark block sets this for its .text-desert-green rules, which app.css no longer
+     has; re-declared so the name still means accent text. */
   --color-desert-green-foreground: var(--color-accent-ink);
 }
 

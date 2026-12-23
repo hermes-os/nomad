@@ -76,7 +76,6 @@ export function reportInternalError(error: unknown) {
     globalNotificationCallback({
       message: errorMessage,
       type: 'error',
-      duration: 5000,
     })
   }
 }

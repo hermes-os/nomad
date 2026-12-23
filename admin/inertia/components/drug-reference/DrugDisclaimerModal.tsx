@@ -1,6 +1,5 @@
-import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react'
 import { IconAlertTriangle } from '@tabler/icons-react'
-import StyledButton from '~/components/StyledButton'
+import StyledModal from '~/components/StyledModal'
 
 /**
  * localStorage key for the Drug Reference disclaimer acknowledgement. Versioned:
@@ -34,60 +33,49 @@ export default function DrugDisclaimerModal({ open, onAcknowledge }: { open: boo
     onAcknowledge()
   }
 
+  // StyledModal with no onCancel and an onClose that does nothing: no Cancel button, and Escape
+  // or a backdrop click leaves the gate up until the reader acknowledges it.
   return (
-    <Dialog open={open} onClose={() => {}} className="relative z-50">
-      <DialogBackdrop className="fixed inset-0 bg-black/60" />
-      <div className="fixed inset-0 z-10 w-screen overflow-y-auto">
-        <div className="flex min-h-full items-end justify-center p-4 sm:items-center sm:p-0">
-          <DialogPanel className="relative w-full transform overflow-hidden rounded-lg bg-surface-primary px-5 pb-5 pt-6 text-left shadow-xl transition-all sm:my-8 sm:max-w-lg sm:p-6">
-            <div className="flex flex-col items-center text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-desert-orange/15 text-desert-orange-dark">
-                <IconAlertTriangle size={26} />
-              </span>
-              <DialogTitle as="h3" className="mt-4 text-lg font-bold text-text-primary">
-                Before you use the Drug Reference
-              </DialogTitle>
-            </div>
-
-            <div className="mt-4 space-y-3 text-sm text-text-secondary">
-              <p>
-                This tool shows general health information from official <strong>FDA drug labels</strong> and
-                matches symptoms to over-the-counter options. It is provided for <strong>information only</strong>.
-              </p>
-              <ul className="list-disc space-y-1.5 pl-5">
-                <li>
-                  It is <strong>not medical advice</strong> and not a substitute for a doctor, pharmacist, or nurse.
-                </li>
-                <li>
-                  It is <strong>not a drug-interaction checker</strong>. Always read each product&rsquo;s full label
-                  and check with a professional before combining medicines.
-                </li>
-                <li>
-                  Situation matches come from label text, not clinical recommendations — they can be incomplete or
-                  include products you wouldn&rsquo;t expect.
-                </li>
-                <li>
-                  Always follow the directions on the <strong>actual product you have</strong>; dosages and warnings
-                  differ between products.
-                </li>
-                <li>
-                  In an emergency, or if symptoms are severe, worsening, or you&rsquo;re unsure,{' '}
-                  <strong>contact a medical professional or call emergency services</strong>.
-                </li>
-              </ul>
-              <p className="text-xs text-text-muted">
-                Data is from openFDA (U.S. FDA, public domain). Nomad is not affiliated with or endorsed by the FDA.
-              </p>
-            </div>
-
-            <div className="mt-6">
-              <StyledButton variant="action" fullWidth onClick={acknowledge}>
-                I understand — continue
-              </StyledButton>
-            </div>
-          </DialogPanel>
-        </div>
+    <StyledModal
+      open={open}
+      onClose={() => {}}
+      title="Before you use the Drug Reference"
+      icon={<IconAlertTriangle className="text-warning-fg" aria-hidden="true" />}
+      confirmText="I understand — continue"
+      confirmVariant="primary"
+      onConfirm={acknowledge}
+      size="md"
+    >
+      <div className="space-y-3 text-sm text-ink-2">
+        <p>
+          This tool shows general health information from official <strong>FDA drug labels</strong> and
+          matches symptoms to over-the-counter options. It is provided for <strong>information only</strong>.
+        </p>
+        <ul className="list-disc space-y-1.5 pl-5">
+          <li>
+            It is <strong>not medical advice</strong> and not a substitute for a doctor, pharmacist, or nurse.
+          </li>
+          <li>
+            It is <strong>not a drug-interaction checker</strong>. Always read each product&rsquo;s full label
+            and check with a professional before combining medicines.
+          </li>
+          <li>
+            Situation matches come from label text, not clinical recommendations — they can be incomplete or
+            include products you wouldn&rsquo;t expect.
+          </li>
+          <li>
+            Always follow the directions on the <strong>actual product you have</strong>; dosages and warnings
+            differ between products.
+          </li>
+          <li>
+            In an emergency, or if symptoms are severe, worsening, or you&rsquo;re unsure,{' '}
+            <strong>contact a medical professional or call emergency services</strong>.
+          </li>
+        </ul>
+        <p className="text-xs text-ink-3">
+          Data is from openFDA (U.S. FDA, public domain). Nomad is not affiliated with or endorsed by the FDA.
+        </p>
       </div>
-    </Dialog>
+    </StyledModal>
   )
 }

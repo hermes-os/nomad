@@ -78,7 +78,7 @@ const PER_SITUATION_DISPLAY = 25
 
 /** Shared elevated-card surface for the result and detail panels. */
 const CARD_SURFACE =
-  'rounded-2xl border border-desert-stone-lighter/60 bg-desert-white ' +
+  'rounded-2xl border border-line/60 bg-surface ' +
   'shadow-[0_1px_2px_rgba(66,68,32,0.04),0_8px_24px_-12px_rgba(66,68,32,0.12)]'
 
 /** Read an initial situation slug from ?situation= (reverse-link deep link). */
@@ -502,8 +502,8 @@ export default function DrugReferenceIndex({
   const tabClass = ({ selected }: { selected: boolean }) =>
     `flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-[color,background-color,border-color] focus-visible:focus-ring ${
       selected
-        ? 'border-desert-green text-desert-green-darker'
-        : 'border-transparent text-desert-stone hover:text-desert-green-darker hover:border-desert-stone-lighter'
+        ? 'border-accent text-ink'
+        : 'border-transparent text-ink-3 hover:text-ink hover:border-line'
     }`
 
   return (
@@ -514,7 +514,7 @@ export default function DrugReferenceIndex({
         <DrugDisclaimerModal open={showDisclaimer} onAcknowledge={() => setShowDisclaimer(false)} />
 
         <TabGroup selectedIndex={tabIndex} onChange={setTabIndex}>
-          <TabList className="mb-5 flex gap-1 border-b border-desert-stone-lighter/50">
+          <TabList className="mb-5 flex gap-1 border-b border-line/50">
             <Tab className={tabClass}>
               <IconSearch size={16} /> Search by drug
             </Tab>
@@ -527,7 +527,7 @@ export default function DrugReferenceIndex({
           </TabList>
 
           {error && (
-            <div className="mb-4 rounded-lg border border-desert-red/30 bg-desert-red/5 p-3 text-sm text-desert-red-dark">
+            <div role="alert" className="mb-4 rounded-lg border border-danger-border bg-danger-bg p-3 text-sm text-danger-fg">
               {error}
             </div>
           )}
@@ -539,7 +539,7 @@ export default function DrugReferenceIndex({
               <div className="relative mb-3">
                 <IconSearch
                   size={18}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-desert-stone"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3"
                 />
                 <input
                   type="text"
@@ -547,7 +547,8 @@ export default function DrugReferenceIndex({
                   onChange={handleQueryChange}
                   autoFocus
                   placeholder="Search a medicine by name — ibuprofen, Benadryl, loratadine…"
-                  className="w-full rounded-lg border border-desert-stone-lighter bg-surface-primary py-2.5 pl-10 pr-4 text-sm text-desert-green-darker transition focus:border-desert-green focus:outline-none focus:ring-2 focus:ring-desert-green/20"
+                  aria-label="Search medicines by name"
+                  className="w-full rounded-lg border border-line-strong bg-surface py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-ink-3 focus-visible:focus-ring"
                 />
               </div>
 
@@ -574,21 +575,26 @@ export default function DrugReferenceIndex({
                   <button
                     type="button"
                     onClick={() => setFiltersOpen((o) => !o)}
-                    className="ml-auto flex items-center gap-1 rounded-full border border-desert-stone-lighter bg-surface-primary px-3 py-1 text-xs text-desert-green-darker hover:border-desert-green"
+                    aria-expanded={filtersOpen}
+                    aria-controls="drug-filter-drawer"
+                    className="ml-auto flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink transition-[color,background-color,border-color] hover:border-accent focus-visible:focus-ring"
                   >
                     <IconAdjustmentsHorizontal size={14} />
                     {route ? ROUTE_FRIENDLY[route] : 'Form'} · {sort === 'name' ? 'A–Z' : 'Best match'}
-                    <IconChevronDown size={14} className={filtersOpen ? 'rotate-180 transition' : 'transition'} />
+                    <IconChevronDown size={14} aria-hidden="true" className={filtersOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
                   </button>
                 </div>
                 {filtersOpen && (
-                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-desert-stone-lighter/60 bg-desert-sand/20 p-3">
-                    <label className="flex items-center gap-2 text-xs text-desert-green-darker">
+                  <div
+                    id="drug-filter-drawer"
+                    className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-line/60 bg-canvas/20 p-3"
+                  >
+                    <label className="flex items-center gap-2 text-xs text-ink">
                       Form (how you take it)
                       <select
                         value={route ?? ''}
                         onChange={(e) => handleRouteChange(e.target.value || null)}
-                        className="rounded-lg border border-desert-stone-lighter bg-surface-primary px-2 py-1 text-xs text-desert-green-darker focus:border-desert-green focus:outline-none"
+                        className="rounded-lg border border-line-strong bg-surface px-2 py-1 text-xs text-ink focus-visible:focus-ring"
                       >
                         <option value="">Any form</option>
                         {ROUTE_OPTIONS.map((r) => (
@@ -598,12 +604,12 @@ export default function DrugReferenceIndex({
                         ))}
                       </select>
                     </label>
-                    <label className="flex items-center gap-2 text-xs text-desert-green-darker">
+                    <label className="flex items-center gap-2 text-xs text-ink">
                       Sort
                       <select
                         value={sort}
                         onChange={(e) => handleSortChange(e.target.value as 'relevance' | 'name')}
-                        className="rounded-lg border border-desert-stone-lighter bg-surface-primary px-2 py-1 text-xs text-desert-green-darker focus:border-desert-green focus:outline-none"
+                        className="rounded-lg border border-line-strong bg-surface px-2 py-1 text-xs text-ink focus-visible:focus-ring"
                       >
                         <option value="relevance">Best match</option>
                         <option value="name">A–Z</option>
@@ -618,11 +624,15 @@ export default function DrugReferenceIndex({
               )}
 
               {!drugSearched && (
-                <div className="rounded-2xl border border-dashed border-desert-stone-lighter/70 p-8 text-center text-sm text-desert-stone">
+                <div className="rounded-2xl border border-dashed border-line/70 p-8 text-center text-sm text-ink-3">
                   Type a medicine name above to search {rowCount.toLocaleString()} FDA drug labels.
                   <br />
                   Looking for something to treat a symptom instead? Try the{' '}
-                  <button className="font-semibold text-desert-green underline" onClick={() => setTabIndex(1)}>
+                  <button
+                    type="button"
+                    className="rounded-sm font-semibold text-accent-ink underline hover:no-underline focus-visible:focus-ring"
+                    onClick={() => setTabIndex(1)}
+                  >
                     By situation
                   </button>{' '}
                   tab.
@@ -631,24 +641,24 @@ export default function DrugReferenceIndex({
 
               {ingredientGroups.length > 0 && (
                 <section className={`${CARD_SURFACE} mb-6 overflow-hidden`}>
-                  <div className="flex items-center gap-2.5 border-b border-desert-stone-lighter/40 bg-desert-sand/40 px-4 py-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-desert-green/10 text-desert-green">
+                  <div className="flex items-center gap-2.5 border-b border-line/40 bg-canvas/40 px-4 py-3">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/10 text-accent-ink">
                       <IconPill size={18} />
                     </span>
-                    <h2 className="text-sm font-bold text-desert-green-darker">
+                    <h2 className="text-sm font-bold text-ink">
                       {ingredientGroups.length} ingredient{ingredientGroups.length !== 1 ? 's' : ''}
                     </h2>
-                    <span className="ml-auto text-xs text-desert-stone">
+                    <span className="ml-auto text-xs text-ink-3">
                       {drugResults.length} product{drugResults.length !== 1 ? 's' : ''}
                     </span>
                   </div>
-                  <div className="divide-y divide-desert-stone-lighter/40">
+                  <div className="divide-y divide-line/40">
                     {ingredientGroups.map((g, i) => (
                       <IngredientGroup key={g.key} group={g} defaultOpen={i === 0} />
                     ))}
                   </div>
                   {hasMore && (
-                    <div className="flex justify-center border-t border-desert-stone-lighter/40 p-3">
+                    <div className="flex justify-center border-t border-line/40 p-3">
                       <StyledButton variant="secondary" onClick={handleLoadMore} disabled={drugLoading}>
                         {drugLoading ? 'Loading…' : 'Load more products'}
                       </StyledButton>
@@ -672,7 +682,7 @@ export default function DrugReferenceIndex({
               <div className="my-4">
                 {anySituationSelected && (
                   <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-desert-stone">Selected:</span>
+                    <span className="text-xs font-semibold text-ink-3">Selected:</span>
                     {selectedSlugs.map((slug) => {
                       const c = conditions.find((x) => x.slug === slug)
                       if (!c) return null
@@ -681,10 +691,11 @@ export default function DrugReferenceIndex({
                           key={slug}
                           type="button"
                           onClick={() => toggleSituation(c)}
-                          className="flex items-center gap-1 rounded-full border border-desert-olive bg-desert-olive px-3 py-1 text-sm text-white"
+                          aria-label={`Remove ${c.label}`}
+                          className="flex items-center gap-1 rounded-full border border-success-solid bg-success-solid px-3 py-1 text-sm text-on-accent transition-[color,background-color] hover:bg-success-solid-hover focus-visible:focus-ring"
                         >
                           {c.label}
-                          <IconX size={14} />
+                          <IconX size={14} aria-hidden="true" />
                         </button>
                       )
                     })}
@@ -694,7 +705,7 @@ export default function DrugReferenceIndex({
                         setSelectedSlugs([])
                         setBrowseOpen(true)
                       }}
-                      className="text-xs text-desert-stone underline hover:text-desert-green-darker"
+                      className="rounded-sm text-xs text-ink-3 underline hover:text-ink focus-visible:focus-ring"
                     >
                       Clear
                     </button>
@@ -704,18 +715,23 @@ export default function DrugReferenceIndex({
                 <button
                   type="button"
                   onClick={() => setBrowseOpen((o) => !o)}
-                  className="flex items-center gap-1 rounded-full border border-desert-stone-lighter bg-surface-primary px-3 py-1 text-xs text-desert-green-darker hover:border-desert-olive"
+                  aria-expanded={browseOpen}
+                  aria-controls="situation-browser"
+                  className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink transition-[color,background-color,border-color] hover:border-success-solid focus-visible:focus-ring"
                 >
                   <IconFirstAidKit size={14} />
                   {anySituationSelected ? 'Add another situation' : 'Pick one or more situations'}
-                  <IconChevronDown size={14} className={browseOpen ? 'rotate-180 transition' : 'transition'} />
+                  <IconChevronDown size={14} aria-hidden="true" className={browseOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
                 </button>
 
                 {browseOpen && (
-                  <div className="mt-3 space-y-4 rounded-2xl border border-desert-stone-lighter/60 bg-desert-sand/20 p-4">
+                  <div
+                    id="situation-browser"
+                    className="mt-3 space-y-4 rounded-2xl border border-line/60 bg-canvas/20 p-4"
+                  >
                     {grouped.map(([category, items]) => (
                       <div key={category}>
-                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-desert-tan-dark">
+                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">
                           {category}
                         </h3>
                         <div className="flex flex-wrap gap-2">
@@ -726,10 +742,11 @@ export default function DrugReferenceIndex({
                                 key={c.slug}
                                 type="button"
                                 onClick={() => toggleSituation(c)}
-                                className={`rounded-full border px-3 py-1 text-sm transition-colors ${
+                                aria-pressed={active}
+                                className={`rounded-full border px-3 py-1 text-sm transition-[color,background-color,border-color] focus-visible:focus-ring ${
                                   active
-                                    ? 'border-desert-olive bg-desert-olive text-white'
-                                    : 'border-desert-stone-lighter bg-surface-primary text-desert-green-darker hover:border-desert-olive hover:bg-desert-olive/5'
+                                    ? 'border-success-solid bg-success-solid text-on-accent hover:bg-success-solid-hover'
+                                    : 'border-line bg-surface text-ink hover:border-success-solid hover:bg-success-bg'
                                 }`}
                               >
                                 {c.label}
@@ -744,7 +761,7 @@ export default function DrugReferenceIndex({
               </div>
 
               {!anySituationSelected && (
-                <div className="rounded-2xl border border-dashed border-desert-stone-lighter/70 p-8 text-center text-sm text-desert-stone">
+                <div className="rounded-2xl border border-dashed border-line/70 p-8 text-center text-sm text-ink-3">
                   Pick a situation (or a few) above to see the over-the-counter drugs whose FDA labels list it.
                 </div>
               )}
@@ -755,17 +772,17 @@ export default function DrugReferenceIndex({
 
               {/* Intersection — treats ALL selected situations */}
               {intersection.length > 0 && (
-                <section className={`${CARD_SURFACE} mb-6 overflow-hidden ring-2 ring-desert-olive/30`}>
-                  <div className="flex items-center gap-2.5 border-b border-desert-olive/20 bg-desert-olive/10 px-4 py-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-desert-olive/20 text-desert-olive-dark">
+                <section className={`${CARD_SURFACE} mb-6 overflow-hidden ring-2 ring-success-solid/30`}>
+                  <div className="flex items-center gap-2.5 border-b border-success-solid/20 bg-success-solid/10 px-4 py-3">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-success-solid/20 text-success-fg">
                       <IconFirstAidKit size={18} />
                     </span>
-                    <h2 className="text-sm font-bold text-desert-olive-dark">
+                    <h2 className="text-sm font-bold text-success-fg">
                       Treats all {selectedSlugs.length} selected
                     </h2>
-                    <span className="ml-auto text-xs text-desert-stone">{intersection.length} OTC</span>
+                    <span className="ml-auto text-xs text-ink-3">{intersection.length} OTC</span>
                   </div>
-                  <div className="divide-y divide-desert-stone-lighter/40">
+                  <div className="divide-y divide-line/40">
                     {intersection.map((d) => (
                       <DrugResultRow key={`isect-${d.id}`} result={d} />
                     ))}
@@ -776,7 +793,7 @@ export default function DrugReferenceIndex({
               {/* Per-situation groups — shown only as a fallback when nothing treats
                   ALL selected (intersection empty), or for a single situation. */}
               {!situationLoading && intersection.length === 0 && selectedSlugs.length >= 2 && (
-                <p className="mb-3 text-sm text-desert-stone">
+                <p className="mb-3 text-sm text-ink-3">
                   No single option treats all {selectedSlugs.length} of these — here are options for each
                   situation.
                 </p>
@@ -791,44 +808,44 @@ export default function DrugReferenceIndex({
                 const remediesShown = remediesEnabled ? r.remedies : []
                 if (allDrugs.length === 0 && remediesShown.length === 0) {
                   return (
-                    <p key={slug} className="mb-4 text-sm text-desert-stone">
+                    <p key={slug} className="mb-4 text-sm text-ink-3">
                       No additional OTC options found for <strong>{r.label}</strong>.
                     </p>
                   )
                 }
                 return (
                   <section key={slug} className={`${CARD_SURFACE} mb-6 overflow-hidden`}>
-                    <div className="flex items-center gap-2.5 border-b border-desert-stone-lighter/40 bg-desert-sand/40 px-4 py-3">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-desert-olive/10 text-desert-olive-dark">
+                    <div className="flex items-center gap-2.5 border-b border-line/40 bg-canvas/40 px-4 py-3">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-success-solid/10 text-success-fg">
                         <IconFirstAidKit size={18} />
                       </span>
-                      <h2 className="text-sm font-bold text-desert-green-darker">
-                        For <span className="text-desert-olive-dark">&ldquo;{r.label}&rdquo;</span>
+                      <h2 className="text-sm font-bold text-ink">
+                        For <span className="text-success-fg">&ldquo;{r.label}&rdquo;</span>
                       </h2>
-                      <span className="ml-auto text-xs text-desert-stone">
+                      <span className="ml-auto text-xs text-ink-3">
                         {allDrugs.length} OTC
                         {allDrugs.length > PER_SITUATION_DISPLAY ? ` · top ${PER_SITUATION_DISPLAY}` : ''}
                       </span>
                     </div>
                     {drugs.length > 0 && (
-                      <div className="divide-y divide-desert-stone-lighter/40">
+                      <div className="divide-y divide-line/40">
                         {drugs.map((d) => (
                           <DrugResultRow key={`sit-${slug}-${d.id}`} result={d} />
                         ))}
                       </div>
                     )}
                     {remediesShown.length > 0 && (
-                      <div className="border-t border-desert-tan-lighter/40 bg-desert-sand/20">
-                        <div className="flex items-center gap-2 px-4 py-2 border-b border-desert-tan-lighter/30">
-                          <IconLeaf size={14} className="text-desert-tan-dark" />
-                          <span className="text-xs font-semibold uppercase tracking-wide text-desert-tan-dark">
+                      <div className="border-t border-line/40 bg-canvas/20">
+                        <div className="flex items-center gap-2 px-4 py-2 border-b border-line/30">
+                          <IconLeaf size={14} className="text-ink-2" />
+                          <span className="text-xs font-semibold uppercase tracking-wide text-ink-2">
                             Natural remedies
                           </span>
                         </div>
-                        <div className="border-b border-desert-tan-lighter/20 p-3">
+                        <div className="border-b border-line/20 p-3">
                           <RemedySafetyNote />
                         </div>
-                        <div className="divide-y divide-desert-tan-lighter/30">
+                        <div className="divide-y divide-line/30">
                           {remediesShown.map((rem) => (
                             <SituationRemedyRow key={rem.slug} remedy={rem} />
                           ))}
@@ -844,7 +861,7 @@ export default function DrugReferenceIndex({
             <TabPanel>
               <div className={`${CARD_SURFACE} p-5`}>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-desert-green-darker">FDA drug data</h2>
+                  <h2 className="text-sm font-bold text-ink">FDA drug data</h2>
                   <div className="flex flex-wrap items-center gap-2">
                     {canIngestFromDisk && (
                       <StyledButton variant="outline" size="sm" onClick={handleIngestFromDisk} disabled={ingesting || busy}>
@@ -860,7 +877,7 @@ export default function DrugReferenceIndex({
                     </StyledButton>
                   </div>
                 </div>
-                <p className="mb-4 text-xs text-desert-stone">
+                <p className="mb-4 text-xs text-ink-3">
                   {rowCount.toLocaleString()} drug labels installed. Updating re-checks openFDA for a newer
                   dataset and refreshes the offline copy.
                 </p>
@@ -905,7 +922,7 @@ function PageHeader({ rowCount }: { rowCount: number }) {
 
 function SourceFooter() {
   return (
-    <footer className="mt-8 pt-4 border-t border-desert-stone-lighter/40 text-xs text-desert-stone">
+    <footer className="mt-8 pt-4 border-t border-line/40 text-xs text-ink-3">
       <strong>Source:</strong> U.S. Food &amp; Drug Administration drug labeling, via{' '}
       <strong>openFDA</strong> — public domain (CC0 1.0). Nomad is not affiliated with or endorsed by the
       FDA. Label data and situation matches are label-text only; do not rely on them for medical decisions.
@@ -920,28 +937,28 @@ function SituationRemedyRow({ remedy }: { remedy: NaturalRemedy }) {
     <div className="px-4 py-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold text-desert-tan-dark">
+          <p className="text-sm font-semibold text-ink-2">
             {remedy.name}
-            <span className="ml-2 inline-block rounded-full bg-desert-tan/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-desert-tan-dark align-middle">
+            <span className="ml-2 inline-block rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-2 align-middle">
               {remedy.kind === 'self-care' ? 'Self-care' : 'Herb'}
             </span>
           </p>
           {remedy.commonNames.length > 0 && (
-            <p className="text-xs text-desert-stone">{remedy.commonNames.join(', ')}</p>
+            <p className="text-xs text-ink-3">{remedy.commonNames.join(', ')}</p>
           )}
         </div>
-        <span className="flex-shrink-0 text-xs text-desert-stone mt-0.5">
+        <span className="flex-shrink-0 text-xs text-ink-3 mt-0.5">
           Source: {remedySourceName(remedy)}
         </span>
       </div>
-      <p className="mt-1.5 text-xs text-desert-green-darker">{remedy.uses}</p>
+      <p className="mt-1.5 text-xs text-ink">{remedy.uses}</p>
       {remedy.how && (
-        <p className="mt-1 text-xs text-desert-green-darker">
+        <p className="mt-1 text-xs text-ink">
           <strong>How:</strong> {remedy.how}
         </p>
       )}
       {remedy.cautions && (
-        <p className="mt-1 text-xs text-desert-red-dark">
+        <p className="mt-1 text-xs text-danger-fg">
           <strong>Cautions:</strong> {remedy.cautions}
         </p>
       )}
@@ -964,22 +981,23 @@ function FilterPill({
 }) {
   const activeClass =
     tone === 'orange'
-      ? 'bg-desert-orange text-white border-desert-orange'
+      ? 'bg-warning-solid text-on-accent border-warning-solid'
       : tone === 'olive'
-        ? 'bg-desert-olive text-white border-desert-olive'
-        : 'bg-desert-green text-white border-desert-green'
+        ? 'bg-success-solid text-on-accent border-success-solid'
+        : 'bg-accent text-on-accent border-accent'
   const hoverClass =
     tone === 'orange'
-      ? 'hover:border-desert-orange'
+      ? 'hover:border-warning-solid'
       : tone === 'olive'
-        ? 'hover:border-desert-olive'
-        : 'hover:border-desert-green'
+        ? 'hover:border-success-solid'
+        : 'hover:border-accent'
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full border px-3 py-1 text-sm transition-colors ${
-        active ? activeClass : `border-desert-stone-lighter bg-surface-primary text-desert-green-darker ${hoverClass}`
+      aria-pressed={active}
+      className={`rounded-full border px-3 py-1 text-sm transition-[color,background-color,border-color] focus-visible:focus-ring ${
+        active ? activeClass : `border-line bg-surface text-ink ${hoverClass}`
       }`}
     >
       {children}

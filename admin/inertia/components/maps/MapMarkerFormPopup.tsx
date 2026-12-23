@@ -186,10 +186,10 @@ export default function MapMarkerFormPopup({
                         style={{boxShadow: customColor ? '0 0 0 2px var(--color-ink)' : undefined}}
                     >
             <span
-                className="flex h-5 w-5 items-center justify-center rounded-full border border-border-default"
-                style={{backgroundColor: customColor ?? '#424420'}}
+                className="flex h-5 w-5 items-center justify-center rounded-full border border-line"
+                style={{backgroundColor: customColor ?? 'var(--color-accent)'}}
             >
-              <IconPalette size={16} fill="currentColor" stroke={1.5} className="text-white"/>
+              <IconPalette size={16} fill="currentColor" stroke={1.5} className="text-on-accent"/>
             </span>
                     </button>
 
@@ -203,7 +203,7 @@ export default function MapMarkerFormPopup({
                             style={{boxShadow: icon ? '0 0 0 2px var(--color-ink)' : undefined}}
                         >
     <span
-        className="flex h-5 w-5 items-center justify-center rounded-full border border-border-default bg-[#424420] text-white">
+        className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-accent text-on-accent">
       <IconIcons size={16} fill="currentColor" stroke={1.5}/>
     </span>
                         </button>
@@ -236,7 +236,7 @@ export default function MapMarkerFormPopup({
                         type="button"
                         onClick={onCancel}
                         disabled={isSaving}
-                        className="text-xs bg-[#424420] text-white rounded px-2.5 py-1 hover:bg-[#525530] disabled:opacity-40 transition-[color,background-color] focus-visible:focus-ring"
+                        className="text-xs bg-accent text-on-accent rounded px-2.5 py-1 hover:bg-accent-hover disabled:opacity-40 transition-[color,background-color] focus-visible:focus-ring"
                     >
                         Cancel
                     </button>
@@ -245,7 +245,7 @@ export default function MapMarkerFormPopup({
                         type="button"
                         onClick={handleSave}
                         disabled={!name.trim() || isSaving}
-                        className="text-xs bg-[#424420] text-white rounded px-2.5 py-1 hover:bg-[#525530] disabled:opacity-40 transition-[color,background-color] focus-visible:focus-ring"
+                        className="text-xs bg-accent text-on-accent rounded px-2.5 py-1 hover:bg-accent-hover disabled:opacity-40 transition-[color,background-color] focus-visible:focus-ring"
                     >
                         {isSaving ? 'Saving...' : 'Save'}
                     </button>

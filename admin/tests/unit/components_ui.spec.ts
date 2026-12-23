@@ -198,7 +198,7 @@ test.group('Components: empty sections, names and focus', (group) => {
     assert.include(failed, 'Download failed: HTTP 404')
   })
 
-  test('Send has a name and keeps focus while a reply runs, without a second send', ({
+  test('Send has a name and keeps focus while a reply runs, without a second send', async ({
     assert,
   }) => {
     const notifications = {
@@ -240,6 +240,20 @@ test.group('Components: empty sections, names and focus', (group) => {
     assert.notInclude(idle, 'aria-busy')
     assert.include(chat(false), 'directly in Nomad')
     assert.notInclude(chat(false), 'Command Center')
+
+    // The button stays enabled for focus, so the handler is what refuses a second send.
+    // Server rendering cannot fire events, so this reads the handler itself: the form and
+    // the Enter key both submit through it, and it sends only when no reply is running.
+    const source = await read('inertia/components/chat/ChatInterface.tsx')
+    const handler = /const handleSubmit = \(e: React\.FormEvent\) => \{\n([\s\S]*?)\n {2}\}\n/.exec(
+      source
+    )?.[1]
+    if (!handler) return assert.fail('no handleSubmit in ChatInterface')
+    const guard = /^ {4}if \((.*)\) \{\n {6}onSendMessage\(/m.exec(handler)?.[1]
+    if (!guard) return assert.fail('onSendMessage is not behind a guard in handleSubmit')
+    assert.match(guard, /&& !isLoading$/)
+    assert.include(source, '<form onSubmit={handleSubmit}')
+    assert.match(source, /e\.key === 'Enter'[^}]*handleSubmit\(e\)/)
   })
 
   test('InfoTooltip: the bubble is as wide as its text, up to 20rem and the window', ({
@@ -461,7 +475,9 @@ test.group('Components: empty sections, names and focus', (group) => {
     const source = await read('inertia/components/maps/MarkerPanel.tsx')
     // A toolbar, and sometimes an alert, sit above the map now, so window-based sizes overflow.
     assert.notMatch(source, /100vh|top-\[72px\]/)
-    const panel = /<div className="(absolute [^"]*)"/.exec(source)?.[1] ?? assert.fail('no panel')
+    const panel =
+      /<div\s+(?:ref=\{\w+\}\s+)?className="(absolute [^"]*)"/.exec(source)?.[1] ??
+      assert.fail('no panel')
     assert.includeMembers(panel.split(' '), ['flex', 'flex-col', 'max-h-[calc(100%-1.25rem)]'])
     const list = /<div className="([^"]*overflow-y-auto[^"]*)"/.exec(source)?.[1] ?? ''
     assert.include(list.split(' '), 'min-h-0')
@@ -623,7 +639,7 @@ test.group('Components: field edges, focus and motion in the chat, map and dialo
     const column = await read('inertia/components/drug-reference/InteractionColumn.tsx')
     // desert-stone-light is the line-strong edge colour, too faint for text.
     assert.notInclude(column, 'text-desert-stone-light')
-    assert.include(column, 'text-desert-stone hover:text-desert-stone-dark')
+    assert.include(column, 'text-ink-3 hover:text-ink')
     const picker = await read('inertia/components/CountryPickerModal.tsx')
     assert.include(picker, "isSelected ? 'text-ink-2' : 'text-text-muted'")
   })
@@ -662,7 +678,13 @@ test.group('Components: field edges, focus and motion in the chat, map and dialo
 
   test('the focus ring shows on accent headers and in the uploaders', async ({ assert }) => {
     const tier = await read('inertia/components/TierSelectionModal.tsx')
-    assert.include(tier, 'bg-desert-green px-6 py-4 [--color-focus-ring:var(--color-on-accent)]')
+    // The tier picker now sits in StyledModal, which owns its header. Should an accent
+    // header come back, the ring on it has to switch to the on-accent colour.
+    if (tier.includes('bg-desert-green')) {
+      assert.include(tier, 'bg-desert-green px-6 py-4 [--color-focus-ring:var(--color-on-accent)]')
+    } else {
+      assert.include(tier, '<StyledModal')
+    }
     assert.notInclude(tier, 'outline-white')
     for (const tag of buttonTags(tier)) assert.include(tag, 'focus-visible:focus-ring', tag)
     const kb = await read('inertia/components/chat/KnowledgeBaseModal.tsx')

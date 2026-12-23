@@ -130,9 +130,13 @@ export function useMapMarkers() {
     return null
   }, [])
 
+  // The pin stays when the server did not delete it (api.ts has shown the error): removing it
+  // anyway made it look deleted until the next reload brought it back. True once it is gone.
   const deleteMarker = useCallback(async (id: number) => {
-    await api.deleteMapMarker(id)
+    const deleted = await api.deleteMapMarker(id)
+    if (!deleted) return false
     setMarkers((prev) => prev.filter((marker) => marker.id !== id))
+    return true
   }, [])
 
   return { markers, loaded, addMarker, updateMarker, deleteMarker }

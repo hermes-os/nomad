@@ -3,23 +3,23 @@ import { IconAlertTriangle } from '@tabler/icons-react'
 /**
  * "When to use what" — top-of-page safety banner.
  *
- * A prominent amber callout that renders at the TOP of both the condition index
+ * A prominent warning-toned callout that renders at the TOP of both the condition index
  * and detail pages: results are FDA label-indication matches, NOT
  * recommendations, NOT an FDA endorsement, and NOT a drug-interaction checker.
  * It leads the page (not a footnote) so the caveat is read before any result.
  */
 export default function SafetyBanner() {
   return (
-    <div role="alert" className="mb-6 rounded-lg border-2 border-amber-400 bg-amber-50 p-4">
+    <div role="alert" className="mb-6 rounded-lg border-2 border-warning-border bg-warning-bg p-4">
       <div className="flex items-start gap-3">
         <IconAlertTriangle
           size={22}
-          className="mt-0.5 flex-shrink-0 text-amber-600"
+          className="mt-0.5 flex-shrink-0 text-warning-fg"
           aria-hidden="true"
         />
-        <div className="text-sm text-amber-900">
-          <p className="font-bold mb-1">Informational reference only — not medical advice.</p>
-          <ul className="list-disc pl-5 space-y-0.5 text-amber-800">
+        <div className="text-sm text-ink">
+          <p className="font-bold mb-1 text-warning-fg">Informational reference only — not medical advice.</p>
+          <ul className="list-disc pl-5 space-y-0.5">
             <li>
               These results match FDA drug-label indications to a situation. They are{' '}
               <strong>not a recommendation</strong> and <strong>not an FDA endorsement</strong>.

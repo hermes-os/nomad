@@ -20,6 +20,7 @@ import { finishReply } from './reply_state'
 import { modelNamesKey, readThinkingOverrides, thinkingStorageKey } from './thinking_overrides'
 import { useKnowledgeCollections } from './knowledge_collections'
 import { refusalToast } from '~/components/updates/save_settings'
+import { drawerEscapeListener } from './escape_drawer'
 
 // Stable fallback for the models query without data. A fresh `[]` default on every
 // render would make every effect keyed on the list re-run forever while the backend
@@ -64,6 +65,9 @@ export default function Chat({
   // meanwhile, or a second message would start a second session without the first one.
   const [isStartingSession, setIsStartingSession] = useState(false)
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const drawerOpenerRef = useRef<HTMLButtonElement>(null)
+  const drawerWasOpenRef = useRef(false)
   const streamAbortRef = useRef<AbortController | null>(null)
 
   const abortCurrentStream = useCallback(() => {
@@ -81,11 +85,34 @@ export default function Chat({
 
   useEffect(() => {
     if (!isMobileSidebarOpen) return
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsMobileSidebarOpen(false)
+    // A dialog opened over the chat handles its own Escape; the drawer stays as it was.
+    // Capture, and preventDefault, so ChatModal's dialog (Headless UI skips a prevented keydown)
+    // stays open while the drawer closes.
+    const closeOnEscape = drawerEscapeListener(
+      () => rootRef.current,
+      () => setIsMobileSidebarOpen(false)
+    )
+    window.addEventListener('keydown', closeOnEscape, true)
+    // The drawer exists only below md; widening the window past it closes the drawer, so the
+    // main column is never left inert beside a static sidebar.
+    const wide = window.matchMedia('(min-width: 768px)')
+    const closeWhenWide = () => wide.matches && setIsMobileSidebarOpen(false)
+    wide.addEventListener('change', closeWhenWide)
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape, true)
+      wide.removeEventListener('change', closeWhenWide)
     }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [isMobileSidebarOpen])
+
+  // The opener sits under the drawer's backdrop, so focus moves into the drawer as it opens, and
+  // back to the opener as it closes.
+  useEffect(() => {
+    if (isMobileSidebarOpen) {
+      rootRef.current?.querySelector<HTMLElement>('#chat-sidebar button')?.focus()
+    } else if (drawerWasOpenRef.current) {
+      drawerOpenerRef.current?.focus()
+    }
+    drawerWasOpenRef.current = isMobileSidebarOpen
   }, [isMobileSidebarOpen])
 
   // Fetch all sessions
@@ -619,6 +646,7 @@ export default function Chat({
         </StyledModal>
       )}
       <div
+        ref={rootRef}
         className={classNames(
           'flex border border-border-subtle overflow-hidden shadow-sm w-full',
           isInModal ? 'h-full rounded-lg' : 'h-screen'
@@ -638,11 +666,12 @@ export default function Chat({
           <button
             type="button"
             aria-label="Close conversation sidebar"
-            className="fixed inset-0 z-40 bg-black/40 md:hidden"
+            className="fixed inset-0 z-40 bg-black/40 md:hidden focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-focus-ring"
             onClick={() => setIsMobileSidebarOpen(false)}
           />
         )}
-        <div className="flex-1 flex flex-col min-h-0 min-w-0">
+        {/* Inert under the open drawer, so Tab stays in the drawer and its backdrop. */}
+        <div className="flex-1 flex flex-col min-h-0 min-w-0" inert={isMobileSidebarOpen || undefined}>
           <KbPolicyPromptBanner />
           {/* 75px tall on one row, level with the sidebar header. When the controls do not fit
               beside the title they wrap under it, onto as many rows as they need, instead of
@@ -651,6 +680,7 @@ export default function Chat({
             <div className="flex flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2 min-w-0">
               <div className="flex items-center gap-2 min-w-0 min-h-11">
                 <button
+                  ref={drawerOpenerRef}
                   type="button"
                   className="rounded-lg p-2.5 hover:bg-surface-primary focus-visible:focus-ring md:hidden"
                   aria-label="Open conversation sidebar"
@@ -670,8 +700,8 @@ export default function Chat({
                     className={classNames(
                       'text-xs rounded px-2 py-1 font-medium',
                       remoteStatus?.connected === false
-                        ? 'text-red-700 bg-red-50 border border-red-200'
-                        : 'text-green-700 bg-green-50 border border-green-200'
+                        ? 'text-danger-fg bg-danger-bg border border-danger-border'
+                        : 'text-success-fg bg-success-bg border border-success-border'
                     )}
                   >
                     {remoteStatus?.connected === false ? 'Remote Disconnected' : 'Remote Connected'}
@@ -707,7 +737,7 @@ export default function Chat({
                   {isLoadingModels ? (
                     <div className="text-sm text-text-muted">Loading models...</div>
                   ) : installedModels.length === 0 ? (
-                    <div className="text-sm text-red-600">No models installed</div>
+                    <div className="text-sm text-danger-fg">No models installed</div>
                   ) : (
                     <select
                       id="model-select"

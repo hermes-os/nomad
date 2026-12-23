@@ -214,42 +214,46 @@ test('every upstream colour name is an alias of a role token in both modes', () 
 })
 
 test('dark accent text clears WCAG AA without changing the accent background', () => {
+  // text-desert-green reads the accent text colour through Tailwind's --text-color-* namespace,
+  // so it stays an ordinary layered utility.
   assert.equal(
-    darkRoles.get('--color-desert-green-foreground'),
+    aliases.get('--text-color-desert-green'),
     'var(--color-accent-ink)',
-    'the upstream shims must read the accent text token'
+    'text-desert-green must read the accent text token'
   )
+  assert.equal(light('--color-accent-ink'), light('--color-accent'), 'unchanged in the light theme')
   for (const surface of surfaces) {
     assert.ok(
-      contrast(dark('--color-desert-green-foreground'), dark(surface)) >= 4.5,
+      contrast(dark('--color-accent-ink'), dark(surface)) >= 4.5,
       `accent text on ${surface} must have at least 4.5:1 contrast`
     )
   }
-
-  assert.match(
-    appCss,
-    /\[data-theme="dark"\] \.text-desert-green\s*\{\s*color:\s*var\(--color-desert-green-foreground\)/,
-    'dark text-desert-green utilities must use the foreground-only accent token'
-  )
-  assert.match(
-    appCss,
-    /\[data-theme="dark"\] \.hover\\:text-desert-green:hover\s*\{\s*color:\s*var\(--color-desert-green-foreground\)/,
-    'dark hover:text-desert-green must use the foreground-only accent token'
-  )
-  assert.match(
-    appCss,
-    /\[data-theme="dark"\] \.hover\\:text-desert-green\\\/80:hover\s*\{[^}]*var\(--color-desert-green-foreground\)/,
-    'dark hover:text-desert-green/80 must use the foreground-only accent token'
-  )
-  assert.match(
-    appCss,
-    /\[data-theme="dark"\] \.group-hover\\:text-desert-green:is\(:where\(\.group\):hover \*\)\s*\{\s*color:\s*var\(--color-desert-green-foreground\)/,
-    'dark group-hover:text-desert-green must use the foreground-only accent token'
+  assert.equal(
+    darkRoles.get('--color-desert-green-foreground'),
+    'var(--color-accent-ink)',
+    'the name upstream sets for accent text keeps meaning accent text'
   )
   assert.ok(
     contrast('#ffffff', dark('--color-desert-green')) >= 4.5,
     'the unchanged accent background must retain readable white text'
   )
+})
+
+test('no un-layered rule repaints text-desert-green, so hover:text-white on a green fill wins', () => {
+  // Un-layered rules beat every Tailwind utility whatever their specificity. Upstream's four dark
+  // .text-desert-green rules did, so a green-outlined button that fills on hover kept pale accent
+  // text on the dark accent fill (about 3.4:1) instead of white.
+  for (const [file, css] of [
+    ['app.css', appCss],
+    ['tokens.css', tokensCss],
+  ]) {
+    assert.doesNotMatch(
+      css,
+      // A selector line (not a comment) naming the class or a variant of it, up to its brace.
+      /^[^\n/*]*\.(?:[\w-]+\\:)*text-desert-green(?![\w-])[^{};\n]*\{/m,
+      `${file} must not style text-desert-green outside the utilities`
+    )
+  }
 })
 
 test('status colours used as text take the fg token in the dark', () => {

@@ -10,7 +10,8 @@ export type StyledTableProps<T extends { [key: string]: any }> = {
   tableBodyClassName?: string
   tableBodyStyle?: React.CSSProperties
   data?: T[]
-  noDataText?: string
+  /** Shown in place of the rows when there are none: a sentence, or a sentence with a link. */
+  noDataText?: React.ReactNode
   onRowClick?: (record: T) => void
   columns?: {
     accessor: keyof T
@@ -22,6 +23,9 @@ export type StyledTableProps<T extends { [key: string]: any }> = {
      * floating popover (e.g. a combobox) -- otherwise the cell clips the
      * popover to its own row height instead of letting it float. */
     noTruncate?: boolean
+    /** The column the rows are sorted by, and which way: becomes the header's aria-sort. Leave
+     * it out on a column that cannot sort. */
+    sort?: 'ascending' | 'descending' | 'none'
   }[]
   className?: string
   rowLines?: boolean
@@ -99,6 +103,7 @@ function StyledTable<T extends { [key: string]: any }>({
             {columns.map((column, index) => (
               <th
                 key={index}
+                aria-sort={column.sort}
                 className={classNames(
                   'whitespace-nowrap text-left font-semibold text-text-primary',
                   compact ? `${leftPadding} py-2` : `${leftPadding} py-4  pr-3`

@@ -99,22 +99,25 @@ export default function ContentUpdatesSection() {
 
   return (
     <div className="mt-8">
-      <StyledSectionHeader title="Manual Content Updates" />
-
-      <div className="bg-surface-primary rounded-lg border overflow-hidden p-6">
-        <div className="flex items-center justify-between">
-          <p className="text-desert-stone-dark">
-            Check if newer versions of your installed ZIM files and maps are available.
-          </p>
+      <StyledSectionHeader
+        title="Manual Content Updates"
+        actions={
           <StyledButton
             variant="primary"
             icon="IconRefresh"
+            className="pointer-coarse:min-h-11"
             onClick={handleCheck}
             loading={isChecking}
           >
             Check for Content Updates
           </StyledButton>
-        </div>
+        }
+      />
+
+      <div className="bg-surface-primary rounded-lg border overflow-hidden p-6">
+        <p className="text-ink-2">
+          Check if newer versions of your installed ZIM files and maps are available.
+        </p>
 
         {checkResult?.error && (
           <Alert
@@ -138,13 +141,14 @@ export default function ContentUpdatesSection() {
 
         {checkResult && checkResult.updates.length > 0 && (
           <div className="mt-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm text-desert-stone-dark">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <p className="text-sm text-ink-2">
                 {checkResult.updates.length} update(s) available
               </p>
               <StyledButton
                 variant="primary"
                 size="sm"
+                className="pointer-coarse:min-h-11"
                 icon="IconDownload"
                 onClick={handleApplyAll}
                 loading={isApplyingAll}
@@ -168,8 +172,8 @@ export default function ContentUpdatesSection() {
                   render: (record) => (
                     <span
                       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${record.resource_type === 'zim'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-info-bg text-info-fg'
+                        : 'bg-success-bg text-success-fg'
                         }`}
                     >
                       {record.resource_type === 'zim' ? 'ZIM' : 'Map'}
@@ -201,6 +205,7 @@ export default function ContentUpdatesSection() {
                     <StyledButton
                       variant="secondary"
                       size="sm"
+                      className="pointer-coarse:min-h-11"
                       icon="IconDownload"
                       onClick={() => handleApply(record)}
                       loading={applyingIds.has(record.resource_id)}

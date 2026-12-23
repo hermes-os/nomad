@@ -4,15 +4,18 @@ import Map, {
   MapProvider,
   NavigationControl,
   ScaleControl,
+  useMap,
 } from 'react-map-gl/maplibre'
-import type { MapLayerMouseEvent, MapRef } from 'react-map-gl/maplibre'
+import type { MapLayerMouseEvent, MapRef, MarkerInstance } from 'react-map-gl/maplibre'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import './map_controls.css'
 
 import { Protocol } from 'pmtiles'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useMapMarkers } from '~/hooks/useMapMarkers'
+import type { MapMarker } from '~/hooks/useMapMarkers'
 
 import MarkerPin from './MarkerPin'
 import MarkerPanel from './MarkerPanel'
@@ -20,6 +23,7 @@ import CoordinateOverlay from './CoordinateOverlay'
 import ViewMapMarkerPopup from './ViewMapMarkerPopup'
 import MapMarkerFormPopup from './MapMarkerFormPopup'
 import ScaleUnitToggle from './ScaleUnitSelector'
+import { makeMarkerDecorative, makePinButton, pinInView, shouldRestorePinFocus } from './pin_button'
 
 type ScaleUnit = 'imperial' | 'metric' | 'nautical'
 
@@ -130,12 +134,93 @@ const isValidMarkerCoordinate = (marker: { longitude: number; latitude: number }
   marker.longitude <= 180 &&
   marker.latitude >= -90 &&
   marker.latitude <= 90
+
+/**
+ * A saved pin. Its marker element is a button named after the pin, which the keyboard reaches
+ * and Enter or Space selects; a click selects it as before.
+ */
+function SavedPin({
+  marker,
+  selected,
+  onSelect,
+}: {
+  marker: MapMarker
+  selected: boolean
+  onSelect: () => void
+}) {
+  const markerRef = useRef<MarkerInstance>(null)
+  const { current: map } = useMap()
+  // The map re-renders on every pointer move; a ref keeps the key listener from being
+  // replaced each time.
+  const onSelectRef = useRef(onSelect)
+  onSelectRef.current = onSelect
+  const wasSelected = useRef(selected)
+
+  // This depends on effect order: react-map-gl's Marker adds the element to the map in its own
+  // effect, which sets MapLibre's generic "Map marker" name on it, and a child's effects run
+  // before its parent's. This one runs after, so the pin's name wins.
+  useEffect(() => {
+    const element = markerRef.current?.getElement()
+    if (!element) return
+    return makePinButton(element, {
+      name: marker.name,
+      selected,
+      onActivate: () => onSelectRef.current(),
+      // Tab reaches pins outside the view too: bring one there into view, so its focus ring is
+      // on the screen. The marker's own position is the copy of the world it is drawn in.
+      onFocus: () => {
+        const pin = markerRef.current
+        if (!map || !pin) return
+        const container = map.getContainer()
+        const size = { width: container.clientWidth, height: container.clientHeight }
+        if (!pinInView(map.project(pin.getLngLat()), size)) map.easeTo({ center: pin.getLngLat() })
+      },
+    })
+  }, [marker.name, selected, map])
+
+  // Closing the pin's popup removes the button that had focus; give focus back to the pin, so
+  // the keyboard keeps its place on the map.
+  useEffect(() => {
+    const element = markerRef.current?.getElement()
+    if (
+      element &&
+      shouldRestorePinFocus(wasSelected.current, selected, document.activeElement, document.body)
+    ) {
+      element.focus({ preventScroll: true })
+    }
+    wasSelected.current = selected
+  }, [selected])
+
+  return (
+    <Marker
+      ref={markerRef}
+      longitude={marker.longitude}
+      latitude={marker.latitude}
+      anchor="bottom"
+      onClick={(e) => {
+        e.originalEvent.stopPropagation()
+        onSelect()
+      }}
+    >
+      <MarkerPin
+        color={marker.color}
+        customColor={marker.customColor}
+        icon={marker.icon}
+        iconColor={marker.iconColor}
+        visible={marker.visible}
+        active={selected}
+      />
+    </Marker>
+  )
+}
+
 export default function MapComponent({
                                        mapCommand,
                                        isHoveringUI = false,
                                        showCoordinatesEnabled = true,
                                      }: MapComponentProps) {
   const mapRef = useRef<MapRef>(null)
+  const targetIndicatorRef = useRef<MarkerInstance>(null)
   const animationFrameRef = useRef<number | null>(null)
   const handledMapCommandIdRef = useRef<number | null>(null)
 
@@ -268,6 +353,12 @@ export default function MapComponent({
     }
   }, [markers, selectedMarkerId])
 
+  // The crosshair only marks a spot: keep it out of the accessibility tree.
+  useEffect(() => {
+    const element = targetIndicatorRef.current?.getElement()
+    if (element) makeMarkerDecorative(element)
+  }, [targetIndicator])
+
   const handleScaleUnitChange = useCallback((unit: ScaleUnit) => {
     setScaleUnit(unit)
     localStorage.setItem('nomad:map-scale-unit', unit)
@@ -327,14 +418,27 @@ export default function MapComponent({
     mapRef.current?.flyTo({ center: [longitude, latitude], zoom: 12, duration: 1500 })
   }, [])
 
-  const handleDeleteMarker = useCallback(
+  const handleSelectMarker = useCallback(
     (id: number) => {
-      if (selectedMarkerId === id) setSelectedMarkerId(null)
-      if (editingMarkerId === id) setEditingMarkerId(null)
+      if (!confirmDiscardMarkerChanges()) return
 
-      deleteMarker(id)
+      setSelectedMarkerId((current) => (current === id ? null : id))
+      setPlacingMarker(null)
+      setEditingMarkerId(null)
+      setHasUnsavedMarkerChanges(false)
+      setTargetIndicator(null)
     },
-    [selectedMarkerId, editingMarkerId, deleteMarker]
+    [confirmDiscardMarkerChanges]
+  )
+
+  // The selection goes only once the pin is gone: a refused delete keeps the pin, and its popup.
+  const handleDeleteMarker = useCallback(
+    async (id: number) => {
+      if (!(await deleteMarker(id))) return
+      setSelectedMarkerId((current) => (current === id ? null : current))
+      setEditingMarkerId((current) => (current === id ? null : current))
+    },
+    [deleteMarker]
   )
 
   const selectedMarker = selectedMarkerId
@@ -416,7 +520,12 @@ export default function MapComponent({
           )}
 
           {targetIndicator && (
-            <Marker longitude={targetIndicator.lng} latitude={targetIndicator.lat} anchor="center">
+            <Marker
+              ref={targetIndicatorRef}
+              longitude={targetIndicator.lng}
+              latitude={targetIndicator.lat}
+              anchor="center"
+            >
               <div
                 className="pointer-events-none flex h-9 w-9 items-center justify-center rounded-full border-2 border-desert-orange bg-surface-primary/70 shadow-lg"
                 aria-hidden="true"
@@ -438,32 +547,12 @@ export default function MapComponent({
           {markers
             .filter((marker) => marker.visible)
             .map((marker) => (
-              <Marker
+              <SavedPin
                 key={marker.id}
-                longitude={marker.longitude}
-                latitude={marker.latitude}
-                anchor="bottom"
-                onClick={(e) => {
-                  e.originalEvent.stopPropagation()
-
-                  if (!confirmDiscardMarkerChanges()) return
-
-                  setSelectedMarkerId(marker.id === selectedMarkerId ? null : marker.id)
-                  setPlacingMarker(null)
-                  setEditingMarkerId(null)
-                  setHasUnsavedMarkerChanges(false)
-                  setTargetIndicator(null)
-                }}
-              >
-                <MarkerPin
-                  color={marker.color}
-                  customColor={marker.customColor}
-                  icon={marker.icon}
-                  iconColor={marker.iconColor}
-                  visible={marker.visible}
-                  active={marker.id === selectedMarkerId}
-                />
-              </Marker>
+                marker={marker}
+                selected={marker.id === selectedMarkerId}
+                onSelect={() => handleSelectMarker(marker.id)}
+              />
             ))}
 
           {placingMarker && (

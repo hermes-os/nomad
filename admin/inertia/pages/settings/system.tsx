@@ -32,9 +32,8 @@ export default function SettingsPage(props: {
   const memoryUsed = info?.mem.total && info?.mem.available != null
     ? info.mem.total - info.mem.available
     : info?.mem.used || 0
-  const memoryUsagePercent = info?.mem.total
-    ? ((memoryUsed / info.mem.total) * 100).toFixed(1)
-    : 0
+  // One figure for the gauge, the bar and the label beside it, rounded as the gauge rounds.
+  const memoryUsagePercent = info?.mem.total ? Math.round((memoryUsed / info.mem.total) * 100) : 0
 
   const swapUsagePercent = info?.mem.swaptotal
     ? ((info.mem.swapused / info.mem.swaptotal) * 100).toFixed(1)
@@ -67,7 +66,7 @@ export default function SettingsPage(props: {
               Refreshing data every 30 seconds
             </p>
           </div>
-          {Number(memoryUsagePercent) > 90 && (
+          {memoryUsagePercent > 90 && (
             <div className="mb-6">
               <Alert
                 type="error"
@@ -87,13 +86,12 @@ export default function SettingsPage(props: {
                   label="CPU Usage"
                   size="lg"
                   scale="usage"
-                  subtext={`${info?.cpu.cores || 0} cores`}
                   icon={<IconCpu className="w-8 h-8" />}
                 />
               </div>
               <div className="bg-surface rounded-lg p-6 border border-line">
                 <CircularGauge
-                  value={Number(memoryUsagePercent)}
+                  value={memoryUsagePercent}
                   label="Memory Usage"
                   size="lg"
                   scale="usage"
@@ -138,7 +136,7 @@ export default function SettingsPage(props: {
                 data={[
                   { label: 'Manufacturer', value: info?.cpu.manufacturer },
                   { label: 'Brand', value: info?.cpu.brand },
-                  { label: 'Cores', value: info?.cpu.cores },
+                  { label: 'Logical Cores', value: info?.cpu.cores },
                   { label: 'Physical Cores', value: info?.cpu.physicalCores },
                   {
                     label: 'Virtualization',
@@ -215,7 +213,7 @@ export default function SettingsPage(props: {
               <div className="relative h-3 bg-surface-2 rounded-full overflow-hidden border border-line">
                 <div
                   className={`absolute left-0 top-0 h-full transition-all duration-1000 ${
-                    MEMORY_BAR_FILL[usageLevel(Number(memoryUsagePercent))]
+                    MEMORY_BAR_FILL[usageLevel(memoryUsagePercent)]
                   }`}
                   style={{ width: `${memoryUsagePercent}%` }}
                 ></div>
@@ -257,9 +255,8 @@ export default function SettingsPage(props: {
           </section>
           <section>
             <StyledSectionHeader title="System Status" />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <StatusCard title="System Uptime" value={uptimeDisplay} />
-              <StatusCard title="CPU Cores" value={info?.cpu.cores || 0} />
               <StatusCard title="Storage Devices" value={storageItems.length} />
             </div>
           </section>

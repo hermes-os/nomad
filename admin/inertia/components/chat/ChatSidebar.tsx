@@ -77,14 +77,16 @@ export default function ChatSidebar({
             {sessions.map((session) => (
               <button
                 key={session.id}
+                type="button"
+                aria-current={activeSessionId === session.id ? 'true' : undefined}
                 onClick={() => {
                   onSessionSelect(session.id)
                   onMobileClose?.()
                 }}
                 className={classNames(
-                  'w-full text-left px-3 py-2 rounded-lg transition-colors group',
+                  'w-full text-left px-3 py-2 rounded-lg transition-[color,background-color] focus-visible:focus-ring group',
                   activeSessionId === session.id
-                    ? 'bg-desert-green text-white'
+                    ? 'bg-accent text-on-accent'
                     : 'hover:bg-surface-secondary text-text-primary'
                 )}
               >
@@ -92,7 +94,7 @@ export default function ChatSidebar({
                   <IconMessage
                     className={classNames(
                       'h-5 w-5 mt-0.5 shrink-0',
-                      activeSessionId === session.id ? 'text-white' : 'text-text-muted'
+                      activeSessionId === session.id ? 'text-on-accent' : 'text-text-muted'
                     )}
                   />
                   <div className="flex-1 min-w-0">
@@ -101,7 +103,7 @@ export default function ChatSidebar({
                       <div
                         className={classNames(
                           'text-xs truncate mt-0.5',
-                          activeSessionId === session.id ? 'text-white/80' : 'text-text-muted'
+                          activeSessionId === session.id ? 'text-on-accent/80' : 'text-text-muted'
                         )}
                       >
                         {session.lastMessage}

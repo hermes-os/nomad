@@ -25,6 +25,47 @@ import ActiveModelDownloads from '~/components/ActiveModelDownloads'
 import { useSystemInfo } from '~/hooks/useSystemInfo'
 import GpuPassthroughAlert from '~/components/GpuPassthroughAlert'
 
+/**
+ * Keeps each setting's control in step with the server when saves overlap or fail. A control
+ * shows a new value as soon as it is picked. If the newest save of that setting fails, the
+ * control goes back to the newest value the server took: not to the value shown when the save
+ * was sent, which may itself be a change still in flight. A failed older save changes nothing,
+ * and an older save that lands after the newest one failed is shown once it lands.
+ */
+export function settingSaves() {
+  const settings: Record<
+    string,
+    { confirmed: unknown; confirmedRequest: number; latest: number; latestFailed: boolean }
+  > = {}
+  return {
+    /** Shows `value`. `shown` is what the control showed before; the first call takes it as saved. */
+    start<T>(key: string, value: T, shown: T, show: (value: T) => void) {
+      const setting = (settings[key] ??= {
+        confirmed: shown,
+        confirmedRequest: 0,
+        latest: 0,
+        latestFailed: false,
+      })
+      const request = ++setting.latest
+      setting.latestFailed = false
+      show(value)
+      return {
+        confirm: () => {
+          if (request < setting.confirmedRequest) return
+          setting.confirmed = value
+          setting.confirmedRequest = request
+          if (setting.latestFailed) show(value)
+        },
+        restore: () => {
+          if (request !== setting.latest) return
+          setting.latestFailed = true
+          show(setting.confirmed as T)
+        },
+      }
+    },
+  }
+}
+
 export default function ModelsPage(props: {
   models: {
     availableModels: NomadOllamaModel[]
@@ -186,7 +227,7 @@ export default function ModelsPage(props: {
         open={true}
         confirmText="Delete"
         cancelText="Cancel"
-        confirmVariant="primary"
+        confirmVariant="danger"
       >
         <p className="text-text-primary">
           Are you sure you want to delete this model? You will need to download it again if you want
@@ -248,13 +289,27 @@ export default function ModelsPage(props: {
       : []),
   ]
 
+  // confirm and restore come from settingSaves: the server took the value, or refused it or
+  // the save failed.
   const updateSettingMutation = useMutation({
-    mutationFn: async ({ key, value }: { key: string; value: boolean | string }) => {
+    mutationFn: async ({
+      key,
+      value,
+    }: {
+      key: string
+      value: boolean | string
+      confirm?: () => void
+      restore?: () => void
+    }) => {
       return await api.updateSetting(key, value)
     },
-    onSuccess: (data, { key }) => {
+    onSuccess: (data, { key, confirm, restore }) => {
       // No data: the request failed and api.ts has already shown the error.
-      if (!data) return
+      if (!data) {
+        restore?.()
+        return
+      }
+      confirm?.()
       // Anything reading this key through useSystemSetting (e.g. the chat
       // window's own copy of the retrieval toggle) should pick the change up
       // without a reload.
@@ -264,7 +319,8 @@ export default function ModelsPage(props: {
         type: 'success',
       })
     },
-    onError: (error) => {
+    onError: (error, { restore }) => {
+      restore?.()
       // The server's reason for refusing the value.
       addNotification({
         message: error.message || 'There was an error updating the setting. Please try again.',
@@ -272,6 +328,18 @@ export default function ModelsPage(props: {
       })
     },
   })
+
+  const [saves] = useState(settingSaves)
+
+  /** Shows `value` at once and saves it; the control goes back if the save fails. */
+  function saveSetting<T extends boolean | string>(
+    key: string,
+    value: T,
+    shown: T,
+    show: (value: T) => void
+  ) {
+    updateSettingMutation.mutate({ key, value, ...saves.start(key, value, shown, show) })
+  }
 
   return (
     <SettingsLayout>
@@ -310,37 +378,43 @@ export default function ModelsPage(props: {
             <div className="space-y-4">
               <Switch
                 checked={chatSuggestionsEnabled}
-                onChange={(newVal) => {
-                  setChatSuggestionsEnabled(newVal)
-                  updateSettingMutation.mutate({ key: 'chat.suggestionsEnabled', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting(
+                    'chat.suggestionsEnabled',
+                    newVal,
+                    chatSuggestionsEnabled,
+                    setChatSuggestionsEnabled
+                  )
+                }
                 label="Chat Suggestions"
                 description="Display AI-generated conversation starters in the chat interface"
               />
               <Switch
                 checked={ollamaFlashAttention}
-                onChange={(newVal) => {
-                  setOllamaFlashAttention(newVal)
-                  updateSettingMutation.mutate({ key: 'ai.ollamaFlashAttention', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting(
+                    'ai.ollamaFlashAttention',
+                    newVal,
+                    ollamaFlashAttention,
+                    setOllamaFlashAttention
+                  )
+                }
                 label="Flash Attention"
                 description="Enables OLLAMA_FLASH_ATTENTION=1 for improved memory efficiency. Disable if you experience instability. Takes effect after reinstalling the AI Assistant."
               />
               <Switch
                 checked={autoThinking}
-                onChange={(newVal) => {
-                  setAutoThinking(newVal)
-                  updateSettingMutation.mutate({ key: 'ai.autoThinking', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('ai.autoThinking', newVal, autoThinking, setAutoThinking)
+                }
                 label="Use thinking automatically when a model supports it"
                 description="Sets the default for models that can think. You can still turn thinking on or off for an individual model in the chat window."
               />
               <Switch
                 checked={ragEnabled}
-                onChange={(newVal) => {
-                  setRagEnabled(newVal)
-                  updateSettingMutation.mutate({ key: 'rag.enabled', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('rag.enabled', newVal, ragEnabled, setRagEnabled)
+                }
                 label="Knowledge Base Retrieval"
                 description="Search your knowledge base for relevant documents before answering. Turn this off to save memory and speed up replies when your knowledge base is small or empty. This is the same switch as the one in the chat window."
               />
@@ -364,10 +438,9 @@ export default function ModelsPage(props: {
                 helpText="Small, fast model used for background work like chat titles and suggestions. Leave this set to the chat model to use whichever model the chat is using. Avoid reasoning models here — they are slow at short, aesthetic tasks."
                 value={tasksModel}
                 options={tasksModelOptions}
-                onChange={(newVal) => {
-                  setTasksModel(newVal)
-                  updateSettingMutation.mutate({ key: 'ai.tasksModel', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('ai.tasksModel', newVal, tasksModel, setTasksModel)
+                }
               />
               <Select
                 name="minRelevance"
@@ -376,18 +449,16 @@ export default function ModelsPage(props: {
                 value={minRelevance}
                 options={minRelevanceOptions}
                 disabled={!ragEnabled}
-                onChange={(newVal) => {
-                  setMinRelevance(newVal)
-                  updateSettingMutation.mutate({ key: 'rag.minRelevance', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('rag.minRelevance', newVal, minRelevance, setMinRelevance)
+                }
               />
               <Switch
                 checked={relevanceCheck}
                 disabled={!ragEnabled}
-                onChange={(newVal) => {
-                  setRelevanceCheck(newVal)
-                  updateSettingMutation.mutate({ key: 'rag.relevanceCheck', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('rag.relevanceCheck', newVal, relevanceCheck, setRelevanceCheck)
+                }
                 label="Double-check knowledge base matches"
                 description="Before answering, ask the Tasks Model whether the passages found are actually about your question, and leave them out (and uncited) when they are not. Helps most with large libraries like Wikipedia or Project Gutenberg, where something always looks similar. Needs a capable Tasks Model (about 8B parameters or larger); smaller models reject too many good matches. Adds a short delay to every reply."
               />
@@ -397,10 +468,9 @@ export default function ModelsPage(props: {
                 helpText="How adventurous the assistant is when picking its next word. Auto follows whatever the model's author recommended and fills in the rest, and suits most people. Focused gives shorter, steadier, more repeatable answers and is the better choice for looking things up. Creative varies its wording more, at some cost to accuracy."
                 value={responseStyle}
                 options={responseStyleOptions}
-                onChange={(newVal) => {
-                  setResponseStyle(newVal)
-                  updateSettingMutation.mutate({ key: 'ai.responseStyle', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('ai.responseStyle', newVal, responseStyle, setResponseStyle)
+                }
               />
               <Select
                 name="contextWindow"
@@ -408,10 +478,9 @@ export default function ModelsPage(props: {
                 helpText="How much conversation and knowledge-base context each reply can consider. Auto sizes this per model from its trained limit and your available memory. Choosing a value sets an upper limit — it can lower the window to save memory, but never raises it beyond what a model supports."
                 value={contextWindow}
                 options={contextWindowOptions}
-                onChange={(newVal) => {
-                  setContextWindow(newVal)
-                  updateSettingMutation.mutate({ key: 'ai.contextWindow', value: newVal })
-                }}
+                onChange={(newVal) =>
+                  saveSetting('ai.contextWindow', newVal, contextWindow, setContextWindow)
+                }
               />
               {Object.keys(resolvedWindows).length > 0 && (
                 <p className="text-xs text-text-muted">

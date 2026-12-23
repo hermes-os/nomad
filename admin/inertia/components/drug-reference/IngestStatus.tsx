@@ -63,7 +63,7 @@ function PhaseBlock({
       ? 'text-success-fg'
       : running
         ? accentRunning
-        : 'text-text-secondary'
+        : 'text-ink-2'
   const barColor = failed
     ? 'bg-danger-solid'
     : completed
@@ -84,10 +84,10 @@ function PhaseBlock({
         )}
       </div>
 
-      <p className="text-xs text-text-secondary">{explainer}</p>
+      <p className="text-xs text-ink-2">{explainer}</p>
 
       {counterLeft && (
-        <div className="text-xs text-text-secondary tabular-nums">{counterLeft}</div>
+        <div className="text-xs text-ink-2 tabular-nums">{counterLeft}</div>
       )}
 
       {(running || completed || failed) && (
@@ -207,7 +207,7 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
 
   const downloadTiming =
     status.phase === 'downloading' && elapsedMs !== null ? (
-      <div className="flex flex-wrap items-center gap-x-3 text-xs text-text-secondary tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-3 text-xs text-ink-2 tabular-nums">
         <span>Elapsed {fmtDuration(elapsedMs)}</span>
         {dlBytes && <span>{dlBytes} this part</span>}
       </div>
@@ -215,11 +215,11 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
 
   const ingestTiming =
     status.phase === 'ingesting' && elapsedMs !== null ? (
-      <div className="flex flex-wrap items-center gap-x-3 text-xs text-text-secondary tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-3 text-xs text-ink-2 tabular-nums">
         <span>Elapsed {fmtDuration(elapsedMs)}</span>
         {etaMs !== null && (
           <span>
-            ~{fmtDuration(etaMs)} left <span className="text-text-muted">(estimate)</span>
+            ~{fmtDuration(etaMs)} left <span className="text-ink-3">(estimate)</span>
           </span>
         )}
       </div>
@@ -248,11 +248,11 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
         counterLeft={
           ingest.state === 'running' || ingest.state === 'completed' ? (
             <span>
-              <span className="text-sm font-semibold text-text-primary">
+              <span className="text-sm font-semibold text-ink">
                 {ingest.records.toLocaleString()}
               </span>
               {expected > 0 && (
-                <span className="text-text-muted"> of ~{expected.toLocaleString()} labels</span>
+                <span className="text-ink-3"> of ~{expected.toLocaleString()} labels</span>
               )}
             </span>
           ) : undefined
@@ -263,7 +263,7 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
 
       {/* Reassurance while busy */}
       {busy && (
-        <p className="text-xs text-text-muted">
+        <p className="text-xs text-ink-3">
           Runs in the background — you can leave this page and it keeps going. Search turns on
           automatically when ingest finishes.
         </p>
@@ -271,7 +271,7 @@ export default function IngestStatus({ status, onRefresh, pollIntervalMs = 3000 
 
       {/* Ready footer */}
       {status.phase === 'ready' && status.lastUpdated && (
-        <p className="text-xs text-text-secondary">FDA data version {status.lastUpdated}.</p>
+        <p className="text-xs text-ink-2">FDA data version {status.lastUpdated}.</p>
       )}
     </div>
   )

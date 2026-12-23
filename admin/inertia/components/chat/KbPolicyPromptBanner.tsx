@@ -94,10 +94,11 @@ export default function KbPolicyPromptBanner() {
   const isBusy = indexNowMutation.isPending || maybeLaterMutation.isPending
 
   return (
-    <div className="px-6 py-3 bg-blue-50 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-800 flex-shrink-0">
-      <div className="flex items-center gap-3">
-        <IconBrain className="h-6 w-6 text-blue-600 dark:text-blue-300 flex-shrink-0" />
-        <div className="flex-1 min-w-0">
+    <div className="px-6 py-3 bg-info-bg border-b border-info-border flex-shrink-0">
+      {/* Wraps on a phone, where the buttons do not fit beside the question. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <IconBrain className="h-6 w-6 text-info-fg flex-shrink-0" aria-hidden="true" />
+        <div className="flex-1 min-w-[12rem]">
           <p className="text-sm text-text-primary">
             <strong>
               {fileCount === 1

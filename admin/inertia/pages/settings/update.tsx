@@ -16,6 +16,7 @@ import CoreAutoUpdateSection from '~/components/updates/CoreAutoUpdateSection'
 import AppAutoUpdateSection from '~/components/updates/AppAutoUpdateSection'
 import ContentAutoUpdateSection from '~/components/updates/ContentAutoUpdateSection'
 import ContentUpdatesSection from '~/components/updates/ContentUpdatesSection'
+import { isLeftoverError, leftoverErrorTimestamp, STARTING_STATUS } from '~/lib/update_status'
 
 type Props = {
   updateAvailable: boolean
@@ -45,8 +46,9 @@ const ADVANCED_STAGES: ReadonlySet<SystemUpdateStatus['stage']> = new Set([
 
 // Stages an update can be found in when the page (re)loads mid-run. 'pruning' comes
 // after every container, admin included, has been recreated, which is exactly when
-// a reload is likely. 'error' and 'complete' are left out: the sidecar holds either
-// for only 5 seconds before writing 'idle', and the poll already reports them.
+// a reload is likely. 'error' and 'complete' are left out: the sidecar holds 'complete'
+// for only 5 seconds before writing 'idle' and keeps 'error' until the next request,
+// and the poll already reports them.
 const IN_PROGRESS_STAGES: ReadonlySet<SystemUpdateStatus['stage']> = new Set([
   'starting',
   'pulling',
@@ -74,6 +76,8 @@ export default function SystemUpdatePage(props: { system: Props }) {
   // window across the admin container restart. If we resurface to 'idle'
   // after seeing an advanced stage, treat it as the missed completion.
   const seenAdvancedStageRef = useRef(false)
+  // The timestamp of a failed run's status still on file when Start Update was pressed.
+  const leftoverErrorRef = useRef<string | null>(null)
 
   const earlyAccessSetting = useSystemSetting({
     key: 'system.earlyAccess', initialData: {
@@ -91,6 +95,8 @@ export default function SystemUpdatePage(props: { system: Props }) {
         if (!response) {
           throw new Error('Failed to fetch update status')
         }
+        // Not this run's failure: the updater has not read the request yet.
+        if (isLeftoverError(response, leftoverErrorRef.current)) return
         setUpdateStatus(response)
 
         if (ADVANCED_STAGES.has(response.stage)) {
@@ -157,6 +163,8 @@ export default function SystemUpdatePage(props: { system: Props }) {
     try {
       setError(null)
       seenAdvancedStageRef.current = false
+      leftoverErrorRef.current = leftoverErrorTimestamp(await api.getSystemUpdateStatus())
+      setUpdateStatus(STARTING_STATUS)
       setIsUpdating(true)
       const response = await api.startSystemUpdate()
       if (!response?.success) {
@@ -385,7 +393,14 @@ export default function SystemUpdatePage(props: { system: Props }) {
               </div>
               {isUpdating && updateStatus && (
                 <div className="mb-4">
-                  <div className="w-full bg-desert-stone-light rounded-full h-3 overflow-hidden">
+                  <div
+                    className="w-full bg-desert-stone-light rounded-full h-3 overflow-hidden"
+                    role="progressbar"
+                    aria-label="Update progress"
+                    aria-valuenow={updateStatus.progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
                     <div
                       className={`${getProgressBarColor()} h-full transition-all duration-500 ease-out`}
                       style={{ width: `${updateStatus.progress}%` }}
@@ -464,6 +479,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                   <StyledButton
                     variant="ghost"
                     size="sm"
+                    className="pointer-coarse:min-h-11"
                     icon="IconLogs"
                     onClick={handleViewLogs}
                     fullWidth
@@ -495,7 +511,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
               onChange={(newVal) => {
                 updateSettingMutation.mutate({ key: 'system.earlyAccess', value: newVal })
               }}
-              disabled={updateSettingMutation.isPending}
+              busy={updateSettingMutation.isPending}
               label="Enable Early Access"
               description="Receive release candidate (RC) versions before they are officially released. Note: RC versions may contain bugs and are not recommended for environments where stability and data integrity are critical."
             />
@@ -552,7 +568,7 @@ export default function SystemUpdatePage(props: { system: Props }) {
                     type="button"
                     onClick={() => setShowLogs(false)}
                     aria-label="Close update logs"
-                    className="rounded-md p-1 text-ink-3 hover:text-ink transition-[color,background-color] focus-visible:focus-ring"
+                    className="rounded-md p-1 pointer-coarse:p-2.5 text-ink-3 hover:text-ink transition-[color,background-color] focus-visible:focus-ring"
                   >
                     <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path

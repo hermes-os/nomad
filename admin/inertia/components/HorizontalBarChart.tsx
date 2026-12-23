@@ -1,4 +1,5 @@
 import classNames from '~/lib/classNames'
+import ProgressBar from './ProgressBar'
 
 interface HorizontalBarChartProps {
   items: Array<{
@@ -67,30 +68,16 @@ export default function HorizontalBarChart({
               {item.used} / {item.total}
             </div>
           </div>
-          <div className="relative">
-            <div className="h-8 bg-surface-2 rounded-lg border border-line-strong overflow-hidden">
-              <div
-                className={classNames(
-                  'h-full rounded-lg transition-all duration-1000 ease-out relative overflow-hidden',
-                  getBarColor(item.value)
-                )}
-                style={{
-                  width: `${item.value}%`,
-                  animationDelay: `${index * 100}ms`,
-                }}
-              ></div>
-            </div>
-            <div
-              className={classNames(
-                'absolute top-1/2 -translate-y-1/2 font-semibold text-sm tabular-nums',
-                item.value > 15
-                  ? 'left-3 text-white'
-                  : 'right-3 text-desert-green'
-              )}
-            >
-              {Math.round(item.value)}%
-            </div>
-          </div>
+          <ProgressBar
+            role="meter"
+            value={item.value}
+            label={item.label}
+            detail={`${item.used} of ${item.total}`}
+            size="lg"
+            fillClassName={getBarColor(item.value)}
+            insideTextClassName="text-white"
+            outsideTextClassName="text-desert-green"
+          />
           {getStatusLabel(item.value) && (
             <div className="flex items-center gap-2">
               <div

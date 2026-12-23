@@ -53,6 +53,9 @@ const InstallActivityFeed: React.FC<InstallActivityFeedProps> = ({ activity, cla
     }
   }, [activity])
 
+  // An empty feed is an empty box; callers show their own line when there is nothing yet.
+  if (activity.length === 0) return null
+
   return (
     <div className={classNames('bg-surface-primary shadow-sm rounded-lg p-6', className)}>
       {withHeader && <h2 className="text-lg font-semibold text-text-primary">Installation Activity</h2>}
@@ -70,9 +73,9 @@ const InstallActivityFeed: React.FC<InstallActivityFeedProps> = ({ activity, cla
             <>
               <div className="relative flex size-6 flex-none items-center justify-center bg-transparent">
                 {activityItem.type === 'completed' || activityItem.type === 'update-complete' ? (
-                  <IconCircleCheck aria-hidden="true" className="size-6 text-indigo-600" />
+                  <IconCircleCheck aria-hidden="true" className="size-6 text-success-fg" />
                 ) : activityItem.type === 'error' || activityItem.type === 'update-rollback' || activityItem.type === 'preinstall-error' ? (
-                  <IconCircleX aria-hidden="true" className="size-6 text-red-500" />
+                  <IconCircleX aria-hidden="true" className="size-6 text-danger-fg" />
                 ) : (
                   <div className="size-1.5 rounded-full bg-surface-secondary ring-1 ring-border-default" />
                 )}

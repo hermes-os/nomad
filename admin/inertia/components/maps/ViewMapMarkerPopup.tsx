@@ -37,7 +37,7 @@ export default function ViewMapMarkerPopup({
         <div className="text-sm font-medium break-words">{marker.name}</div>
 
         {marker.notes && (
-          <div className="mt-1 max-w-[240px] break-all whitespace-pre-wrap text-xs text-gray-500">
+          <div className="mt-1 max-w-[240px] break-all whitespace-pre-wrap text-xs text-ink-2">
             {/* react-markdown is intentionally used without rehypeRaw.
                 Do not enable raw HTML rendering unless notes are sanitized first. */}
             <ReactMarkdown
@@ -48,7 +48,7 @@ export default function ViewMapMarkerPopup({
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="break-all text-blue-600 underline hover:text-blue-700"
+                    className="break-all rounded-sm text-link underline hover:no-underline focus-visible:focus-ring"
                   >
                     {children}
                   </a>
@@ -64,7 +64,7 @@ export default function ViewMapMarkerPopup({
           <button
             type="button"
             onClick={onClose}
-            className="w-16 rounded bg-[#424420] px-2.5 py-1 text-xs text-white hover:bg-[#525530] border-none focus-visible:focus-ring"
+            className="w-16 rounded border-none bg-accent px-2.5 py-1 text-xs text-on-accent transition-[color,background-color] hover:bg-accent-hover focus-visible:focus-ring"
           >
             Close
           </button>
@@ -72,7 +72,7 @@ export default function ViewMapMarkerPopup({
           <button
             type="button"
             onClick={onEdit}
-            className="w-16 rounded bg-[#424420] px-2.5 py-1 text-xs text-white hover:bg-[#525530] border-none focus-visible:focus-ring"
+            className="w-16 rounded border-none bg-accent px-2.5 py-1 text-xs text-on-accent transition-[color,background-color] hover:bg-accent-hover focus-visible:focus-ring"
           >
             Edit
           </button>

@@ -165,7 +165,8 @@ test.group('Design primitives', (group) => {
 
     const warning = render(c.Alert, { type: 'warning', title: 'Port in use', message: 'Bound' })
     assert.include(classOf(openingTag(warning, 'div')), 'bg-warning-bg')
-    assert.include(classOf(openingTag(warning, 'h3')), 'text-warning-fg')
+    // The title is a paragraph: an alert heads no section of the page.
+    assert.include(classOf(openingTag(warning, 'p')), 'text-warning-fg')
   })
 
   test('Alert icons are 24px, the dismiss icon 16px, and the role follows the type', ({
@@ -446,13 +447,10 @@ test.group('Design primitives', (group) => {
     assert.notInclude(classOf(button), 'outline-none')
   })
 
-  test('icon-only buttons in the tier, custom app and download views have names', async ({
-    assert,
-  }) => {
+  test('icon-only buttons in the custom app and download views have names', async ({ assert }) => {
     // A <button> whose only child is a Tabler icon; `=>` lets arrow functions sit in the tag.
     const iconOnly = /<button\b((?:=>|[^>])*)>\s*<Icon\w+\b(?:=>|[^>])*\/>\s*<\/button>/g
     for (const file of [
-      'inertia/components/TierSelectionModal.tsx',
       'inertia/components/CustomAppModal.tsx',
       'inertia/components/ActiveDownloads.tsx',
       'inertia/components/ActiveModelDownloads.tsx',

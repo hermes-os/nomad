@@ -6,6 +6,8 @@ export default function Chat(props: { settings: { chatSuggestionsEnabled: boolea
   return (
     <div className="w-full h-full">
       <Head title={aiAssistantName} />
+      {/* The conversation's title is the visible heading (h2); the page still needs its h1. */}
+      <h1 className="sr-only">{aiAssistantName}</h1>
       <ChatComponent enabled={true} suggestionsEnabled={props.settings.chatSuggestionsEnabled} />
     </div>
   )

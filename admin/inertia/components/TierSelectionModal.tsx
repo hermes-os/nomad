@@ -1,6 +1,6 @@
-import { Fragment, useState, useEffect, useMemo } from 'react'
-import { Dialog, Transition } from '@headlessui/react'
-import { IconX, IconCheck, IconInfoCircle } from '@tabler/icons-react'
+import { useState, useEffect, useMemo } from 'react'
+import { Description, Field, Label, Radio, RadioGroup } from '@headlessui/react'
+import { IconCheck, IconInfoCircle } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import type { CategoryWithStatus, SpecTier, SpecResource } from '../../types/collections'
 import { resolveTierResources } from '~/lib/collections'
@@ -8,7 +8,7 @@ import { formatBytes } from '~/lib/util'
 import api from '~/lib/api'
 import classNames from 'classnames'
 import DynamicIcon, { DynamicIconName } from './DynamicIcon'
-import StyledButton from './StyledButton'
+import StyledModal from './StyledModal'
 import KbGuardrailModal from './KbGuardrailModal'
 import { evaluateGuardrail, type GuardrailVerdict } from '~/lib/kb_guardrail'
 import { useSystemInfo } from '~/hooks/useSystemInfo'
@@ -48,14 +48,6 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
       setLocalSelectedSlug(selectedTierSlug || null)
     }
   }, [isOpen, category, selectedTierSlug])
-
-  // Get all resources for a tier (including inherited resources). Defined as a
-  // hook-safe closure (always callable, returns [] when no category) so the
-  // memo below can depend on `category` without breaking hook order.
-  const getAllResourcesForTier = (tier: SpecTier): SpecResource[] => {
-    if (!category) return []
-    return resolveTierResources(tier, category.tiers)
-  }
 
   // Pre-compute the selected tier's resources outside the JSX so hooks below
   // don't re-run on every render. Empty array when no selection.
@@ -113,19 +105,6 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
 
   if (!category) return null
 
-  const getTierTotalSize = (tier: SpecTier): number => {
-    return getAllResourcesForTier(tier).reduce((acc, r) => acc + r.size_mb * 1024 * 1024, 0)
-  }
-
-  const handleTierClick = (tier: SpecTier) => {
-    // Toggle selection: if clicking the same tier, deselect it
-    if (localSelectedSlug === tier.slug) {
-      setLocalSelectedSlug(null)
-    } else {
-      setLocalSelectedSlug(tier.slug)
-    }
-  }
-
   /**
    * Runs the original onSelectTier-then-onClose flow. Pulled out of
    * handleSubmit so the guardrail modal's confirm path can call it after
@@ -162,221 +141,198 @@ const TierSelectionModal: React.FC<TierSelectionModalProps> = ({
   }
 
   return (
-    <>
-    <Transition appear show={isOpen} as={Fragment}>
-      <Dialog as="div" className="relative z-50" onClose={onClose}>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-black/50" />
-        </Transition.Child>
+    <StyledModal
+      open={isOpen}
+      onClose={onClose}
+      onCancel={onClose}
+      title={category.name}
+      icon={<DynamicIcon icon={category.icon as DynamicIconName} className="text-accent-ink" size={24} />}
+      confirmText="Submit"
+      onConfirm={handleSubmit}
+      confirmDisabled={!localSelectedSlug || (embedEstimateRequest.length > 0 && isEstimating)}
+      size="lg"
+    >
+      <p className="text-sm text-ink-2">{category.description}</p>
+      <p className="mt-4 mb-6 text-ink-2">
+        Select a tier based on your storage capacity and needs. Higher tiers include all content
+        from lower tiers.
+      </p>
 
-        <div className="fixed inset-0 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
-            <Transition.Child
-              as={Fragment}
-              enter="ease-out duration-300"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="ease-in duration-200"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
-            >
-              <Dialog.Panel className="w-full max-w-4xl transform overflow-hidden rounded-lg bg-surface-primary shadow-xl transition-all">
-                {/* Header */}
-                {/* The ring takes the on-accent colour here: the accent ring would vanish on
-                    the accent header. */}
-                <div className="bg-desert-green px-6 py-4 [--color-focus-ring:var(--color-on-accent)]">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center">
-                      <DynamicIcon
-                        icon={category.icon as DynamicIconName}
-                        className="w-8 h-8 text-white mr-3"
-                      />
-                      <div>
-                        <Dialog.Title className="text-xl font-semibold text-white">
-                          {category.name}
-                        </Dialog.Title>
-                        <p className="text-sm text-on-accent/80">{category.description}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      aria-label="Close"
-                      className="rounded-md text-white/70 hover:text-white transition-[color] focus-visible:focus-ring"
-                    >
-                      <IconX size={24} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
+      <TierOptions
+        category={category}
+        selectedSlug={localSelectedSlug}
+        onChange={setLocalSelectedSlug}
+      />
 
-                {/* Content */}
-                <div className="p-6">
-                  <p className="text-text-secondary mb-6">
-                    Select a tier based on your storage capacity and needs. Higher tiers include all content from lower tiers.
-                  </p>
-
-                  <div className="space-y-4">
-                    {category.tiers.map((tier) => {
-                      const totalSize = getTierTotalSize(tier)
-                      const isSelected = localSelectedSlug === tier.slug
-                      const includedTierName = tier.includesTier
-                        ? category.tiers.find(t => t.slug === tier.includesTier)?.name
-                        : null
-                      // Only show this tier's own resources (not inherited)
-                      const ownResources = tier.resources
-                      const ownResourceCount = ownResources.length
-
-                      return (
-                        <div
-                          key={tier.slug}
-                          onClick={() => handleTierClick(tier)}
-                          className={classNames(
-                            'border-2 rounded-lg p-5 cursor-pointer transition-all',
-                            isSelected
-                              ? 'border-desert-green bg-desert-green/5 shadow-md'
-                              : 'border-border-subtle hover:border-desert-green/50 hover:shadow-sm'
-                          )}
-                        >
-                          <div className="flex items-start justify-between">
-                            <div className="flex-1">
-                              <div className="flex items-center gap-2 mb-1">
-                                <h3 className="text-lg font-semibold text-text-primary">
-                                  {tier.name}
-                                </h3>
-                                {includedTierName && (
-                                  <span className="text-xs text-text-muted">
-                                    (includes {includedTierName})
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-text-secondary text-sm mb-3">{tier.description}</p>
-
-                              {/* Resources preview - only show this tier's own resources */}
-                              <div className="bg-surface-secondary rounded p-3">
-                                <p className="text-xs text-text-muted mb-2 font-medium">
-                                  {includedTierName ? (
-                                    <>
-                                      {ownResourceCount} additional {ownResourceCount === 1 ? 'resource' : 'resources'}
-                                      <span className="text-text-muted"> (plus everything in {includedTierName})</span>
-                                    </>
-                                  ) : (
-                                    <>{ownResourceCount} {ownResourceCount === 1 ? 'resource' : 'resources'} included</>
-                                  )}
-                                </p>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                  {ownResources.map((resource, idx) => (
-                                    <div key={idx} className="flex items-start text-sm">
-                                      <IconCheck size={14} className="text-desert-green mr-1.5 mt-0.5 flex-shrink-0" />
-                                      <div>
-                                        <span className="text-text-primary">{resource.title}</span>
-                                        <span className="text-text-muted text-xs ml-1">
-                                          ({formatBytes(resource.size_mb * 1024 * 1024, 0)})
-                                        </span>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="ml-4 text-right flex-shrink-0">
-                              <div className="text-lg font-semibold text-text-primary">
-                                {formatBytes(totalSize, 1)}
-                              </div>
-                              <div className={classNames(
-                                'w-6 h-6 rounded-full border-2 flex items-center justify-center mt-2 ml-auto',
-                                isSelected
-                                  ? 'border-desert-green bg-desert-green'
-                                  : 'border-border-default'
-                              )}>
-                                {isSelected && <IconCheck size={16} className="text-white" />}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  {/* Embedding-cost preview — visible whenever a tier is
-                      selected. The estimate uses #891's ratio registry to
-                      project how much extra disk space the AI Assistant will
-                      need for these files on top of the raw downloads. */}
-                  {localSelectedSlug && embedEstimate && embedEstimate.totalBytes > 0 && (
-                    <div className="mt-4 bg-surface-secondary border border-border-subtle rounded p-3 text-sm">
-                      <div className="flex items-start gap-2">
-                        <DynamicIcon icon="IconBrain" className="w-5 h-5 text-desert-green flex-shrink-0 mt-0.5" />
-                        <div className="flex-1">
-                          <p className="text-text-primary">
-                            <span className="font-medium">+~{formatBytes(embedEstimate.totalBytes, 1)}</span>
-                            {' '}of additional storage if these are indexed for the AI Assistant
-                            {embedEstimate.hasUnknown && (
-                              <span className="text-text-muted"> (estimate excludes some files we have no prior data for)</span>
-                            )}
-                            .
-                          </p>
-                          <p className="text-text-muted text-xs mt-1">
-                            {ingestPolicy === 'Always' ? (
-                              <>
-                                Your <strong>Auto-index</strong> setting is <strong>Always</strong>, so these files will be indexed automatically once downloaded. You can change this in the Knowledge Base settings.
-                              </>
-                            ) : (
-                              <>
-                                Your <strong>Auto-index</strong> setting is <strong>Manual</strong>, so these files will sit unindexed until you opt in from the Knowledge Base settings.
-                              </>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Info note */}
-                  <div className="mt-4 flex items-start gap-2 text-sm text-info-fg bg-info-bg p-3 rounded">
-                    <IconInfoCircle size={18} className="text-info-fg flex-shrink-0 mt-0.5" aria-hidden="true" />
-                    <p>
-                      You can change your selection at any time. Click Submit to confirm your choice.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Footer */}
-                <div className="bg-surface-secondary px-6 py-4 flex justify-end gap-3">
-                  <StyledButton
-                    variant='primary'
-                    size='lg'
-                    onClick={handleSubmit}
-                    disabled={!localSelectedSlug || (embedEstimateRequest.length > 0 && isEstimating)}
-                  >
-                    Submit
-                  </StyledButton>
-                </div>
-              </Dialog.Panel>
-            </Transition.Child>
+      {/* Embedding-cost preview — visible whenever a tier is
+          selected. The estimate uses #891's ratio registry to
+          project how much extra disk space the AI Assistant will
+          need for these files on top of the raw downloads. */}
+      {localSelectedSlug && embedEstimate && embedEstimate.totalBytes > 0 && (
+        <div className="mt-4 bg-surface-2 border border-line-2 rounded p-3 text-sm">
+          <div className="flex items-start gap-2">
+            <DynamicIcon icon="IconBrain" className="w-5 h-5 text-accent-ink flex-shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-ink">
+                <span className="font-medium">+~{formatBytes(embedEstimate.totalBytes, 1)}</span>
+                {' '}of additional storage if these are indexed for the AI Assistant
+                {embedEstimate.hasUnknown && (
+                  <span className="text-ink-3"> (estimate excludes some files we have no prior data for)</span>
+                )}
+                .
+              </p>
+              <p className="text-ink-3 text-xs mt-1">
+                {ingestPolicy === 'Always' ? (
+                  <>
+                    Your <strong>Auto-index</strong> setting is <strong>Always</strong>, so these files will be indexed automatically once downloaded. You can change this in the Knowledge Base settings.
+                  </>
+                ) : (
+                  <>
+                    Your <strong>Auto-index</strong> setting is <strong>Manual</strong>, so these files will sit unindexed until you opt in from the Knowledge Base settings.
+                  </>
+                )}
+              </p>
+            </div>
           </div>
         </div>
-      </Dialog>
-    </Transition>
-    {guardrailVerdict && (
-      <KbGuardrailModal
-        isOpen={true}
-        verdict={guardrailVerdict}
-        onConfirm={() => {
-          setGuardrailVerdict(null)
-          finalizeSubmit()
-        }}
-        onCancel={() => setGuardrailVerdict(null)}
-      />
-    )}
-    </>
+      )}
+
+      {/* Info note */}
+      <div className="mt-4 flex items-start gap-2 text-sm text-info-fg bg-info-bg p-3 rounded">
+        <IconInfoCircle size={18} className="text-info-fg flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <p>You can change your selection at any time. Click Submit to confirm your choice.</p>
+      </div>
+
+      {/* Inside the tier dialog, so Headless UI treats it as a nested dialog: it opens on top,
+          and Cancel returns to the tier dialog with the selection kept. */}
+      {guardrailVerdict && (
+        <KbGuardrailModal
+          isOpen={true}
+          verdict={guardrailVerdict}
+          onConfirm={() => {
+            setGuardrailVerdict(null)
+            finalizeSubmit()
+          }}
+          onCancel={() => setGuardrailVerdict(null)}
+        />
+      )}
+    </StyledModal>
+  )
+}
+
+type TierOptionsProps = {
+  category: CategoryWithStatus
+  selectedSlug: string | null
+  onChange: (slug: string | null) => void
+}
+
+/**
+ * The tiers as one radio group: Tab reaches the group, the arrow keys move the selection, and
+ * each tier reports whether it is checked. Exported for the unit tests.
+ */
+export function TierOptions({ category, selectedSlug, onChange }: TierOptionsProps) {
+  return (
+    <RadioGroup
+      value={selectedSlug}
+      onChange={onChange}
+      aria-label={`${category.name} tiers`}
+      className="space-y-4"
+    >
+      {category.tiers.map((tier) => {
+        const totalSize = resolveTierResources(tier, category.tiers).reduce(
+          (acc, r) => acc + r.size_mb * 1024 * 1024,
+          0
+        )
+        const isSelected = selectedSlug === tier.slug
+        const includedTierName = tier.includesTier
+          ? category.tiers.find((t) => t.slug === tier.includesTier)?.name
+          : null
+        // Only show this tier's own resources (not inherited)
+        const ownResources = tier.resources
+        const ownResourceCount = ownResources.length
+
+        return (
+          // Radio takes its name and description from the Label and Descriptions of an enclosing
+          // Field, so the card sits inside one.
+          <Field key={tier.slug}>
+            <Radio
+              as="div"
+              value={tier.slug}
+              className={classNames(
+                'block border-2 rounded-lg p-5 cursor-pointer transition-[border-color,background-color,box-shadow] focus-visible:focus-ring',
+                isSelected
+                  ? 'border-accent-ink bg-accent-soft/40 shadow-md'
+                  : 'border-line hover:border-line-strong hover:shadow-sm'
+              )}
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Label as="span" className="text-lg font-semibold text-ink">
+                      {tier.name}
+                    </Label>
+                    {includedTierName && (
+                      <span className="text-xs text-ink-3">(includes {includedTierName})</span>
+                    )}
+                  </div>
+                  <Description as="p" className="text-ink-2 text-sm mb-3">
+                    {tier.description}
+                  </Description>
+
+                  {/* Resources preview - only show this tier's own resources. The count is a
+                      Description too: a radio's children are presentational, and some screen
+                      readers drop them, so the count must reach the radio's description. */}
+                  <div className="bg-surface-2 rounded p-3">
+                    <Description as="p" className="text-xs text-ink-3 mb-2 font-medium">
+                      {includedTierName ? (
+                        <>
+                          {ownResourceCount} additional {ownResourceCount === 1 ? 'resource' : 'resources'}
+                          <span> (plus everything in {includedTierName})</span>
+                        </>
+                      ) : (
+                        <>{ownResourceCount} {ownResourceCount === 1 ? 'resource' : 'resources'} included</>
+                      )}
+                    </Description>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {ownResources.map((resource, idx) => (
+                        <div key={idx} className="flex items-start text-sm">
+                          <IconCheck
+                            size={14}
+                            className="text-accent-ink mr-1.5 mt-0.5 flex-shrink-0"
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <span className="text-ink">{resource.title}</span>
+                            <span className="text-ink-3 text-xs ml-1">
+                              ({formatBytes(resource.size_mb * 1024 * 1024, 0)})
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ml-4 text-right flex-shrink-0">
+                  <Description as="div" className="text-lg font-semibold text-ink">
+                    {formatBytes(totalSize, 1)}
+                  </Description>
+                  <div
+                    aria-hidden="true"
+                    className={classNames(
+                      'w-6 h-6 rounded-full border-2 flex items-center justify-center mt-2 ml-auto',
+                      isSelected ? 'border-accent-ink bg-accent' : 'border-line-strong'
+                    )}
+                  >
+                    {isSelected && <IconCheck size={16} className="text-on-accent" />}
+                  </div>
+                </div>
+              </div>
+            </Radio>
+          </Field>
+        )
+      })}
+    </RadioGroup>
   )
 }
 

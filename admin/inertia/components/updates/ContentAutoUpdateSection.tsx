@@ -178,7 +178,13 @@ export default function ContentAutoUpdateSection() {
         </div>
 
         <div className="mt-4 flex justify-end">
-          <StyledButton variant="primary" size="sm" onClick={handleSaveSchedule} disabled={!enabled}>
+          <StyledButton
+            variant="primary"
+            size="sm"
+            className="pointer-coarse:min-h-11"
+            onClick={handleSaveSchedule}
+            disabled={!enabled}
+          >
             Save Schedule
           </StyledButton>
         </div>

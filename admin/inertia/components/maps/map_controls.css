@@ -1,0 +1,36 @@
+/*
+ * MapLibre marks keyboard focus on its zoom, compass, fullscreen and attribution buttons with a
+ * thin blue glow, which falls under 3:1 against the map in places. They take the app's focus
+ * ring instead. The extra .maplibregl-map and :focus outrank MapLibre's own
+ * `.maplibregl-ctrl-group button:focus:focus-visible` whatever order the stylesheets load in.
+ */
+.maplibregl-map .maplibregl-ctrl button:focus:focus-visible,
+.maplibregl-map .maplibregl-ctrl-attrib-button:focus:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/*
+ * MapLibre resets the glow for a mouse click on its grouped buttons but not on the attribution
+ * button, which kept the blue glow after a click.
+ */
+.maplibregl-map .maplibregl-ctrl-attrib-button:focus:not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* Saved pins are buttons (pin_button.ts), and show the same ring when the keyboard reaches one. */
+.maplibregl-map .maplibregl-marker[role='button']:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/*
+ * The map itself takes keyboard focus (its arrow keys pan). The ring is drawn inside the canvas,
+ * which fills its container, so nothing clips it.
+ */
+.maplibregl-map .maplibregl-canvas:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}

@@ -47,34 +47,34 @@ export default function DrugResultRow({ result, brandFirst = false }: Props) {
   return (
     <Link
       href={`/drug-reference/${result.id}`}
-      className="flex items-center justify-between px-4 py-3 hover:bg-surface-secondary transition-colors group"
+      className="group flex items-center justify-between px-4 py-3 hover:bg-surface-2 transition-[color,background-color] focus-visible:focus-ring focus-visible:-outline-offset-2"
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-sm text-text-primary group-hover:text-desert-green truncate">
+          <span className="font-semibold text-sm text-ink group-hover:text-accent-ink truncate">
             {headline}
           </span>
 
           {isRx && (
-            <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-desert-orange/10 text-desert-orange-dark border border-desert-orange/30 flex-shrink-0">
+            <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-warning-bg text-warning-fg border border-warning-border flex-shrink-0">
               Rx
             </span>
           )}
           {isOtc && (
-            <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-desert-olive/10 text-desert-olive-dark border border-desert-olive/30 flex-shrink-0">
+            <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-success-bg text-success-fg border border-success-border flex-shrink-0">
               OTC
             </span>
           )}
 
           {result.labelCount > 1 && (
-            <span className="px-1.5 py-0.5 rounded text-xs bg-surface-secondary text-text-secondary flex-shrink-0">
+            <span className="px-1.5 py-0.5 rounded text-xs bg-surface-2 text-ink-2 flex-shrink-0">
               {result.labelCount} labels
             </span>
           )}
         </div>
 
         {subParts.length > 0 && (
-          <div className="flex flex-wrap gap-x-3 mt-0.5 text-xs text-text-secondary">
+          <div className="flex flex-wrap gap-x-3 mt-0.5 text-xs text-ink-2">
             {subParts.map((p, i) => (
               <span key={i} className="truncate">
                 {p}
@@ -84,7 +84,7 @@ export default function DrugResultRow({ result, brandFirst = false }: Props) {
         )}
       </div>
 
-      <span className="ml-3 text-text-muted text-xs flex-shrink-0">›</span>
+      <span className="ml-3 text-ink-3 text-xs flex-shrink-0">›</span>
     </Link>
   )
 }

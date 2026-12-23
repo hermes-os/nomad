@@ -4,6 +4,7 @@ import { extractFileName, formatBytes } from '~/lib/util'
 import { formatSpeed } from '../../app/utils/misc'
 import StyledSectionHeader from './StyledSectionHeader'
 import StyledButton from './StyledButton'
+import ProgressBar from './ProgressBar'
 import { IconAlertTriangle, IconX, IconLoader2, IconExternalLink } from '@tabler/icons-react'
 import api from '~/lib/api'
 
@@ -259,24 +260,15 @@ const ActiveDownloads = ({
                       </span>
                     </div>
 
-                    {/* Progress bar */}
-                    <div className="relative">
-                      <div className="h-6 bg-surface-2 rounded-lg border border-line-strong overflow-hidden">
-                        <div
-                          className="h-full rounded-lg transition-all duration-1000 ease-out bg-accent"
-                          style={{ width: `${download.progress}%` }}
-                        />
-                      </div>
-                      <div
-                        className={`absolute top-1/2 -translate-y-1/2 font-semibold text-xs tabular-nums ${
-                          download.progress > 15
-                            ? 'left-2 text-on-accent'
-                            : 'right-2 text-accent-ink'
-                        }`}
-                      >
-                        {Math.round(download.progress)}%
-                      </div>
-                    </div>
+                    <ProgressBar
+                      value={download.progress}
+                      label={`Download of ${download.title || filename}`}
+                      detail={
+                        download.downloadedBytes && download.totalBytes
+                          ? `${formatBytes(download.downloadedBytes, 1)} of ${formatBytes(download.totalBytes, 1)}`
+                          : undefined
+                      }
+                    />
 
                     {/* Status indicator */}
                     <div className="flex items-center gap-2">

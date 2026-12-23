@@ -1,3 +1,4 @@
+import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import FileUploader from '~/components/file-uploader'
@@ -105,36 +106,25 @@ function renderStatePill(record: KbFileGroup): React.ReactNode {
   if (record.bucket === 'admin_docs') return null
   const effective: KbIngestStateValue = record.state ?? 'indexed'
 
+  // Status roles from tokens.css: each fg reads at 4.5:1 or more on its bg in both themes.
   const base = 'inline-flex items-center text-xs font-medium rounded px-2 py-0.5 border'
   switch (effective) {
     case 'indexed':
       return (
-        <span
-          className={`${base} text-green-700 bg-green-50 border-green-200 dark:text-green-300 dark:bg-green-950/40 dark:border-green-800`}
-        >
+        <span className={`${base} text-success-fg bg-success-bg border-success-border`}>
           Indexed
         </span>
       )
     case 'pending_decision':
     case 'browse_only':
-      return (
-        <span className={`${base} text-text-secondary bg-surface-secondary border-border-subtle`}>
-          Not Indexed
-        </span>
-      )
+      return <span className={`${base} text-ink-2 bg-surface-2 border-line`}>Not Indexed</span>
     case 'failed':
       return (
-        <span
-          className={`${base} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/40 dark:border-red-800`}
-        >
-          Failed
-        </span>
+        <span className={`${base} text-danger-fg bg-danger-bg border-danger-border`}>Failed</span>
       )
     case 'stalled':
       return (
-        <span
-          className={`${base} text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-950/40 dark:border-amber-800`}
-        >
+        <span className={`${base} text-warning-fg bg-warning-bg border-warning-border`}>
           Stalled
         </span>
       )
@@ -575,576 +565,588 @@ export default function KnowledgeBaseModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm transition-opacity">
-      {/* 6xl, not 5xl: the Active column added ~57px and put the table back over the
+    // A modal dialog: focus moves in and stays, the chat behind it is inert, and Escape or a
+    // click on the backdrop closes it. The confirmations below are dialogs nested in this one;
+    // those opened through ModalContext sit on top of it, and the topmost dialog takes Escape.
+    <Dialog open={true} onClose={onClose} className="relative z-50">
+      <div className="fixed inset-0 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm">
+        {/* 6xl, not 5xl: the Active column added ~57px and put the table back over the
           modal width, which is the exact defect #1198 fixed (the Delete button falls
           off the right edge at every viewport). Measured on NOMAD3: table 1018px
           against 961px of usable width at 5xl. */}
-      <div className="bg-surface-primary rounded-lg shadow-xl max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-        <div className="flex items-center justify-between p-6 border-b border-border-subtle shrink-0">
-          <h2 className="text-2xl font-semibold text-text-primary">Knowledge Base</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-2.5 hover:bg-surface-secondary rounded-lg transition-[color,background-color] focus-visible:focus-ring"
-          >
-            <IconX className="h-6 w-6 text-text-muted" aria-hidden="true" />
-          </button>
-        </div>
-        <div className="overflow-y-auto flex-1 p-6">
-          {qdrantOffline && (
-            <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm dark:bg-red-950 dark:border-red-800 dark:text-red-300 flex items-center justify-between gap-4">
-              <span>
-                <strong>Knowledge Base unavailable:</strong> The Qdrant vector database is offline.
-              </span>
-              <StyledButton
-                variant="danger"
-                size="sm"
-                onClick={() => startQdrantMutation.mutate()}
-                loading={startQdrantMutation.isPending || isStartingQdrant}
-                disabled={startQdrantMutation.isPending || isStartingQdrant}
-              >
-                {isStartingQdrant ? 'Starting…' : 'Start Qdrant'}
-              </StyledButton>
-            </div>
-          )}
-          <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden">
-            <div className="p-6">
-              <FileUploader
-                ref={fileUploaderRef}
-                minFiles={1}
-                maxFiles={5}
-                onUpload={(uploadedFiles) => {
-                  setFiles(Array.from(uploadedFiles))
-                }}
-              />
-              <div className="flex justify-center items-center gap-4 my-6">
-                <label className="flex items-center gap-2 text-sm text-text-secondary">
-                  Collection:
-                  <CollectionCombobox
-                    value={uploadCollection}
-                    onChange={setUploadCollection}
-                    options={comboboxOptions}
-                    className="w-48"
-                  />
-                </label>
-                <StyledButton
-                  variant="primary"
-                  size="lg"
-                  icon="IconUpload"
-                  onClick={handleUpload}
-                  disabled={files.length === 0 || isUploading || qdrantOffline}
-                  loading={isUploading}
-                >
-                  Upload
-                </StyledButton>
-              </div>
-            </div>
-            <div className="border-t bg-surface-primary p-6">
-              <h3 className="text-lg font-semibold text-desert-green mb-4">
-                Why upload documents to your Knowledge Base?
-              </h3>
-              <div className="space-y-3">
-                <div className="flex items-start gap-3">
-                  <div className="shrink-0 w-6 h-6 rounded-full bg-desert-green text-white flex items-center justify-center text-sm font-bold">
-                    1
-                  </div>
-                  <div>
-                    <p className="font-medium text-desert-stone-dark">
-                      {aiAssistantName} Knowledge Base Integration
-                    </p>
-                    <p className="text-sm text-desert-stone">
-                      When you upload documents to your Knowledge Base, Nomad processes and embeds
-                      the content, making it directly accessible to {aiAssistantName}. This allows{' '}
-                      {aiAssistantName} to reference your specific documents during conversations,
-                      providing more accurate and personalized responses based on your uploaded
-                      data.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="shrink-0 w-6 h-6 rounded-full bg-desert-green text-white flex items-center justify-center text-sm font-bold">
-                    2
-                  </div>
-                  <div>
-                    <p className="font-medium text-desert-stone-dark">
-                      Enhanced Document Processing with OCR
-                    </p>
-                    <p className="text-sm text-desert-stone">
-                      Nomad includes built-in Optical Character Recognition (OCR) capabilities,
-                      allowing it to extract text from image-based documents such as scanned PDFs or
-                      photos. This means that even if your documents are not in a standard text
-                      format, Nomad can still process and embed their content for AI access.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="shrink-0 w-6 h-6 rounded-full bg-desert-green text-white flex items-center justify-center text-sm font-bold">
-                    3
-                  </div>
-                  <div>
-                    <p className="font-medium text-desert-stone-dark">
-                      Information Library Integration
-                    </p>
-                    <p className="text-sm text-desert-stone">
-                      Nomad will automatically discover and extract any content you save to your
-                      Information Library (if installed), making it instantly available to{' '}
-                      {aiAssistantName} without any extra steps.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <DialogPanel className="bg-surface-primary rounded-lg shadow-xl max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+          <div className="flex items-center justify-between p-6 border-b border-border-subtle shrink-0">
+            <DialogTitle as="h2" className="text-2xl font-semibold text-text-primary">
+              Knowledge Base
+            </DialogTitle>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="p-2.5 hover:bg-surface-secondary rounded-lg transition-[color,background-color] focus-visible:focus-ring"
+            >
+              <IconX className="h-6 w-6 text-text-muted" aria-hidden="true" />
+            </button>
           </div>
-          <div className="my-8 p-4 rounded-lg border border-border-subtle bg-surface-secondary">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex-1 min-w-[14rem]">
-                <p className="text-sm font-medium text-text-primary">
-                  Auto-index new content for AI?
-                </p>
-                <p className="text-xs text-text-muted mt-1">
-                  Indexed content typically uses 5–10× the original file size on disk. Changes apply
-                  to new content added after this setting changes.
-                </p>
-              </div>
-              <div
-                role="radiogroup"
-                aria-label="Ingest policy"
-                className="inline-flex rounded-md border border-border-subtle"
-              >
-                {(['Always', 'Manual'] as const).map((option) => {
-                  const isActive = ingestPolicy === option
-                  // Not disabled while saving: a disabled button drops keyboard focus to <body>.
-                  const isSaving = updateIngestPolicyMutation.isPending
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      aria-disabled={isSaving || undefined}
-                      onClick={() =>
-                        !isActive && !isSaving && updateIngestPolicyMutation.mutate(option)
-                      }
-                      // Rounded ends instead of overflow-hidden on the group, which would clip
-                      // the focus ring.
-                      className={`px-4 py-2 text-sm font-medium transition-[color,background-color] first:rounded-l-[5px] last:rounded-r-[5px] focus-visible:relative focus-visible:z-10 focus-visible:focus-ring ${
-                        isActive
-                          ? 'bg-desert-green text-white'
-                          : 'bg-surface-primary text-text-secondary hover:bg-surface-2'
-                      } ${isSaving ? 'cursor-wait' : 'cursor-pointer'}`}
-                    >
-                      {option}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="my-8">
-            <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
-              <StyledSectionHeader title="Processing Queue" className="!mb-0" />
-              <div className="flex items-center gap-2 flex-wrap">
+          <div className="overflow-y-auto flex-1 p-6">
+            {qdrantOffline && (
+              <div className="mb-4 p-4 bg-danger-bg border border-danger-border rounded-lg text-danger-fg text-sm flex flex-wrap items-center justify-between gap-4">
+                <span>
+                  <strong>Knowledge Base unavailable:</strong> The Qdrant vector database is
+                  offline.
+                </span>
                 <StyledButton
                   variant="danger"
-                  size="md"
-                  icon="IconTrash"
-                  onClick={() => cleanupFailedMutation.mutate()}
-                  loading={cleanupFailedMutation.isPending}
-                  disabled={cleanupFailedMutation.isPending || qdrantOffline}
+                  size="sm"
+                  onClick={() => startQdrantMutation.mutate()}
+                  loading={startQdrantMutation.isPending || isStartingQdrant}
+                  disabled={startQdrantMutation.isPending || isStartingQdrant}
                 >
-                  Clean Up Failed
+                  {isStartingQdrant ? 'Starting…' : 'Start Qdrant'}
                 </StyledButton>
-                <StyledButton
-                  variant="danger"
-                  size="md"
-                  icon="IconPlayerStop"
-                  onClick={handleConfirmCancelAll}
-                  loading={cancelAllMutation.isPending}
-                  disabled={cancelAllMutation.isPending}
-                  title="Stop and clear every embedding job regardless of state, including stuck or in-progress ones. Deletes the uploaded source files for those jobs."
-                >
-                  Cancel All Jobs
-                </StyledButton>
-              </div>
-            </div>
-            <ActiveEmbedJobs withHeader={false} />
-          </div>
-
-          <div className="my-12">
-            <div className="flex items-center justify-between mb-6 gap-2 flex-wrap">
-              <StyledSectionHeader title="Stored Knowledge Base Files" className="!mb-0" />
-              <div className="flex items-center gap-2 flex-wrap">
-                <label className="flex items-center gap-2 text-sm text-text-secondary">
-                  Search in:
-                  <select
-                    value={collectionFilter}
-                    onChange={(e) => setCollectionFilter(e.target.value)}
-                    className="rounded border border-line-strong bg-surface-primary px-3 py-2 text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
-                  >
-                    <option value="All">All</option>
-                    {knownCollections.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                    <option value={UNCATEGORIZED_COLLECTION_KEY}>Uncategorized</option>
-                  </select>
-                </label>
-                <StyledButton
-                  variant="secondary"
-                  size="md"
-                  icon="IconSettings"
-                  onClick={() => setManageCollectionsOpen(true)}
-                >
-                  Manage Collections
-                </StyledButton>
-                <StyledButton
-                  variant="danger"
-                  size="md"
-                  icon="IconAlertTriangle"
-                  onClick={() => {
-                    setResetTyped('')
-                    setBulkMode('reset')
-                  }}
-                  disabled={isUploading || qdrantOffline || bulkBusy}
-                  loading={resetMutation.isPending}
-                  title="Drop the entire embeddings collection and re-embed everything from scratch. Permanently removes vectors for files no longer on disk. Destructive: requires typing RESET to confirm."
-                >
-                  Reset & Rebuild
-                </StyledButton>
-                <StyledButton
-                  variant="secondary"
-                  size="md"
-                  icon="IconRefreshAlert"
-                  onClick={() => setBulkMode('reembed')}
-                  disabled={isUploading || qdrantOffline || bulkBusy || storedFiles.length === 0}
-                  loading={reembedMutation.isPending}
-                  title="Re-embed every file on disk, replacing existing vectors file-by-file. Vectors for files no longer on disk are preserved. Use this if the chunker or embedding model has changed."
-                >
-                  Re-embed All
-                </StyledButton>
-                <StyledButton
-                  variant="secondary"
-                  size="md"
-                  icon="IconRefresh"
-                  onClick={handleConfirmSync}
-                  disabled={syncMutation.isPending || isUploading || qdrantOffline || bulkBusy}
-                  loading={syncMutation.isPending || isUploading}
-                  title="Scan storage for new files and queue any that haven't been embedded yet. Safe to run anytime; won't touch already-embedded content."
-                >
-                  Sync Storage
-                </StyledButton>
-              </div>
-            </div>
-            {warningsUnavailable && (
-              <div className="mb-4 inline-flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded px-3 py-2">
-                <span aria-hidden="true">⚠</span>
-                <span>File warnings unavailable — couldn't read storage state. Retrying…</span>
               </div>
             )}
-            <StyledTable<KbFileGroup>
-              className="font-semibold"
-              rowLines={true}
-              columns={[
-                {
-                  accessor: 'source',
-                  title: renderSortHeader('File Name', 'name', sort, setSort),
-                  render(record) {
-                    if (record.isCollectionHeader) {
-                      const key = record.collection ?? UNCATEGORIZED_COLLECTION_KEY
-                      const expanded = expandedCollections.has(key)
-                      return (
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1.5 rounded-sm font-semibold text-text-primary hover:text-desert-green transition-[color] focus-visible:focus-ring"
-                          onClick={() => toggleCollectionExpanded(key)}
-                          aria-expanded={expanded}
-                        >
-                          {expanded ? (
-                            <IconChevronDown
-                              size={16}
-                              className="text-text-muted"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <IconChevronRight
-                              size={16}
-                              className="text-text-muted"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {record.displayName}
-                        </button>
-                      )
-                    }
-                    const warnings = fileWarnings[record.source] ?? []
-                    const pill = renderStatePill(record)
+            <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden">
+              <div className="p-6">
+                <FileUploader
+                  ref={fileUploaderRef}
+                  minFiles={1}
+                  maxFiles={5}
+                  onUpload={(uploadedFiles) => {
+                    setFiles(Array.from(uploadedFiles))
+                  }}
+                />
+                {/* Wraps on a phone, where the field and the button do not fit on one line. */}
+                <div className="flex flex-wrap justify-center items-center gap-4 my-6">
+                  <label className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
+                    Collection:
+                    <CollectionCombobox
+                      value={uploadCollection}
+                      onChange={setUploadCollection}
+                      options={comboboxOptions}
+                      commitOnBlur
+                      className="w-48 max-w-full"
+                    />
+                  </label>
+                  <StyledButton
+                    variant="primary"
+                    size="lg"
+                    icon="IconUpload"
+                    onClick={handleUpload}
+                    disabled={files.length === 0 || isUploading || qdrantOffline}
+                    loading={isUploading}
+                  >
+                    Upload
+                  </StyledButton>
+                </div>
+              </div>
+              <div className="border-t bg-surface-primary p-6">
+                <h3 className="text-lg font-semibold text-accent-ink mb-4">
+                  Why upload documents to your Knowledge Base?
+                </h3>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="shrink-0 w-6 h-6 rounded-full bg-accent text-on-accent flex items-center justify-center text-sm font-bold">
+                      1
+                    </div>
+                    <div>
+                      <p className="font-medium text-ink-2">
+                        {aiAssistantName} Knowledge Base Integration
+                      </p>
+                      <p className="text-sm text-ink-3">
+                        When you upload documents to your Knowledge Base, Nomad processes and embeds
+                        the content, making it directly accessible to {aiAssistantName}. This allows{' '}
+                        {aiAssistantName} to reference your specific documents during conversations,
+                        providing more accurate and personalized responses based on your uploaded
+                        data.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <div className="shrink-0 w-6 h-6 rounded-full bg-accent text-on-accent flex items-center justify-center text-sm font-bold">
+                      2
+                    </div>
+                    <div>
+                      <p className="font-medium text-ink-2">
+                        Enhanced Document Processing with OCR
+                      </p>
+                      <p className="text-sm text-ink-3">
+                        Nomad includes built-in Optical Character Recognition (OCR) capabilities,
+                        allowing it to extract text from image-based documents such as scanned PDFs
+                        or photos. This means that even if your documents are not in a standard text
+                        format, Nomad can still process and embed their content for AI access.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <div className="shrink-0 w-6 h-6 rounded-full bg-accent text-on-accent flex items-center justify-center text-sm font-bold">
+                      3
+                    </div>
+                    <div>
+                      <p className="font-medium text-ink-2">Information Library Integration</p>
+                      <p className="text-sm text-ink-3">
+                        Nomad will automatically discover and extract any content you save to your
+                        Information Library (if installed), making it instantly available to{' '}
+                        {aiAssistantName} without any extra steps.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="my-8 p-4 rounded-lg border border-border-subtle bg-surface-secondary">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex-1 min-w-[14rem]">
+                  <p className="text-sm font-medium text-text-primary">
+                    Auto-index new content for AI?
+                  </p>
+                  <p className="text-xs text-text-muted mt-1">
+                    Indexed content typically uses 5–10× the original file size on disk. Changes
+                    apply to new content added after this setting changes.
+                  </p>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Ingest policy"
+                  className="inline-flex rounded-md border border-border-subtle"
+                >
+                  {(['Always', 'Manual'] as const).map((option) => {
+                    const isActive = ingestPolicy === option
+                    // Not disabled while saving: a disabled button drops keyboard focus to <body>.
+                    const isSaving = updateIngestPolicyMutation.isPending
                     return (
-                      <div className="flex flex-col gap-1.5">
-                        <span className="text-text-primary">{record.displayName}</span>
-                        {(pill || warnings.length > 0) && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {pill}
-                            {warnings.map((w, i) => (
-                              <span
-                                key={i}
-                                className="inline-flex items-center gap-1.5 self-start text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded px-2 py-0.5"
-                              >
-                                <span aria-hidden="true">⚠</span>
-                                {w.kind === 'zero_chunks' && (
-                                  <span>
-                                    Embedded 0 chunks — this file has no text content. AI Assistant
-                                    cannot reference it.
-                                  </span>
-                                )}
-                                {w.kind === 'partial_stall' && (
-                                  <span>
-                                    Only {w.chunksEmbedded.toLocaleString()} of est.{' '}
-                                    {w.chunksExpected.toLocaleString()} chunks embedded — ingestion
-                                    may have stalled.
-                                  </span>
-                                )}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  },
-                },
-                {
-                  accessor: 'size',
-                  title: renderSortHeader('Size', 'size', sort, setSort),
-                  className: 'whitespace-nowrap',
-                  render(record) {
-                    if (record.bucket === 'admin_docs' || record.size === null) {
-                      return <span className="text-text-muted">—</span>
-                    }
-                    return <span className="text-text-secondary">{formatBytes(record.size)}</span>
-                  },
-                },
-                {
-                  accessor: 'uploadedAt',
-                  title: renderSortHeader('Uploaded', 'uploadedAt', sort, setSort),
-                  className: 'whitespace-nowrap',
-                  render(record) {
-                    if (record.bucket === 'admin_docs' || !record.uploadedAt) {
-                      return <span className="text-text-muted">—</span>
-                    }
-                    const d = new Date(record.uploadedAt)
-                    return (
-                      <span className="text-text-secondary" title={d.toISOString()}>
-                        {d.toLocaleDateString()}
-                      </span>
-                    )
-                  },
-                },
-                {
-                  accessor: 'collection',
-                  title: 'Collection',
-                  className: 'whitespace-nowrap',
-                  noTruncate: true,
-                  render(record) {
-                    if (record.bucket === 'admin_docs' || record.isCollectionHeader) {
-                      return <span className="text-text-muted">—</span>
-                    }
-                    const isSaving =
-                      updateCollectionMutation.isPending &&
-                      updateCollectionMutation.variables?.source === record.source
-                    return (
-                      <CollectionCombobox
-                        value={record.collection ?? ''}
-                        onChange={(val) =>
-                          updateCollectionMutation.mutate({
-                            source: record.source,
-                            collection: val,
-                          })
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        aria-disabled={isSaving || undefined}
+                        onClick={() =>
+                          !isActive && !isSaving && updateIngestPolicyMutation.mutate(option)
                         }
-                        options={comboboxOptions}
-                        disabled={isSaving}
-                        className="w-40"
-                      />
+                        // Rounded ends instead of overflow-hidden on the group, which would clip
+                        // the focus ring.
+                        className={`px-4 py-2 text-sm font-medium transition-[color,background-color] first:rounded-l-[5px] last:rounded-r-[5px] focus-visible:relative focus-visible:z-10 focus-visible:focus-ring ${
+                          isActive
+                            ? 'bg-accent text-on-accent'
+                            : 'bg-surface-primary text-text-secondary hover:bg-surface-2'
+                        } ${isSaving ? 'cursor-wait' : 'cursor-pointer'}`}
+                      >
+                        {option}
+                      </button>
                     )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="my-8">
+              <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
+                <StyledSectionHeader title="Processing Queue" className="!mb-0" />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <StyledButton
+                    variant="danger"
+                    size="md"
+                    icon="IconTrash"
+                    onClick={() => cleanupFailedMutation.mutate()}
+                    loading={cleanupFailedMutation.isPending}
+                    disabled={cleanupFailedMutation.isPending || qdrantOffline}
+                  >
+                    Clean Up Failed
+                  </StyledButton>
+                  <StyledButton
+                    variant="danger"
+                    size="md"
+                    icon="IconPlayerStop"
+                    onClick={handleConfirmCancelAll}
+                    loading={cancelAllMutation.isPending}
+                    disabled={cancelAllMutation.isPending}
+                    title="Stop and clear every embedding job regardless of state, including stuck or in-progress ones. Deletes the uploaded source files for those jobs."
+                  >
+                    Cancel All Jobs
+                  </StyledButton>
+                </div>
+              </div>
+              <ActiveEmbedJobs withHeader={false} />
+            </div>
+
+            <div className="my-12">
+              <div className="flex items-center justify-between mb-6 gap-2 flex-wrap">
+                <StyledSectionHeader title="Stored Knowledge Base Files" className="!mb-0" />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="flex items-center gap-2 text-sm text-text-secondary">
+                    Search in:
+                    <select
+                      value={collectionFilter}
+                      onChange={(e) => setCollectionFilter(e.target.value)}
+                      className="rounded border border-line-strong bg-surface-primary px-3 py-2 text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
+                    >
+                      <option value="All">All</option>
+                      {knownCollections.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                      <option value={UNCATEGORIZED_COLLECTION_KEY}>Uncategorized</option>
+                    </select>
+                  </label>
+                  <StyledButton
+                    variant="secondary"
+                    size="md"
+                    icon="IconSettings"
+                    onClick={() => setManageCollectionsOpen(true)}
+                  >
+                    Manage Collections
+                  </StyledButton>
+                  <StyledButton
+                    variant="danger"
+                    size="md"
+                    icon="IconAlertTriangle"
+                    onClick={() => {
+                      setResetTyped('')
+                      setBulkMode('reset')
+                    }}
+                    disabled={isUploading || qdrantOffline || bulkBusy}
+                    loading={resetMutation.isPending}
+                    title="Drop the entire embeddings collection and re-embed everything from scratch. Permanently removes vectors for files no longer on disk. Destructive: requires typing RESET to confirm."
+                  >
+                    Reset & Rebuild
+                  </StyledButton>
+                  <StyledButton
+                    variant="secondary"
+                    size="md"
+                    icon="IconRefreshAlert"
+                    onClick={() => setBulkMode('reembed')}
+                    disabled={isUploading || qdrantOffline || bulkBusy || storedFiles.length === 0}
+                    loading={reembedMutation.isPending}
+                    title="Re-embed every file on disk, replacing existing vectors file-by-file. Vectors for files no longer on disk are preserved. Use this if the chunker or embedding model has changed."
+                  >
+                    Re-embed All
+                  </StyledButton>
+                  <StyledButton
+                    variant="secondary"
+                    size="md"
+                    icon="IconRefresh"
+                    onClick={handleConfirmSync}
+                    disabled={syncMutation.isPending || isUploading || qdrantOffline || bulkBusy}
+                    loading={syncMutation.isPending || isUploading}
+                    title="Scan storage for new files and queue any that haven't been embedded yet. Safe to run anytime; won't touch already-embedded content."
+                  >
+                    Sync Storage
+                  </StyledButton>
+                </div>
+              </div>
+              {warningsUnavailable && (
+                <div className="mb-4 inline-flex items-center gap-2 text-xs text-warning-fg bg-warning-bg border border-warning-border rounded px-3 py-2">
+                  <span aria-hidden="true">⚠</span>
+                  <span>File warnings unavailable — couldn't read storage state. Retrying…</span>
+                </div>
+              )}
+              <StyledTable<KbFileGroup>
+                className="font-semibold"
+                rowLines={true}
+                columns={[
+                  {
+                    accessor: 'source',
+                    title: renderSortHeader('File Name', 'name', sort, setSort),
+                    render(record) {
+                      if (record.isCollectionHeader) {
+                        const key = record.collection ?? UNCATEGORIZED_COLLECTION_KEY
+                        const expanded = expandedCollections.has(key)
+                        return (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1.5 rounded-sm font-semibold text-text-primary hover:text-accent-ink transition-[color] focus-visible:focus-ring"
+                            onClick={() => toggleCollectionExpanded(key)}
+                            aria-expanded={expanded}
+                          >
+                            {expanded ? (
+                              <IconChevronDown
+                                size={16}
+                                className="text-text-muted"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <IconChevronRight
+                                size={16}
+                                className="text-text-muted"
+                                aria-hidden="true"
+                              />
+                            )}
+                            {record.displayName}
+                          </button>
+                        )
+                      }
+                      const warnings = fileWarnings[record.source] ?? []
+                      const pill = renderStatePill(record)
+                      return (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-text-primary">{record.displayName}</span>
+                          {(pill || warnings.length > 0) && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {pill}
+                              {warnings.map((w, i) => (
+                                <span
+                                  key={i}
+                                  className="inline-flex items-center gap-1.5 self-start text-xs text-warning-fg bg-warning-bg border border-warning-border rounded px-2 py-0.5"
+                                >
+                                  <span aria-hidden="true">⚠</span>
+                                  {w.kind === 'zero_chunks' && (
+                                    <span>
+                                      Embedded 0 chunks — this file has no text content. AI
+                                      Assistant cannot reference it.
+                                    </span>
+                                  )}
+                                  {w.kind === 'partial_stall' && (
+                                    <span>
+                                      Only {w.chunksEmbedded.toLocaleString()} of est.{' '}
+                                      {w.chunksExpected.toLocaleString()} chunks embedded —
+                                      ingestion may have stalled.
+                                    </span>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    },
                   },
-                },
-                {
-                  accessor: 'active',
-                  title: 'Active',
-                  render(record) {
-                    if (record.bucket === 'admin_docs') {
-                      return <span className="text-text-muted">—</span>
-                    }
-                    if (record.isCollectionHeader) {
+                  {
+                    accessor: 'size',
+                    title: renderSortHeader('Size', 'size', sort, setSort),
+                    className: 'whitespace-nowrap',
+                    render(record) {
+                      if (record.bucket === 'admin_docs' || record.size === null) {
+                        return <span className="text-text-muted">—</span>
+                      }
+                      return <span className="text-text-secondary">{formatBytes(record.size)}</span>
+                    },
+                  },
+                  {
+                    accessor: 'uploadedAt',
+                    title: renderSortHeader('Uploaded', 'uploadedAt', sort, setSort),
+                    className: 'whitespace-nowrap',
+                    render(record) {
+                      if (record.bucket === 'admin_docs' || !record.uploadedAt) {
+                        return <span className="text-text-muted">—</span>
+                      }
+                      const d = new Date(record.uploadedAt)
+                      return (
+                        <span className="text-text-secondary" title={d.toISOString()}>
+                          {d.toLocaleDateString()}
+                        </span>
+                      )
+                    },
+                  },
+                  {
+                    accessor: 'collection',
+                    title: 'Collection',
+                    className: 'whitespace-nowrap',
+                    noTruncate: true,
+                    render(record) {
+                      if (record.bucket === 'admin_docs' || record.isCollectionHeader) {
+                        return <span className="text-text-muted">—</span>
+                      }
                       const isSaving =
-                        toggleCollectionActiveMutation.isPending &&
-                        toggleCollectionActiveMutation.variables?.collection === record.collection
+                        updateCollectionMutation.isPending &&
+                        updateCollectionMutation.variables?.source === record.source
+                      return (
+                        <CollectionCombobox
+                          value={record.collection ?? ''}
+                          onChange={(val) =>
+                            updateCollectionMutation.mutate({
+                              source: record.source,
+                              collection: val,
+                            })
+                          }
+                          options={comboboxOptions}
+                          disabled={isSaving}
+                          ariaLabel={`Collection: ${record.displayName}`}
+                          className="w-40"
+                        />
+                      )
+                    },
+                  },
+                  {
+                    accessor: 'active',
+                    title: 'Active',
+                    render(record) {
+                      if (record.bucket === 'admin_docs') {
+                        return <span className="text-text-muted">—</span>
+                      }
+                      if (record.isCollectionHeader) {
+                        const isSaving =
+                          toggleCollectionActiveMutation.isPending &&
+                          toggleCollectionActiveMutation.variables?.collection === record.collection
+                        return (
+                          <Switch
+                            ariaLabel={`Active: all files in ${record.collection ?? 'Uncategorized'}`}
+                            checked={record.collectionActiveState === 'all-active'}
+                            indeterminate={record.collectionActiveState === 'mixed'}
+                            onChange={(val) =>
+                              toggleCollectionActiveMutation.mutate({
+                                collection: record.collection,
+                                active: val,
+                              })
+                            }
+                            busy={isSaving}
+                          />
+                        )
+                      }
+                      const isSaving =
+                        toggleActiveMutation.isPending &&
+                        toggleActiveMutation.variables?.source === record.source
                       return (
                         <Switch
-                          ariaLabel={`Active: all files in ${record.collection ?? 'Uncategorized'}`}
-                          checked={record.collectionActiveState === 'all-active'}
-                          indeterminate={record.collectionActiveState === 'mixed'}
+                          ariaLabel={`Active: ${record.displayName}`}
+                          checked={record.active}
                           onChange={(val) =>
-                            toggleCollectionActiveMutation.mutate({
-                              collection: record.collection,
-                              active: val,
-                            })
+                            toggleActiveMutation.mutate({ source: record.source, active: val })
                           }
                           busy={isSaving}
                         />
                       )
-                    }
-                    const isSaving =
-                      toggleActiveMutation.isPending &&
-                      toggleActiveMutation.variables?.source === record.source
-                    return (
-                      <Switch
-                        ariaLabel={`Active: ${record.displayName}`}
-                        checked={record.active}
-                        onChange={(val) =>
-                          toggleActiveMutation.mutate({ source: record.source, active: val })
-                        }
-                        busy={isSaving}
-                      />
-                    )
+                    },
                   },
-                },
-                {
-                  accessor: 'source',
-                  title: '',
-                  render(record) {
-                    if (record.bucket === 'admin_docs') {
-                      return (
-                        <div className="flex justify-end">
-                          <span className="text-sm text-text-muted italic">Managed by Nomad</span>
-                        </div>
-                      )
-                    }
-                    if (record.isCollectionHeader) {
-                      return null
-                    }
+                  {
+                    accessor: 'source',
+                    title: '',
+                    render(record) {
+                      if (record.bucket === 'admin_docs') {
+                        return (
+                          <div className="flex justify-end">
+                            <span className="text-sm text-text-muted italic">Managed by Nomad</span>
+                          </div>
+                        )
+                      }
+                      if (record.isCollectionHeader) {
+                        return null
+                      }
 
-                    const isConfirming = confirmDeleteSource === record.source
-                    const isDeleting =
-                      deleteMutation.isPending && confirmDeleteSource === record.source
-                    if (isConfirming) {
+                      const isConfirming = confirmDeleteSource === record.source
+                      const isDeleting =
+                        deleteMutation.isPending && confirmDeleteSource === record.source
+                      if (isConfirming) {
+                        return (
+                          <div className="flex items-center gap-2 justify-end">
+                            <span className="text-sm text-text-secondary">
+                              Remove from knowledge base?
+                            </span>
+                            <StyledButton
+                              variant="danger"
+                              size="sm"
+                              onClick={() => deleteMutation.mutate(record.source)}
+                              disabled={isDeleting}
+                            >
+                              {isDeleting ? 'Deleting…' : 'Confirm'}
+                            </StyledButton>
+                            <StyledButton
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirmDeleteSource(null)}
+                              disabled={isDeleting}
+                            >
+                              Cancel
+                            </StyledButton>
+                          </div>
+                        )
+                      }
+
+                      const warnings = fileWarnings[record.source] ?? []
+                      const action = pickRowAction(record, warnings.length > 0)
+                      const actionPendingForThisRow =
+                        embedMutation.isPending && embedMutation.variables?.source === record.source
+
+                      const canView =
+                        record.isUserUpload &&
+                        isViewableExtension(record.displayName) &&
+                        record.size !== null
+                      const canDownload = record.isUserUpload && record.size !== null
+
                       return (
-                        <div className="flex items-center gap-2 justify-end">
-                          <span className="text-sm text-text-secondary">
-                            Remove from knowledge base?
-                          </span>
+                        <div className="flex justify-end items-center gap-2">
+                          {action && (
+                            <StyledButton
+                              variant={action.variant}
+                              size="sm"
+                              icon={action.icon}
+                              onClick={() => {
+                                if (action.kind === 'reembed') {
+                                  setConfirmReembed({
+                                    source: record.source,
+                                    displayName: record.displayName,
+                                  })
+                                } else {
+                                  embedMutation.mutate({
+                                    source: record.source,
+                                    force: action.force,
+                                  })
+                                }
+                              }}
+                              disabled={
+                                qdrantOffline || deleteMutation.isPending || embedMutation.isPending
+                              }
+                              loading={actionPendingForThisRow}
+                            >
+                              {action.label}
+                            </StyledButton>
+                          )}
+                          {canView && (
+                            <StyledButton
+                              variant="ghost"
+                              size="sm"
+                              icon="IconEye"
+                              onClick={() => setViewerSource(record.source)}
+                            >
+                              View
+                            </StyledButton>
+                          )}
+                          {canDownload && (
+                            <StyledButton
+                              variant="ghost"
+                              size="sm"
+                              icon="IconDownload"
+                              onClick={() => {
+                                window.location.href = `/api/rag/files/download?source=${encodeURIComponent(record.source)}`
+                              }}
+                            >
+                              Download
+                            </StyledButton>
+                          )}
                           <StyledButton
                             variant="danger"
                             size="sm"
-                            onClick={() => deleteMutation.mutate(record.source)}
-                            disabled={isDeleting}
+                            icon="IconTrash"
+                            onClick={() => setConfirmDeleteSource(record.source)}
+                            disabled={deleteMutation.isPending || embedMutation.isPending}
+                            loading={
+                              deleteMutation.isPending && confirmDeleteSource === record.source
+                            }
                           >
-                            {isDeleting ? 'Deleting…' : 'Confirm'}
-                          </StyledButton>
-                          <StyledButton
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setConfirmDeleteSource(null)}
-                            disabled={isDeleting}
-                          >
-                            Cancel
+                            Delete
                           </StyledButton>
                         </div>
                       )
-                    }
-
-                    const warnings = fileWarnings[record.source] ?? []
-                    const action = pickRowAction(record, warnings.length > 0)
-                    const actionPendingForThisRow =
-                      embedMutation.isPending && embedMutation.variables?.source === record.source
-
-                    const canView =
-                      record.isUserUpload &&
-                      isViewableExtension(record.displayName) &&
-                      record.size !== null
-                    const canDownload = record.isUserUpload && record.size !== null
-
-                    return (
-                      <div className="flex justify-end items-center gap-2">
-                        {action && (
-                          <StyledButton
-                            variant={action.variant}
-                            size="sm"
-                            icon={action.icon}
-                            onClick={() => {
-                              if (action.kind === 'reembed') {
-                                setConfirmReembed({
-                                  source: record.source,
-                                  displayName: record.displayName,
-                                })
-                              } else {
-                                embedMutation.mutate({ source: record.source, force: action.force })
-                              }
-                            }}
-                            disabled={
-                              qdrantOffline || deleteMutation.isPending || embedMutation.isPending
-                            }
-                            loading={actionPendingForThisRow}
-                          >
-                            {action.label}
-                          </StyledButton>
-                        )}
-                        {canView && (
-                          <StyledButton
-                            variant="ghost"
-                            size="sm"
-                            icon="IconEye"
-                            onClick={() => setViewerSource(record.source)}
-                          >
-                            View
-                          </StyledButton>
-                        )}
-                        {canDownload && (
-                          <StyledButton
-                            variant="ghost"
-                            size="sm"
-                            icon="IconDownload"
-                            onClick={() => {
-                              window.location.href = `/api/rag/files/download?source=${encodeURIComponent(record.source)}`
-                            }}
-                          >
-                            Download
-                          </StyledButton>
-                        )}
-                        <StyledButton
-                          variant="danger"
-                          size="sm"
-                          icon="IconTrash"
-                          onClick={() => setConfirmDeleteSource(record.source)}
-                          disabled={deleteMutation.isPending || embedMutation.isPending}
-                          loading={
-                            deleteMutation.isPending && confirmDeleteSource === record.source
-                          }
-                        >
-                          Delete
-                        </StyledButton>
-                      </div>
-                    )
+                    },
                   },
-                },
-              ]}
-              data={groupAndSortKbFiles(
-                collectionFilter === 'All'
-                  ? storedFiles
-                  : storedFiles.filter((f) =>
-                      collectionFilter === UNCATEGORIZED_COLLECTION_KEY
-                        ? f.collection === null
-                        : f.collection === collectionFilter
-                    ),
-                sort,
-                expandedCollections
-              )}
-              loading={isLoadingFiles}
-            />
+                ]}
+                data={groupAndSortKbFiles(
+                  collectionFilter === 'All'
+                    ? storedFiles
+                    : storedFiles.filter((f) =>
+                        collectionFilter === UNCATEGORIZED_COLLECTION_KEY
+                          ? f.collection === null
+                          : f.collection === collectionFilter
+                      ),
+                  sort,
+                  expandedCollections
+                )}
+                loading={isLoadingFiles}
+              />
+            </div>
           </div>
-        </div>
+        </DialogPanel>
       </div>
 
       {bulkMode === 'reembed' && (
@@ -1177,7 +1179,7 @@ export default function KnowledgeBaseModal({
                 <em> Reset &amp; Rebuild </em>if you want a fully clean slate).
               </p>
             </div>
-            <div className="rounded border border-amber-300 bg-amber-50 dark:bg-amber-950 dark:border-amber-800 p-3 text-amber-900 dark:text-amber-200">
+            <div className="rounded border border-warning-border bg-warning-bg p-3 text-warning-fg">
               <p className="font-semibold mb-1">Heads up</p>
               <ul className="list-disc pl-5 space-y-1">
                 <li>
@@ -1243,7 +1245,7 @@ export default function KnowledgeBaseModal({
                 </li>
               </ul>
             </div>
-            <div className="rounded border border-red-300 bg-red-50 dark:bg-red-950 dark:border-red-800 p-3 text-red-900 dark:text-red-200">
+            <div className="rounded border border-danger-border bg-danger-bg p-3 text-danger-fg">
               <p className="font-semibold mb-1">This action is destructive and cannot be undone</p>
               <ul className="list-disc pl-5 space-y-1">
                 <li>
@@ -1271,10 +1273,10 @@ export default function KnowledgeBaseModal({
                 onChange={(e) => setResetTyped(e.target.value)}
                 placeholder="RESET"
                 autoFocus
-                className="w-full rounded border border-border-subtle bg-surface-primary px-3 py-2 text-text-primary focus:outline-none focus:ring-2 focus:ring-red-500"
+                className="w-full rounded border border-line-strong bg-surface-primary px-3 py-2 text-text-primary focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring"
               />
               {resetTyped.length > 0 && resetTyped !== 'RESET' && (
-                <p className="text-xs text-red-600 mt-1">
+                <p className="text-xs text-danger-fg mt-1">
                   Type RESET exactly (uppercase, no spaces) to enable the confirm button.
                 </p>
               )}
@@ -1300,7 +1302,7 @@ export default function KnowledgeBaseModal({
               <strong>{confirmReembed.displayName}</strong> and queue a fresh embedding job. The
               file on disk is not touched.
             </p>
-            <div className="rounded border border-amber-300 bg-amber-50 dark:bg-amber-950 dark:border-amber-800 p-3 text-amber-900 dark:text-amber-200">
+            <div className="rounded border border-warning-border bg-warning-bg p-3 text-warning-fg">
               <p className="font-semibold mb-1">Heads up</p>
               <ul className="list-disc pl-5 space-y-1">
                 <li>
@@ -1327,7 +1329,7 @@ export default function KnowledgeBaseModal({
       {manageCollectionsOpen && (
         <CollectionsManager onClose={() => setManageCollectionsOpen(false)} />
       )}
-    </div>
+    </Dialog>
   )
 }
 
@@ -1359,7 +1361,7 @@ function FileViewerModal({ source, onClose }: { source: string; onClose: () => v
       <div className="text-sm">
         {isLoading && <div className="text-text-secondary">Loading…</div>}
         {showError && (
-          <div className="text-amber-700 dark:text-amber-300">
+          <div className="text-warning-fg">
             Couldn't load file. It may have been moved or its type isn't viewable.
           </div>
         )}

@@ -18,6 +18,19 @@ import type {
   MapExtractPreflight,
 } from '../../types/maps'
 
+/**
+ * The pressed state of a quick pick: true when every one of its countries is selected, 'mixed'
+ * when only some are, false when none are or the pick has no countries.
+ */
+export function pickPressed<T>(
+  countries: readonly T[],
+  selected: ReadonlySet<T>
+): boolean | 'mixed' {
+  const count = countries.filter((c) => selected.has(c)).length
+  if (count === 0) return false
+  return count === countries.length ? true : 'mixed'
+}
+
 export type CountryPickerModalProps = Omit<
   StyledModalProps,
   | 'onConfirm'
@@ -250,14 +263,14 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
             </p>
             <div className="flex flex-wrap gap-2">
               {groups.map((group) => {
-                const allIn =
-                  group.countries.length > 0 &&
-                  group.countries.every((c) => selected.has(c))
+                const pressed = pickPressed(group.countries, selected)
+                const allIn = pressed === true
                 return (
                   <button
                     key={group.id}
                     type="button"
                     onClick={() => toggleGroup(group)}
+                    aria-pressed={pressed}
                     // 44px tall on a phone, 32px from sm up.
                     className={classNames(
                       'inline-flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium border transition-[color,background-color,border-color] cursor-pointer focus-visible:focus-ring sm:min-h-8',
@@ -301,15 +314,19 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
                       <li key={country.code}>
                         <button
                           type="button"
+                          role="checkbox"
+                          aria-checked={isSelected}
                           onClick={() => toggleCountry(country.code)}
+                          // The ring sits inside the row: the scroll box would clip it outside.
                           className={classNames(
-                            'w-full flex items-center gap-3 px-4 py-2 text-left text-sm transition-colors cursor-pointer',
+                            'w-full flex items-center gap-3 px-4 py-2 text-left text-sm transition-[color,background-color] cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
                             isSelected
                               ? 'bg-desert-green/10 hover:bg-desert-green/15'
                               : 'hover:bg-surface-primary'
                           )}
                         >
                           <span
+                            aria-hidden="true"
                             className={classNames(
                               'w-4 h-4 rounded border flex items-center justify-center shrink-0',
                               isSelected
@@ -346,13 +363,17 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
           )}
         </div>
 
-        {selectedCountries.length > 0 && (
-          <div>
-            <p className="text-xs uppercase tracking-wide text-text-muted mb-2">
-              {selectedCountries.length} selected
-            </p>
-            {/* The 4px padding, taken back by the negative margin, keeps the chips' focus rings
-                inside the scroll box; max-h-26 is the old 96px of chips plus that padding. */}
+        {/* Always rendered, so the count is a live region that announces each change; with
+            nothing selected it is visually hidden and out of the layout. */}
+        <div className={selectedCountries.length === 0 ? 'sr-only' : undefined}>
+          <p role="status" className="text-xs uppercase tracking-wide text-text-muted mb-2">
+            {selectedCountries.length > 0
+              ? `${selectedCountries.length} selected`
+              : 'No countries selected'}
+          </p>
+          {/* The 4px padding, taken back by the negative margin, keeps the chips' focus rings
+              inside the scroll box; max-h-26 is the old 96px of chips plus that padding. */}
+          {selectedCountries.length > 0 && (
             <div className="-m-1 flex flex-wrap gap-2 max-h-26 overflow-y-auto p-1">
               {/* The whole chip removes the country: the 12px cross alone was too small to hit. */}
               {selectedCountries.map((country) => (
@@ -368,8 +389,8 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         <div>
           <label
@@ -386,7 +407,7 @@ const CountryPickerModal: React.FC<CountryPickerModalProps> = ({
             step={1}
             value={maxzoom}
             onChange={(e) => setMaxzoom(parseInt(e.target.value, 10))}
-            className="w-full accent-desert-green"
+            className="w-full accent-accent-ink"
             disabled={downloading}
           />
           <div className="flex justify-between text-xs text-text-muted mt-1 font-mono">

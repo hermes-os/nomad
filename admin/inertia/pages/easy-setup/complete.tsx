@@ -15,6 +15,7 @@ export default function EasySetupWizardComplete() {
   return (
     <AppLayout>
       <Head title="Easy Setup Wizard Complete" />
+      <h1 className="sr-only">Easy Setup Complete</h1>
       {!isOnline && (
         <Alert
           title="No Internet Connection"
@@ -27,10 +28,19 @@ export default function EasySetupWizardComplete() {
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="bg-surface-primary rounded-md shadow-md p-6">
           <StyledSectionHeader title="App Installation Activity" className=" mb-4" />
-          <InstallActivityFeed
-            activity={installActivity}
-            className="!shadow-none border-desert-stone-light border"
-          />
+          {/* The feed holds only what arrived since this page loaded, so after a reload it starts
+              empty while installs carry on in the background. */}
+          {installActivity.length > 0 ? (
+            <InstallActivityFeed
+              activity={installActivity}
+              className="!shadow-none border-line border"
+            />
+          ) : (
+            <p className="text-sm text-ink-3">
+              No new install steps since this page loaded. Installs started earlier keep running in
+              the background.
+            </p>
+          )}
           <ActiveDownloads withHeader />
           <Alert
             title="Running in the Background"

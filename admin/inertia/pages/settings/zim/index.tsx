@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react'
+import { Head, Link, router } from '@inertiajs/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import StyledTable from '~/components/StyledTable'
@@ -66,14 +66,21 @@ export default function ZimPage() {
     }
   }
 
+  /** The header's aria-sort: only the column the rows are sorted by has a direction. */
+  function sortState(key: SortKey): 'ascending' | 'descending' | 'none' {
+    if (sortKey !== key) return 'none'
+    return sortDirection === 'asc' ? 'ascending' : 'descending'
+  }
+
   function renderSortHeader(label: string, key: SortKey) {
     const active = sortKey === key
     const Icon = !active ? IconArrowsSort : sortDirection === 'asc' ? IconArrowUp : IconArrowDown
+    // 44px tall on a touch screen; the negative margin keeps the header row's height.
     return (
       <button
         type="button"
         onClick={() => toggleSort(key)}
-        className="flex min-h-6 cursor-pointer items-center gap-1 rounded-sm font-semibold text-text-primary hover:text-accent-ink focus-visible:focus-ring"
+        className="flex min-h-6 cursor-pointer items-center gap-1 rounded-sm font-semibold text-text-primary hover:text-accent-ink focus-visible:focus-ring pointer-coarse:-my-2.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
       >
         {label}
         <Icon className="size-4" aria-hidden="true" />
@@ -201,10 +208,23 @@ export default function ZimPage() {
             rowLines={true}
             loading={isLoading}
             compact
+            noDataText={
+              <>
+                No content yet.{' '}
+                <Link
+                  href="/settings/zim/remote-explorer"
+                  className="rounded-sm text-link underline focus-visible:focus-ring"
+                >
+                  Browse Content Explorer
+                </Link>{' '}
+                to download books, or upload a ZIM file.
+              </>
+            }
             columns={[
               {
                 accessor: 'title',
                 title: renderSortHeader('Title', 'name'),
+                sort: sortState('name'),
                 render: (record) => (
                   <span className="font-medium">
                     {record.title || record.name}
@@ -223,6 +243,7 @@ export default function ZimPage() {
               {
                 accessor: 'size_bytes',
                 title: renderSortHeader('Size', 'size'),
+                sort: sortState('size'),
                 render: (record) => (
                   <span className="text-text-secondary tabular-nums">
                     {record.size_bytes ? formatBytes(record.size_bytes, 1) : '—'}

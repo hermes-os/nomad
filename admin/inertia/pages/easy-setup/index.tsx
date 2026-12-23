@@ -830,7 +830,7 @@ export default function EasySetupWizard(props: {
                                     setRemoteOllamaEnabled(e.target.checked)
                                     setRemoteOllamaUrlError(null)
                                   }}
-                                  className="w-4 h-4 accent-desert-green"
+                                  className="w-4 h-4 accent-accent-ink"
                                 />
                                 <span className="text-sm font-medium text-ink-2">Use remote Ollama instance</span>
                               </label>
@@ -1181,19 +1181,25 @@ export default function EasySetupWizard(props: {
             doesn't ask again (RFC #883 Phase 3 task 13). Persisted to
             rag.defaultIngestPolicy on wizard submit. */}
         <div className="mt-8 pt-6 border-t border-border-subtle">
-          <h4 className="text-lg font-semibold text-text-primary mb-1">
+          <h4 id="ingest-policy-heading" className="text-lg font-semibold text-text-primary mb-1">
             Auto-index new content for {aiAssistantName}?
           </h4>
           <p className="text-sm text-text-muted mb-4">
             When you add new ZIMs, documents, or curated content, should {aiAssistantName} index them automatically so it can search them while answering your questions?
           </p>
-          <div className="inline-flex rounded-md border border-border-default overflow-hidden" role="group">
+          {/* No overflow-hidden: it would clip the buttons' focus rings, so each end button
+              rounds its own corners. */}
+          <div
+            className="inline-flex rounded-md border border-line-strong"
+            role="group"
+            aria-labelledby="ingest-policy-heading"
+          >
             <button
               type="button"
               aria-pressed={ingestPolicy === 'Always'}
               onClick={() => setIngestPolicy('Always')}
               className={classNames(
-                'px-5 py-2 text-sm font-medium transition-colors',
+                'rounded-l-[5px] px-5 py-2 text-sm font-medium transition-[color,background-color] focus-visible:focus-ring',
                 ingestPolicy === 'Always'
                   ? 'bg-desert-green text-white'
                   : 'bg-surface-primary text-text-secondary hover:bg-surface-secondary'
@@ -1206,7 +1212,7 @@ export default function EasySetupWizard(props: {
               aria-pressed={ingestPolicy === 'Manual'}
               onClick={() => setIngestPolicy('Manual')}
               className={classNames(
-                'px-5 py-2 text-sm font-medium transition-colors border-l border-border-default',
+                'rounded-r-[5px] px-5 py-2 text-sm font-medium transition-[color,background-color] border-l border-line-strong focus-visible:focus-ring',
                 ingestPolicy === 'Manual'
                   ? 'bg-desert-green text-white'
                   : 'bg-surface-primary text-text-secondary hover:bg-surface-secondary'

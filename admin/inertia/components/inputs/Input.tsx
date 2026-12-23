@@ -29,6 +29,8 @@ const Input: React.FC<InputProps> = ({
   ...props
 }) => {
   const helpId = helpText ? `${name}-help` : undefined;
+  // A caller's own description (an error, a preview) is added to the help text, not put in its place.
+  const describedBy = [helpId, props["aria-describedby"]].filter(Boolean).join(" ") || undefined;
 
   return (
     <div className={classNames(className)}>
@@ -54,7 +56,6 @@ const Input: React.FC<InputProps> = ({
             name={name}
             placeholder={props.placeholder || label}
             aria-label={label ? undefined : props.placeholder}
-            aria-describedby={helpId}
             aria-invalid={error || undefined}
             aria-required={required || undefined}
             required={required}
@@ -65,6 +66,7 @@ const Input: React.FC<InputProps> = ({
               error ? "!border-danger-fg focus:outline-danger-fg !bg-danger-bg" : ""
             )}
             {...props}
+            aria-describedby={describedBy}
           />
         </div>
       </div>

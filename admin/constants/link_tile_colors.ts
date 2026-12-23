@@ -28,12 +28,15 @@ export const LINK_TILE_COLORS = [
     marker: 'text-desert-green',
   },
   {
+    // desert-olive is the success fill, which in the dark theme is the accent fill that Green
+    // uses, so the two tiles and swatches matched, and its text form matched Green's icon.
+    // tile-olive differs in both themes (tokens.css), in the swatch, tint, edge and icon.
     id: 'olive',
-    swatch: 'bg-desert-olive',
+    swatch: 'bg-tile-olive',
     label: 'Olive',
-    border: 'border-desert-olive/70',
-    bg: 'bg-desert-olive/10',
-    marker: 'text-desert-olive',
+    border: 'border-tile-olive/70',
+    bg: 'bg-tile-olive/10',
+    marker: 'text-tile-olive',
   },
   {
     id: 'orange',

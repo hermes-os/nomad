@@ -3,36 +3,36 @@ import { computeJobHealth, type JobHealthStatus } from '../../app/utils/kb_job_h
 export { computeJobHealth, type JobHealthStatus } from '../../app/utils/kb_job_health.js'
 
 /**
- * Visual presentation for each health status — pill color, dot color, and the
- * short label rendered alongside the dot. Kept in one place so backend health
- * decisions (`computeJobHealth`) and frontend rendering stay in sync.
+ * Visual presentation for each health status: the dot colour (a role token, so it has a light
+ * and a dark value) and the short label rendered alongside the dot. Kept in one place so
+ * backend health decisions (`computeJobHealth`) and frontend rendering stay in sync.
  */
 export const JOB_HEALTH_DISPLAY: Record<
   JobHealthStatus,
   { dot: string; label: string; ariaLabel: string }
 > = {
   waiting: {
-    dot: 'bg-gray-400 dark:bg-gray-500',
+    dot: 'bg-ink-3',
     label: 'Waiting',
     ariaLabel: 'Job is queued and waiting to start',
   },
   healthy: {
-    dot: 'bg-green-500',
+    dot: 'bg-success-fg',
     label: 'Active',
     ariaLabel: 'Job is embedding at a normal rate',
   },
   slow: {
-    dot: 'bg-yellow-500',
+    dot: 'bg-warning-fg',
     label: 'Slow',
     ariaLabel: 'Job has not made progress for at least 2 minutes',
   },
   stalled: {
-    dot: 'bg-red-500',
+    dot: 'bg-danger-fg',
     label: 'Stalled',
     ariaLabel: 'Job has not made progress for at least 5 minutes',
   },
   failed: {
-    dot: 'bg-red-700',
+    dot: 'bg-danger-solid',
     label: 'Failed',
     ariaLabel: 'Job failed',
   },

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { basicSetup } from 'codemirror'
@@ -15,10 +17,24 @@ interface MarkdownEditorProps {
   ariaLabel?: string
 }
 
-/** One Dark, with its gutter numbers lifted from 3.9:1 to 5.3:1 or more against its background.
- * Listed first so it takes precedence over One Dark's own gutter colour. */
+/** One Dark's two text colours that read under 4.5:1, lifted to at least 4.7:1 on its editor
+ * background (#282c34) and on its active line (#2c313a): the grey of comments, link text and
+ * meta marks (#7d8799, 3.6:1), and the coral of headings and names (#e06c75, 4.1:1). */
+const DARK_TEXT_COLORS = { comment: '#959eae', coral: '#e57d86' }
+
+const darkHighlightOverrides = HighlightStyle.define([
+  { tag: [tags.meta, tags.comment, tags.link], color: DARK_TEXT_COLORS.comment },
+  {
+    tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName, tags.heading],
+    color: DARK_TEXT_COLORS.coral,
+  },
+])
+
+/** One Dark, with its gutter numbers lifted from 3.9:1 to 5.3:1 or more against its background
+ * and the colours above. Listed first so they take precedence over One Dark's own. */
 const darkTheme = [
   EditorView.theme({ '.cm-gutters': { color: '#9da5b4' } }, { dark: true }),
+  syntaxHighlighting(darkHighlightOverrides),
   oneDark,
 ]
 

@@ -199,6 +199,7 @@ export default function ChatInterface({
                       {chatSuggestions.map((suggestion, index) => (
                         <button
                           key={index}
+                          type="button"
                           onClick={() => {
                             setInput(suggestion)
                             // Focus the textarea after setting input
@@ -206,7 +207,7 @@ export default function ChatInterface({
                               textareaRef.current?.focus()
                             }, 0)
                           }}
-                          className="px-4 py-2 bg-surface-secondary hover:bg-surface-secondary rounded-lg text-sm text-text-primary transition-colors"
+                          className="px-4 py-2 bg-surface-2 hover:bg-accent-soft rounded-lg text-sm text-ink transition-[color,background-color] focus-visible:focus-ring"
                         >
                           {suggestion}
                         </button>
@@ -306,7 +307,7 @@ export default function ChatInterface({
                 visionCapability === 'unsupported'
               }
               className={classNames(
-                'p-3 rounded-lg transition-colors flex-shrink-0',
+                'p-3 rounded-lg transition-[color,background-color] flex-shrink-0 focus-visible:focus-ring',
                 isLoading ||
                   images.length >= MAX_VISION_IMAGES ||
                   visionCapability === 'unsupported'
@@ -333,6 +334,7 @@ export default function ChatInterface({
               value={input}
               onChange={handleInput}
               onKeyDown={handleKeyDown}
+              aria-label={`Message to ${aiAssistantName}`}
               placeholder={`Type your message to ${aiAssistantName}... (Shift+Enter for new line)`}
               className="w-full resize-none rounded-lg border border-line-strong px-4 py-3 pr-12 focus:outline-2 focus:-outline-offset-2 focus:outline-focus-ring read-only:bg-surface-secondary read-only:text-text-muted"
               rows={1}

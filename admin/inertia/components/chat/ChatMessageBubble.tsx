@@ -14,7 +14,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
     <div
       className={classNames(
         'max-w-[70%] rounded-lg px-4 py-3',
-        message.role === 'user' ? 'bg-desert-green text-white' : 'bg-surface-secondary text-text-primary'
+        message.role === 'user' ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink'
       )}
     >
       {message.images && message.images.length > 0 && (
@@ -24,30 +24,30 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
               key={image.id}
               src={image.previewUrl}
               alt={image.name}
-              className="max-h-64 w-full rounded-md bg-surface-primary/20 object-contain"
+              className="max-h-64 w-full rounded-md bg-surface/20 object-contain"
             />
           ))}
         </div>
       )}
       {message.isThinking && message.thinking && (
-        <div className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
-          <div className="mb-1 flex items-center gap-1.5 font-medium text-amber-700">
+        <div className="mb-3 rounded border border-warning-border bg-warning-bg px-3 py-2 text-xs">
+          <div className="mb-1 flex items-center gap-1.5 font-medium text-warning-fg">
             <span>Reasoning</span>
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse inline-block" />
+            <span className="h-1.5 w-1.5 rounded-full bg-warning-solid animate-pulse inline-block" />
           </div>
-          <div className="prose prose-xs max-w-none text-amber-900/80 max-h-32 overflow-y-auto">
+          <div className="prose prose-xs max-w-none text-ink-2 max-h-32 overflow-y-auto">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.thinking}</ReactMarkdown>
           </div>
         </div>
       )}
       {!message.isThinking && message.thinking && (
-        <details className="mb-3 rounded border border-border-subtle bg-surface-secondary text-xs">
-          <summary className="cursor-pointer px-3 py-2 font-medium text-text-muted hover:text-text-primary select-none">
+        <details className="mb-3 rounded border border-line bg-surface-2 text-xs">
+          <summary className="cursor-pointer rounded px-3 py-2 font-medium text-ink-3 hover:text-ink select-none focus-visible:focus-ring">
             {message.thinkingDuration !== undefined
               ? `Thought for ${message.thinkingDuration}s`
               : 'Reasoning'}
           </summary>
-          <div className="px-3 pb-3 prose prose-xs max-w-none text-text-secondary max-h-48 overflow-y-auto border-t border-border-subtle pt-2">
+          <div className="px-3 pb-3 prose prose-xs max-w-none text-ink-2 max-h-48 overflow-y-auto border-t border-line pt-2">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.thinking}</ReactMarkdown>
           </div>
         </details>
@@ -67,7 +67,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
                 if (isInline) {
                   return (
                     <code
-                      className="bg-gray-800 text-gray-100 px-2 py-0.5 rounded font-mono text-sm"
+                      className="bg-code-surface text-code-ink px-2 py-0.5 rounded font-mono text-sm"
                       {...props}
                     >
                       {children}
@@ -76,7 +76,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
                 }
                 return (
                   <code
-                    className="block bg-gray-800 text-gray-100 p-3 rounded-lg overflow-x-auto font-mono text-sm my-2"
+                    className="block bg-code-surface text-code-ink p-3 rounded-lg overflow-x-auto font-mono text-sm my-2"
                     {...props}
                   >
                     {children}
@@ -91,7 +91,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
               h2: ({ children }) => <h2 className="text-lg font-bold mb-2">{children}</h2>,
               h3: ({ children }) => <h3 className="text-base font-bold mb-2">{children}</h3>,
               blockquote: ({ children }) => (
-                <blockquote className="border-l-4 border-border-default pl-4 italic my-2">
+                <blockquote className="border-l-4 border-line-strong pl-4 italic my-2">
                   {children}
                 </blockquote>
               ),
@@ -100,7 +100,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-desert-green underline hover:text-desert-green/80"
+                  className="rounded-sm text-link underline hover:text-ink focus-visible:focus-ring"
                 >
                   {children}
                 </a>
@@ -118,7 +118,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
       </div>
       {message.role === 'assistant' && message.truncated && !message.isStreaming && (
         <div
-          className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 text-xs text-text-secondary"
+          className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs text-ink-2"
           role="status"
         >
           <span>This answer hit the length limit and was cut off.</span>
@@ -126,7 +126,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
             <button
               type="button"
               onClick={onContinue}
-              className="rounded border border-border-default px-2 py-0.5 font-medium text-desert-green hover:bg-surface-primary focus:outline-none focus:ring-2 focus:ring-desert-green"
+              className="rounded border border-line-strong px-2 py-0.5 font-medium text-accent-ink hover:bg-surface transition-[color,background-color] focus-visible:focus-ring"
             >
               Continue
             </button>
@@ -134,13 +134,13 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
         </div>
       )}
       {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
-        <div className="mt-3 border-t border-border-subtle pt-2 text-xs text-text-primary">
+        <div className="mt-3 border-t border-line pt-2 text-xs text-ink">
           <div className="mb-1 font-medium">Sources</div>
           <ul className="space-y-0.5">
             {message.sources.map((src, idx) => (
               <li key={idx}>
                 {src.title}
-                {src.date && <span className="text-text-secondary"> ({src.date})</span>}
+                {src.date && <span className="text-ink-2"> ({src.date})</span>}
               </li>
             ))}
           </ul>
@@ -149,7 +149,7 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
       <div
         className={classNames(
           'text-xs mt-2',
-          message.role === 'user' ? 'text-white/70' : 'text-text-muted'
+          message.role === 'user' ? 'text-on-accent/80' : 'text-ink-3'
         )}
       >
         {message.timestamp.toLocaleTimeString([], {

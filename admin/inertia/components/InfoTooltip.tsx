@@ -76,9 +76,11 @@ export default function InfoTooltip({
         setIsVisible(false)
       }}
     >
+      {/* A 24px target (p-1 around the 16px icon) that takes the room of 20px: the negative
+          margin keeps it where it sat beside a label or a switch. */}
       <button
         type="button"
-        className="rounded-full text-ink-2 hover:text-accent-ink transition-[color,background-color] p-0.5 focus-visible:focus-ring"
+        className="rounded-full text-ink-2 hover:text-accent-ink transition-[color,background-color] p-1 -m-0.5 focus-visible:focus-ring"
         onFocus={() => setIsVisible(true)}
         onBlur={() => {
           if (!isHovered.current) setIsVisible(false)

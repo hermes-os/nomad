@@ -69,14 +69,14 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <Link
             href="/drug-reference"
-            className="inline-flex items-center gap-1 text-sm text-desert-green hover:underline"
+            className="inline-flex items-center gap-1 rounded-sm text-sm text-accent-ink hover:underline focus-visible:focus-ring"
           >
             <IconArrowLeft size={16} />
             Drug Reference
           </Link>
           <Link
             href={`/drug-reference/interactions?ids=${label.id}`}
-            className="text-xs px-2.5 py-1 rounded border border-desert-green text-desert-green hover:bg-desert-green hover:text-white transition-colors"
+            className="text-xs px-2.5 py-1 rounded border border-accent text-accent-ink hover:bg-accent hover:text-on-accent transition-[color,background-color] focus-visible:focus-ring"
           >
             Add to interaction comparison
           </Link>
@@ -90,19 +90,19 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
             </h1>
             {/* OTC / Rx badge */}
             {isRx && (
-              <span className="inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold bg-desert-orange/10 text-desert-orange-dark border border-desert-orange/30">
+              <span className="inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold bg-warning-bg text-warning-fg border border-warning-border">
                 Rx
               </span>
             )}
             {isOtc && (
-              <span className="inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold bg-desert-olive/10 text-desert-olive-dark border border-desert-olive/30">
+              <span className="inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold bg-success-bg text-success-fg border border-success-border">
                 OTC
               </span>
             )}
           </div>
 
           {label.brand_name && label.generic_name && (
-            <p className="text-base text-text-secondary italic">{label.generic_name}</p>
+            <p className="text-base text-ink-2 italic">{label.generic_name}</p>
           )}
 
           <dl className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
@@ -137,10 +137,10 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
 
         {/* Boxed Warning — red callout, most serious, always first */}
         {label.boxed_warning && (
-          <section className="mb-6 border-2 border-red-600 rounded-lg p-4 bg-red-50">
+          <section className="mb-6 border-2 border-danger-solid rounded-lg p-4 bg-danger-bg">
             <div className="flex items-center gap-2 mb-2">
-              <IconAlertTriangle size={20} className="text-red-600 flex-shrink-0" />
-              <h2 className="text-base font-bold text-red-700 uppercase tracking-wide">
+              <IconAlertTriangle size={20} className="text-danger-fg flex-shrink-0" />
+              <h2 className="text-base font-bold text-danger-fg uppercase tracking-wide">
                 Boxed Warning
               </h2>
             </div>
@@ -161,10 +161,10 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
             match comes from indication wording and can be loose; the warnings and
             dose above are the label's words, these are ours. */}
         {situations.length > 0 && (
-          <section className="mb-6 rounded-2xl border border-desert-stone-lighter/60 bg-desert-sand/40 p-4">
+          <section className="mb-6 rounded-2xl border border-line bg-surface-2 p-4">
             <div className="mb-2 flex items-center gap-2">
-              <IconFirstAidKit size={18} className="flex-shrink-0 text-desert-olive-dark" />
-              <h2 className="text-sm font-bold uppercase tracking-wide text-desert-green-darker">
+              <IconFirstAidKit size={18} className="flex-shrink-0 text-success-fg" />
+              <h2 className="text-sm font-bold uppercase tracking-wide text-ink">
                 Commonly used for
               </h2>
             </div>
@@ -173,7 +173,7 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
                 <Link
                   key={s.slug}
                   href={`/drug-reference?situation=${encodeURIComponent(s.slug)}`}
-                  className="rounded-full border border-desert-olive/40 bg-surface-primary px-3 py-1 text-sm text-desert-olive-dark transition-colors hover:border-desert-olive hover:bg-desert-olive hover:text-white"
+                  className="rounded-full border border-success-solid/40 bg-surface px-3 py-1 text-sm text-success-fg transition-[color,background-color,border-color] hover:border-success-solid hover:bg-success-solid hover:text-on-accent focus-visible:focus-ring"
                 >
                   {s.label}
                 </Link>
@@ -183,7 +183,7 @@ export default function DrugReferenceShow({ label, situations = [] }: PageProps)
         )}
 
         {/* ── Footer citation ───────────────────────────────────────────────── */}
-        <footer className="mt-8 pt-4 border-t border-border-subtle text-xs text-text-secondary space-y-1">
+        <footer className="mt-8 pt-4 border-t border-line-2 text-xs text-ink-2 space-y-1">
           <p>
             <strong>Source:</strong> U.S. Food &amp; Drug Administration drug labeling, via{' '}
             <strong>openFDA</strong> — public domain (CC0 1.0). Nomad is not affiliated with or
@@ -216,10 +216,10 @@ function LabelSection({
 }) {
   return (
     <section className="mb-6">
-      <h2 className="text-base font-bold mb-2 border-b border-border-subtle pb-1">{title}</h2>
+      <h2 className="text-base font-bold text-ink mb-2 border-b border-line pb-1">{title}</h2>
       <LabelBlocks text={body} />
       {footnote && (
-        <p className="mt-2 text-xs text-text-secondary italic">{footnote}</p>
+        <p className="mt-2 text-xs text-ink-2 italic">{footnote}</p>
       )}
     </section>
   )

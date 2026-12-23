@@ -77,6 +77,61 @@ const ICON_OPTIONS = [
   { value: 'IconHome', label: 'Home' },
 ]
 
+/** The longest Display Name the create accepts (customAppValidator's friendly_name). */
+export const FRIENDLY_NAME_MAX_LENGTH = 100
+
+/**
+ * What the live preflight sends, or null while the form holds nothing to check. A new app's name
+ * is checked too (taken by another app, or a container left over from an earlier one); an edit
+ * keeps its service name, so it sends none.
+ */
+export function preflightRequest(form: {
+  isEdit: boolean
+  excludeService?: string
+  friendlyName: string
+  image: string
+  ports: PortMapping[]
+  volumes: VolumeMapping[]
+}) {
+  const ports = form.ports.map((p) => parseInt(p.host, 10)).filter((p) => !isNaN(p))
+  const volumes = form.volumes.filter((v) => v.host_path && v.container_path)
+  // A name over the create's limit is the validator's to refuse, not the preflight's: sent, it
+  // would make every check answer 422.
+  const name = form.friendlyName.trim()
+  const friendlyName =
+    form.isEdit || !name || name.length > FRIENDLY_NAME_MAX_LENGTH ? undefined : name
+  const image = form.image.trim() || undefined
+  if (!ports.length && !volumes.length && !image && !friendlyName) return null
+  return {
+    friendly_name: friendlyName,
+    image,
+    ports: ports.length ? ports : undefined,
+    volumes: volumes.length ? volumes : undefined,
+    exclude_service: form.excludeService,
+  }
+}
+
+/** One part of the form: a fieldset named by its visible legend, with an optional action beside it. */
+function FormSection({
+  legend,
+  action,
+  children,
+}: {
+  legend: string
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    // A fieldset is min-content wide by default, which would push a phone-width row out of the dialog.
+    <fieldset className="min-w-0">
+      {/* Floated, the legend leaves the border and sits in the header row beside the action. */}
+      <legend className="float-left text-base/8 font-medium text-ink">{legend}</legend>
+      {action && <div className="flex justify-end">{action}</div>}
+      <div className="clear-left space-y-2 pt-1">{children}</div>
+    </fieldset>
+  )
+}
+
 export default function CustomAppModal({
   open,
   onClose,
@@ -130,16 +185,21 @@ export default function CustomAppModal({
     })
   }, [open, isEdit, initial])
 
-  // Live preflight: whenever ports, volumes or the image change, debounce a check for port
-  // conflicts, resource/guard warnings and hard blocks so the user gets feedback before submitting.
+  // Live preflight: whenever the name, ports, volumes or the image change, debounce a check for
+  // port conflicts, resource/guard warnings and hard blocks so the user gets feedback before
+  // submitting.
   useEffect(() => {
     if (!open) return
-    const validPorts = ports
-      .map((p) => parseInt(p.host, 10))
-      .filter((p) => !isNaN(p))
-    const validVolumes = volumes.filter((v) => v.host_path && v.container_path)
+    const request = preflightRequest({
+      isEdit,
+      excludeService: isEdit && initial ? initial.service_name : undefined,
+      friendlyName,
+      image,
+      ports,
+      volumes,
+    })
 
-    if (validPorts.length === 0 && validVolumes.length === 0 && !image.trim()) {
+    if (!request) {
       setPortConflicts([])
       setResourceWarnings([])
       setBlocked([])
@@ -149,12 +209,7 @@ export default function CustomAppModal({
 
     setCheckingPreflight(true)
     const handle = setTimeout(async () => {
-      const res = await api.preflightCustomApp({
-        image: image.trim() || undefined,
-        ports: validPorts.length ? validPorts : undefined,
-        volumes: validVolumes.length ? validVolumes : undefined,
-        exclude_service: isEdit && initial ? initial.service_name : undefined,
-      })
+      const res = await api.preflightCustomApp(request)
       if (res) {
         setPortConflicts(res.portConflicts ?? [])
         setResourceWarnings(res.resourceWarnings ?? [])
@@ -164,7 +219,7 @@ export default function CustomAppModal({
     }, 400)
 
     return () => clearTimeout(handle)
-  }, [open, ports, volumes, image])
+  }, [open, friendlyName, ports, volumes, image])
 
   function resetForm() {
     setFriendlyName('')
@@ -317,6 +372,7 @@ export default function CustomAppModal({
             placeholder="My App"
             value={friendlyName}
             onChange={(e) => setFriendlyName(e.target.value)}
+            maxLength={FRIENDLY_NAME_MAX_LENGTH}
             required
           />
         </div>
@@ -342,171 +398,172 @@ export default function CustomAppModal({
               className="flex-1 min-w-0"
             />
             <div
-              className="flex-shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-md border border-border-default bg-surface-secondary"
+              className="flex-shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-md border border-line bg-surface-2"
               title="Icon preview"
             >
-              <DynamicIcon icon={icon as DynamicIconName} className="h-6 w-6 text-desert-green" />
+              <DynamicIcon icon={icon as DynamicIconName} className="h-6 w-6 text-accent-ink" />
             </div>
           </div>
         </div>
 
-        {/* Port Mappings */}
-        <div>
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-medium">Port Mappings</label>
-            <StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addPort}>Add Port</StyledButton>
-          </div>
+        <FormSection
+          legend="Port mappings"
+          action={<StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addPort}>Add Port</StyledButton>}
+        >
           {ports.length === 0 && (
             <p className="text-xs text-ink-3">No port mappings — the app won't be accessible from a browser.</p>
           )}
-          <div className="space-y-2">
-            {ports.map((p, idx) => (
-              <div key={idx} className="flex items-center gap-2 w-full">
-                <Input
-                  name={`containerPort${idx}`}
-                  label=''
-                  type="number"
-                  // Short placeholders fit a phone-width row; the aria-label keeps the full name.
-                  placeholder="Container"
-                  aria-label="Container port"
-                  value={p.container}
-                  onChange={(e) => updatePort(idx, 'container', e.target.value)}
-                  className='w-full'
-                />
-                <span className="text-xs">→</span>
-                <Input
-                  name={`hostPort${idx}`}
-                  label=''
-                  type="number"
-                  placeholder="Host (8600+)"
-                  aria-label="Host port"
-                  value={p.host}
-                  onChange={(e) => updatePort(idx, 'host', e.target.value)}
-                  className='w-full'
-                />
-                <button
-                  type="button"
-                  onClick={() => removePort(idx)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
-                  aria-label={`Remove port mapping ${idx + 1}`}
-                >
-                  <IconTrash className="w-5 h-5" />
-                </button>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs mt-2">Host ports should be in the 8600+ range. Custom apps get ports starting at {suggestedPort ?? 8600}.</p>
+          {ports.map((p, idx) => (
+            <div key={idx} className="flex items-center gap-2 w-full">
+              <Input
+                name={`containerPort${idx}`}
+                label=''
+                type="number"
+                // Short placeholders fit a phone-width row; the aria-label names the field and its row.
+                placeholder="Container"
+                aria-label={`Port mapping ${idx + 1}, container port`}
+                value={p.container}
+                onChange={(e) => updatePort(idx, 'container', e.target.value)}
+                className='w-full'
+              />
+              <span className="text-xs" aria-hidden="true">→</span>
+              <Input
+                name={`hostPort${idx}`}
+                label=''
+                type="number"
+                placeholder="Host (8600+)"
+                aria-label={`Port mapping ${idx + 1}, host port`}
+                value={p.host}
+                onChange={(e) => updatePort(idx, 'host', e.target.value)}
+                className='w-full'
+              />
+              <button
+                type="button"
+                onClick={() => removePort(idx)}
+                className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
+                aria-label={`Remove port mapping ${idx + 1}`}
+              >
+                <IconTrash className="w-5 h-5" />
+              </button>
+            </div>
+          ))}
+          <p className="text-xs">Host ports should be in the 8600+ range. Custom apps get ports starting at {suggestedPort ?? 8600}.</p>
           {checkingPreflight && (
-            <p className="text-xs mt-1 text-text-muted">Checking port availability…</p>
+            <p className="text-xs text-ink-3">Checking port availability…</p>
           )}
-        </div>
+        </FormSection>
 
-        {/* Volume Mappings */}
-        <div>
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-medium">Volume Mounts</label>
-            <StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addVolume}>Add Volume</StyledButton>
-          </div>
+        <FormSection
+          legend="Volume mounts"
+          action={<StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addVolume}>Add Volume</StyledButton>}
+        >
           {volumes.length === 0 && (
             <p className="text-xs text-ink-3">No volumes — data won't persist across restarts.</p>
           )}
-          <div className="space-y-2">
-            {volumes.map((v, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <Input
-                  name={`hostPath${idx}`}
-                  label=''
-                  type="text"
-                  placeholder="Host path (absolute)"
-                  value={v.host_path}
-                  onChange={(e) => updateVolume(idx, 'host_path', e.target.value)}
-                  className='w-full'
-                />
-                <span className="text-xs">:</span>
-                <Input
-                  name={`containerPath${idx}`}
-                  label=''
-                  type="text"
-                  placeholder="Container path"
-                  value={v.container_path}
-                  onChange={(e) => updateVolume(idx, 'container_path', e.target.value)}
-                  className='w-full'
-                />
-                <button
-                  type="button"
-                  onClick={() => removeVolume(idx)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
-                  aria-label={`Remove volume mount ${idx + 1}`}
-                >
-                  <IconTrash className="w-5 h-5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+          {volumes.map((v, idx) => (
+            <div key={idx} className="flex items-center gap-2">
+              <Input
+                name={`hostPath${idx}`}
+                label=''
+                type="text"
+                placeholder="Host path (absolute)"
+                aria-label={`Volume mount ${idx + 1}, host path`}
+                value={v.host_path}
+                onChange={(e) => updateVolume(idx, 'host_path', e.target.value)}
+                className='w-full'
+              />
+              <span className="text-xs" aria-hidden="true">:</span>
+              <Input
+                name={`containerPath${idx}`}
+                label=''
+                type="text"
+                placeholder="Container path"
+                aria-label={`Volume mount ${idx + 1}, container path`}
+                value={v.container_path}
+                onChange={(e) => updateVolume(idx, 'container_path', e.target.value)}
+                className='w-full'
+              />
+              <button
+                type="button"
+                onClick={() => removeVolume(idx)}
+                className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
+                aria-label={`Remove volume mount ${idx + 1}`}
+              >
+                <IconTrash className="w-5 h-5" />
+              </button>
+            </div>
+          ))}
+        </FormSection>
 
-        {/* Environment Variables */}
-        <div>
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-medium">Environment Variables</label>
-            <StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addEnv}>Add Variable</StyledButton>
-          </div>
-          <div className="space-y-2">
-            {envVars.map((e, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <Input
-                  name={`envVar${idx}`}
-                  label=''
-                  placeholder="KEY=value"
-                  value={e.value}
-                  onChange={(ev) => updateEnv(idx, ev.target.value)}
-                  className='w-full font-mono'
-                />
-                <button
-                  type="button"
-                  onClick={() => removeEnv(idx)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
-                  aria-label={`Remove environment variable ${idx + 1}`}
-                >
-                  <IconTrash className="w-5 h-5" />
-                </button>
-              </div>
-            ))}
-            {envVars.length === 0 && (
-              <p className="text-xs text-ink-3">No environment variables provided.</p>
-            )}
-          </div>
-        </div>
+        <FormSection
+          legend="Environment variables"
+          action={<StyledButton size="sm" variant="ghost" icon="IconPlus" onClick={addEnv}>Add Variable</StyledButton>}
+        >
+          {envVars.map((e, idx) => (
+            <div key={idx} className="flex items-center gap-2">
+              <Input
+                name={`envVar${idx}`}
+                label=''
+                placeholder="KEY=value"
+                aria-label={`Environment variable ${idx + 1}`}
+                value={e.value}
+                onChange={(ev) => updateEnv(idx, ev.target.value)}
+                className='w-full font-mono'
+              />
+              <button
+                type="button"
+                onClick={() => removeEnv(idx)}
+                className="flex size-9 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-danger-fg transition-[color,background-color] cursor-pointer focus-visible:focus-ring"
+                aria-label={`Remove environment variable ${idx + 1}`}
+              >
+                <IconTrash className="w-5 h-5" />
+              </button>
+            </div>
+          ))}
+          {envVars.length === 0 && (
+            <p className="text-xs text-ink-3">No environment variables provided.</p>
+          )}
+        </FormSection>
 
-        {/* Advanced: resource limits */}
-        <div>
-          <label className="text-sm font-medium">Resource Limits (optional)</label>
-          <div className="grid grid-cols-1 gap-4 mt-1 sm:grid-cols-2">
+        <FormSection legend="Resource limits (optional)">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               name='memoryMb'
-              label=''
+              label='Memory (MB)'
+              labelClassName='text-sm/6'
               type="number"
-              placeholder="Memory (MB) — default 1024"
+              // The server's limits (customAppValidator): 64 MB at least.
+              min={64}
+              placeholder="Default 1024"
+              aria-describedby="resourceLimits-help"
               value={memoryMb}
               onChange={(e) => setMemoryMb(e.target.value)}
               className='w-full'
             />
             <Input
               name='cpus'
-              label=''
+              label='CPUs'
+              labelClassName='text-sm/6'
               type="number"
-              placeholder="CPUs — default 1"
+              // The server takes 0.1 to 64; fractions such as 0.5 are valid limits.
+              min={0.1}
+              max={64}
+              step="any"
+              placeholder="Default 1"
+              aria-describedby="resourceLimits-help"
               value={cpus}
               onChange={(e) => setCpus(e.target.value)}
               className='w-full'
             />
           </div>
-          <p className="text-xs mt-1 text-ink-3">Caps prevent a runaway container from starving the host. Leave blank to use the defaults (1024 MB / 1 CPU).</p>
-        </div>
+          <p id="resourceLimits-help" className="text-xs text-ink-3">Caps prevent a runaway container from starving the host. Leave blank to use the defaults (1024 MB / 1 CPU).</p>
+        </FormSection>
 
         {/* Hard blocks — must be resolved before installing */}
+        {/* Entries name containers and paths that can be one long word: break them anywhere
+            rather than overflow a phone-width dialog. */}
         {hasBlocks && (
-          <div className="space-y-2">
+          <div className="space-y-2 [overflow-wrap:anywhere]">
             {blocked.map((b, i) => (
               <Alert key={i} type="error" title="Not allowed" message={b} />
             ))}
@@ -515,7 +572,7 @@ export default function CustomAppModal({
 
         {/* Warnings */}
         {hasWarnings && (
-          <div className="space-y-2">
+          <div className="space-y-2 [overflow-wrap:anywhere]">
             {portConflicts.map((c) => (
               <Alert
                 key={c.port}
@@ -532,9 +589,9 @@ export default function CustomAppModal({
                 type="checkbox"
                 checked={forceInstall}
                 onChange={(e) => setForceInstall(e.target.checked)}
-                className="accent-desert-orange h-4 w-4 rounded"
+                className="size-4 shrink-0 accent-accent-ink focus-visible:focus-ring"
               />
-              <span className="text-text-muted text-xs">I understand — install anyway</span>
+              <span className="text-ink-3 text-xs">I understand — install anyway</span>
             </label>
           </div>
         )}

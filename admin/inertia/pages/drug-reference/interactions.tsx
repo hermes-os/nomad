@@ -23,7 +23,7 @@ const DEBOUNCE_MS = 350
  * Each selected drug renders as one InteractionColumn with removable header.
  *
  * This is NOT a pairwise checker — it surfaces each drug's own FDA-labeled
- * drug_interactions text side-by-side. A prominent amber disclaimer makes
+ * drug_interactions text side-by-side. A prominent warning-toned disclaimer makes
  * this clear at all times.
  */
 export default function DrugReferenceInteractions({ ingestStatus, rowCount }: PageProps) {
@@ -128,7 +128,7 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
         {/* Back nav */}
         <Link
           href="/drug-reference"
-          className="inline-flex items-center gap-1 text-sm text-desert-green hover:underline mb-4"
+          className="inline-flex items-center gap-1 rounded-sm text-sm text-accent-ink hover:underline focus-visible:focus-ring mb-4"
         >
           <IconArrowLeft size={16} />
           Drug Reference
@@ -141,10 +141,10 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
           </p>
         </div>
 
-        {/* ── Prominent amber disclaimer — always visible ──────────────────── */}
-        <div className="flex gap-3 items-start bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 mb-6">
-          <IconAlertTriangle size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-amber-900 leading-relaxed">
+        {/* ── Prominent warning disclaimer — always visible ──────────────────── */}
+        <div className="flex gap-3 items-start bg-warning-bg border border-warning-border rounded-lg px-4 py-3 mb-6">
+          <IconAlertTriangle size={20} className="text-warning-fg flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-ink leading-relaxed">
             <strong>This shows each drug's own FDA-labeled interaction warnings, individually.</strong>{' '}
             It is <strong>not</strong> a cross-drug interaction checker and is{' '}
             <strong>not</strong> a substitute for professional medical review. Absence of text
@@ -154,8 +154,8 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
 
         {isEmpty ? (
           // ── Empty state (no data ingested) ─────────────────────────────────
-          <div className="border-2 border-dashed border-border-default rounded-lg p-8 text-center">
-            <p className="text-lg font-semibold mb-2">No FDA drug data yet</p>
+          <div className="border-2 border-dashed border-line-strong rounded-lg p-8 text-center">
+            <p className="text-lg font-semibold mb-2 text-ink">No FDA drug data yet</p>
             <p className="mb-6 text-ink-2">
               Download the openFDA drug-label dataset to enable offline search and comparison.
             </p>
@@ -173,11 +173,11 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
         ) : (
           <>
             {/* ── Drug picker ───────────────────────────────────────────────── */}
-            <div className="mb-6 border border-border-subtle rounded-lg p-4 bg-surface-secondary">
+            <div className="mb-6 border border-line-2 rounded-lg p-4 bg-surface-2">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-semibold text-text-primary">Select drugs to compare</h2>
+                <h2 className="text-sm font-semibold text-ink">Select drugs to compare</h2>
                 {atMax && (
-                  <span className="text-xs text-amber-700 bg-amber-100 border border-amber-200 rounded px-2 py-0.5">
+                  <span className="text-xs text-warning-fg bg-warning-bg border border-warning-border rounded px-2 py-0.5">
                     Maximum {MAX_COMPARE} drugs reached
                   </span>
                 )}
@@ -189,14 +189,15 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
                   {entries.map((entry) => (
                     <span
                       key={entry.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-desert-green text-white"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-accent text-on-accent has-[button:focus-visible]:focus-ring"
                     >
                       {entry.brand_name ?? entry.generic_name ?? `ID ${entry.id}`}
                       <button
                         type="button"
                         onClick={() => removeId(entry.id)}
                         aria-label={`Remove ${entry.brand_name ?? entry.generic_name}`}
-                        className="hover:opacity-70 transition-opacity leading-none"
+                        // The negative margin widens the touch target to 24px without growing the chip.
+                        className="-m-1.5 rounded-full p-1.5 leading-none outline-none transition-opacity hover:opacity-70"
                       >
                         ×
                       </button>
@@ -208,14 +209,14 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
                     .map((id) => (
                       <span
                         key={id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-surface-elevated text-text-secondary animate-pulse"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-surface-3 text-ink-2 animate-pulse has-[button:focus-visible]:focus-ring"
                       >
                         #{id}
                         <button
                           type="button"
                           onClick={() => removeId(id)}
                           aria-label={`Remove drug ${id}`}
-                          className="hover:opacity-70 transition-opacity leading-none"
+                          className="-m-1.5 rounded-full p-1.5 leading-none outline-none transition-opacity hover:opacity-70"
                         >
                           ×
                         </button>
@@ -230,22 +231,23 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
                 value={query}
                 onChange={handleQueryChange}
                 placeholder="Search for a drug to add…"
+                aria-label="Search for a drug to add"
                 disabled={atMax}
-                className="w-full border border-border-default rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-desert-green disabled:bg-surface-secondary disabled:text-text-muted"
+                className="w-full rounded border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus-visible:focus-ring disabled:bg-disabled-bg disabled:text-disabled-ink"
               />
 
               {/* Picker results */}
               {pickerLoading && (
-                <div className="mt-2 text-xs text-text-secondary">Searching…</div>
+                <div className="mt-2 text-xs text-ink-2">Searching…</div>
               )}
               {pickerError && (
-                <div className="mt-2 text-xs text-red-600">{pickerError}</div>
+                <div role="alert" className="mt-2 text-xs text-danger-fg">{pickerError}</div>
               )}
               {pickerSearched && pickerResults.length === 0 && !pickerLoading && (
-                <div className="mt-2 text-xs text-text-secondary">No results for "{query}"</div>
+                <div className="mt-2 text-xs text-ink-2">No results for "{query}"</div>
               )}
               {pickerResults.length > 0 && !atMax && (
-                <div className="mt-2 border border-border-subtle rounded-lg overflow-hidden divide-y divide-border-subtle max-h-64 overflow-y-auto bg-surface-primary">
+                <div className="mt-2 border border-line-2 rounded-lg overflow-hidden divide-y divide-line-2 max-h-64 overflow-y-auto bg-surface">
                   {pickerResults.map((r) => (
                     <PickerRow
                       key={r.id}
@@ -260,11 +262,11 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
 
             {/* ── Comparison columns ────────────────────────────────────────── */}
             {selectedIds.length === 0 ? (
-              <div className="text-center py-12 text-text-muted border-2 border-dashed border-border-subtle rounded-lg">
+              <div className="text-center py-12 text-ink-3 border-2 border-dashed border-line-2 rounded-lg">
                 <p className="text-sm">Select drugs above to compare their labeled interaction warnings.</p>
               </div>
             ) : loadingEntries ? (
-              <div className="text-center py-12 text-text-muted">
+              <div className="text-center py-12 text-ink-3">
                 <p className="text-sm">Loading…</p>
               </div>
             ) : (
@@ -287,7 +289,7 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
         )}
 
         {/* ── Source citation (CC0, no-endorsement) ───────────────────────── */}
-        <footer className="mt-8 pt-4 border-t border-border-subtle text-xs text-text-secondary">
+        <footer className="mt-8 pt-4 border-t border-line-2 text-xs text-ink-2">
           <strong>Source:</strong> U.S. Food &amp; Drug Administration drug labeling, via{' '}
           <strong>openFDA</strong> — public domain (CC0 1.0). Nomad is not affiliated with or
           endorsed by the FDA. Label data is provided as-is; do not rely on it for medical
@@ -310,23 +312,23 @@ interface PickerRowProps {
 
 function PickerRow({ result, selected, onAdd }: PickerRowProps) {
   return (
-    <div className="flex items-center justify-between px-3 py-2 hover:bg-surface-secondary">
+    <div className="flex items-center justify-between px-3 py-2 hover:bg-surface-2">
       {/* Reuse the same visual pattern as DrugResultRow but without a Link */}
       <div className="min-w-0 flex-1 mr-3">
-        <span className="text-sm font-medium text-text-primary block truncate">
+        <span className="text-sm font-medium text-ink block truncate">
           {result.brand_name ?? result.generic_name ?? 'Unknown'}
         </span>
         {result.brand_name && result.generic_name && (
-          <span className="text-xs text-text-secondary italic">{result.generic_name}</span>
+          <span className="text-xs text-ink-2 italic">{result.generic_name}</span>
         )}
       </div>
       {selected ? (
-        <span className="text-xs text-desert-green font-semibold flex-shrink-0">Added</span>
+        <span className="text-xs text-accent-ink font-semibold flex-shrink-0">Added</span>
       ) : (
         <button
           type="button"
           onClick={onAdd}
-          className="text-xs px-2.5 py-1 rounded border border-desert-green text-desert-green hover:bg-desert-green hover:text-white transition-colors flex-shrink-0"
+          className="text-xs px-2.5 py-1 rounded border border-accent text-accent-ink hover:bg-accent hover:text-on-accent transition-[color,background-color] focus-visible:focus-ring flex-shrink-0"
         >
           Add
         </button>

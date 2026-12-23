@@ -102,6 +102,8 @@ interface DashboardItem {
 export default function Home(props: {
   system: {
     services: ServiceSlim[]
+    // False when the Docker daemon did not answer.
+    dockerAvailable?: boolean
   }
   // Server-computed: true when the offline FDA drug dataset is installed or
   // installing (curated Medicine tier). Gates the two medical-reference tiles
@@ -227,6 +229,16 @@ export default function Home(props: {
     <AppLayout>
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <h1 className="sr-only">Home</h1>
+
+        {props.system.dockerAvailable === false && (
+          <Alert
+            title="Docker is not responding"
+            message="Nomad cannot reach Docker on this device, so it cannot tell which apps are running. Apps that are running may still open. Check that the Docker service is running, then reload this page."
+            type="warning"
+            variant="standard"
+            className="mb-6 w-full"
+          />
+        )}
 
         {nothingInstalled && (
           <section

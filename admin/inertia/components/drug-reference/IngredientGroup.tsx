@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { IconChevronDown } from '@tabler/icons-react'
 import DrugResultRow from './DrugResultRow'
 import type { DrugSearchResult } from '../../../types/drug_reference'
@@ -27,6 +27,7 @@ export default function IngredientGroup({
   defaultOpen?: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
+  const panelId = useId()
 
   if (group.products.length === 1) {
     return <DrugResultRow result={group.products[0]} />
@@ -40,29 +41,32 @@ export default function IngredientGroup({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-secondary transition-colors"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-2 transition-[color,background-color] focus-visible:focus-ring focus-visible:-outline-offset-2"
       >
         <IconChevronDown
           size={16}
-          className={`flex-shrink-0 text-desert-stone transition-transform ${open ? 'rotate-0' : '-rotate-90'}`}
+          aria-hidden="true"
+          className={`flex-shrink-0 text-ink-3 transition-transform ${open ? 'rotate-0' : '-rotate-90'}`}
         />
-        <span className="font-semibold text-sm text-desert-green-darker truncate">{group.label}</span>
+        <span className="font-semibold text-sm text-ink truncate">{group.label}</span>
         {anyOtc && (
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-desert-olive/10 text-desert-olive-dark border border-desert-olive/30 flex-shrink-0">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success-bg text-success-fg border border-success-border flex-shrink-0">
             OTC
           </span>
         )}
         {anyRx && (
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-desert-orange/10 text-desert-orange-dark border border-desert-orange/30 flex-shrink-0">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning-bg text-warning-fg border border-warning-border flex-shrink-0">
             Rx
           </span>
         )}
-        <span className="ml-auto text-xs text-desert-stone flex-shrink-0">
+        <span className="ml-auto text-xs text-ink-3 flex-shrink-0">
           {group.products.length} products
         </span>
       </button>
       {open && (
-        <div className="divide-y divide-desert-stone-lighter/40 border-t border-desert-stone-lighter/30 bg-desert-sand/10">
+        <div id={panelId} className="divide-y divide-line/40 border-t border-line/30 bg-canvas/10">
           {group.products.map((d) => (
             <DrugResultRow key={d.id} result={d} brandFirst />
           ))}

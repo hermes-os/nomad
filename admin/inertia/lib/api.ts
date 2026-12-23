@@ -5,7 +5,6 @@ import {
   ListZimFilesResponse,
 } from '../../types/zim'
 import { ServiceSlim } from '../../types/services'
-import { FileEntry } from '../../types/files'
 import { AppAutoUpdateStatus, AutoUpdateStatus, CheckLatestVersionResult, ContentAutoUpdateStatus, SystemInformationResponse, SystemUpdateStatus } from '../../types/system'
 import { DownloadJobWithProgress, WikipediaState } from '../../types/downloads'
 import type { Country, CountryCode, CountryGroup, MapExtractPreflight } from '../../types/maps'
@@ -275,14 +274,21 @@ class API {
     })()
   }
 
+  // A refused update answers with the reason, such as an image that cannot be pulled, which
+  // Supply Depot shows instead of the generic toast.
   async updateService(serviceName: string, targetVersion: string) {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.post<{ success: boolean; message: string }>(
         '/system/services/update',
         { service_name: serviceName, target_version: targetVersion }
       )
       return response.data
-    })()
+    } catch (error) {
+      const failure = serverFailure(error)
+      if (failure) return failure
+      reportInternalError(error)
+      return undefined
+    }
   }
 
   async forceReinstallService(service_name: string) {
@@ -843,13 +849,6 @@ class API {
     })()
   }
 
-  async listMapRegionFiles() {
-    return catchInternal(async () => {
-      const response = await this.client.get<{ files: FileEntry[] }>('/maps/regions')
-      return response.data.files
-    })()
-  }
-
   async listMapMarkers() {
     return catchInternal(async () => {
       const response = await this.client.get<MapMarkerResponse[]>('/maps/markers')
@@ -871,9 +870,11 @@ class API {
     })()
   }
 
+  /** True once the pin is deleted; undefined, after the generic toast, when it is not. */
   async deleteMapMarker(id: number) {
     return catchInternal(async () => {
       await this.client.delete(`/maps/markers/${id}`)
+      return true as const
     })()
   }
 
@@ -1174,11 +1175,16 @@ class API {
     })()
   }
 
+  // Not wrapped in catchInternal: the request fails whenever Qdrant is stopped, which the chat and
+  // the Knowledge Base already say in their own words. Resolves to undefined, without a toast.
   async getKnowledgeCollections() {
-    return catchInternal(async () => {
+    try {
       const response = await this.client.get<{ collections: string[] }>('/rag/collections')
       return response.data
-    })()
+    } catch (error) {
+      console.warn('Could not list the knowledge base collections:', error)
+      return undefined
+    }
   }
 
   async updateFileCollection(source: string, collection: string | null) {
@@ -1336,6 +1342,8 @@ class API {
   }
 
   async preflightCustomApp(payload: {
+    /** Checked against existing apps and leftover containers, as the create does. */
+    friendly_name?: string
     image?: string
     ports?: number[]
     volumes?: Array<{ host_path: string; container_path: string; mode?: string }>

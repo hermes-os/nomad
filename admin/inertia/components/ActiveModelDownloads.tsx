@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import useOllamaModelDownloads from '~/hooks/useOllamaModelDownloads'
 import StyledSectionHeader from './StyledSectionHeader'
 import StyledModal from './StyledModal'
+import ProgressBar from './ProgressBar'
 import { IconAlertTriangle, IconLoader2, IconX } from '@tabler/icons-react'
 import api from '~/lib/api'
 import { useModals } from '~/context/ModalContext'
@@ -181,22 +182,15 @@ const ActiveModelDownloads = ({
                                             </span>
                                         </div>
 
-                                        {/* Progress bar */}
-                                        <div className="relative">
-                                            <div className="h-6 bg-surface-2 rounded-lg border border-line-strong overflow-hidden">
-                                                <div
-                                                    className="h-full rounded-lg transition-all duration-1000 ease-out bg-accent"
-                                                    style={{ width: `${download.percent}%` }}
-                                                />
-                                            </div>
-                                            <div
-                                                className={`absolute top-1/2 -translate-y-1/2 font-semibold text-xs tabular-nums ${
-                                                    download.percent > 15 ? 'left-2 text-on-accent' : 'right-2 text-accent-ink'
-                                                }`}
-                                            >
-                                                {Math.round(download.percent)}%
-                                            </div>
-                                        </div>
+                                        <ProgressBar
+                                            value={download.percent}
+                                            label={`Download of ${download.model}`}
+                                            detail={
+                                                hasBytes
+                                                    ? `${formatBytes(download.downloadedBytes!, 1)} of ${formatBytes(download.totalBytes!, 1)}`
+                                                    : undefined
+                                            }
+                                        />
 
                                         {/* Status indicator */}
                                         <div className="flex items-center gap-2">

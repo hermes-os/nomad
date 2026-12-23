@@ -3,7 +3,9 @@ import { createContext, useContext } from "react";
 export interface Notification {
   message: string;
   type: "error" | "success" | "info";
-  duration?: number; // in milliseconds
+  /** Milliseconds the toast stays, paused while the pointer or focus is on the toasts. Defaults
+   * to 5 s, or 10 s for an error; 0 keeps it until dismissed. */
+  duration?: number;
 }
 
 export interface NotificationContextType {

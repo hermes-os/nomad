@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import useEmbedJobs from '~/hooks/useEmbedJobs'
-import HorizontalBarChart from './HorizontalBarChart'
+import ProgressBar from './ProgressBar'
 import StyledSectionHeader from './StyledSectionHeader'
 import {
   JOB_HEALTH_DISPLAY,
@@ -62,17 +62,13 @@ const ActiveEmbedJobs = ({ withHeader = false }: ActiveEmbedJobsProps) => {
                     </span>
                   )}
                 </div>
-                <HorizontalBarChart
-                  items={[
-                    {
-                      label: job.fileName,
-                      value: job.progress,
-                      total: '100%',
-                      used: `${job.progress}%`,
-                      type: job.status,
-                    },
-                  ]}
-                />
+                <div className="mb-2 flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate font-medium text-ink">{job.fileName}</span>
+                  <span className="flex-shrink-0 text-xs px-2 py-0.5 rounded bg-desert-stone-lighter text-desert-stone-dark font-mono">
+                    {job.status}
+                  </span>
+                </div>
+                <ProgressBar value={job.progress} label={`Processing ${job.fileName}`} size="lg" />
               </div>
             )
           })

@@ -148,6 +148,7 @@ export default function CoreAutoUpdateSection() {
           <StyledButton
             variant="primary"
             size="sm"
+            className="pointer-coarse:min-h-11"
             onClick={handleSaveWindow}
             disabled={!enabled}
           >

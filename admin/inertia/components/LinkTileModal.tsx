@@ -122,13 +122,15 @@ export default function LinkTileModal({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             error={urlInvalid}
+            // The error replaces the preview, so the field is described by whichever shows.
+            aria-describedby={urlInvalid ? 'linkUrl-error' : 'linkUrl-preview'}
           />
           {urlInvalid ? (
-            <p className="mt-1.5 text-xs text-danger-fg">
+            <p id="linkUrl-error" className="mt-1.5 text-xs text-danger-fg">
               Enter a valid URL, for example 192.168.1.50:8080 or https://nas.local.
             </p>
           ) : (
-            <p className="mt-1.5 text-xs text-text-muted">
+            <p id="linkUrl-preview" className="mt-1.5 text-xs text-text-muted">
               Opens as:{' '}
               <span className="font-mono break-all text-text-primary">
                 {normalized || 'not set yet'}

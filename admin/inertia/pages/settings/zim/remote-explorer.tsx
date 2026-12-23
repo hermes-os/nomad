@@ -9,7 +9,7 @@ import api from '~/lib/api'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StyledTable from '~/components/StyledTable'
 import SettingsLayout from '~/layouts/SettingsLayout'
-import { Head, router } from '@inertiajs/react'
+import { Head, Link, router } from '@inertiajs/react'
 import { ListRemoteZimFilesResponse, RemoteZimFileEntry } from '../../../../types/zim'
 import { extractFileName, formatBytes } from '~/lib/util'
 import StyledButton from '~/components/StyledButton'
@@ -531,18 +531,21 @@ export default function ZimRemoteExplorer() {
               }}
             />
           )}
-          <div className="mt-8 mb-6 flex items-center justify-between">
-            <StyledSectionHeader title="Curated Content" className="!mb-0" />
-            <StyledButton
-              onClick={() => refreshManifests.mutate()}
-              disabled={refreshManifests.isPending || !isOnline}
-              icon="IconRefresh"
-              variant="secondary"
-              size="sm"
-            >
-              Refresh collections
-            </StyledButton>
-          </div>
+          <StyledSectionHeader
+            title="Curated Content"
+            className="mt-8"
+            actions={
+              <StyledButton
+                onClick={() => refreshManifests.mutate()}
+                disabled={refreshManifests.isPending || !isOnline}
+                icon="IconRefresh"
+                variant="secondary"
+                size="sm"
+              >
+                Refresh collections
+              </StyledButton>
+            }
+          />
 
           {/* Wikipedia Selector */}
           {isLoadingWikipedia ? (
@@ -606,16 +609,20 @@ export default function ZimRemoteExplorer() {
           )}
 
           {/* Kiwix Library / Custom Library Browser */}
-          <div className="mt-12 mb-4 flex items-center justify-between">
-            <StyledSectionHeader title="Browse the Kiwix Library" className="!mb-0" />
-            <StyledButton
-              onClick={() => setManageModalOpen(true)}
-              disabled={!isOnline}
-              icon="IconLibrary"
-            >
-              {hasCustomLibraries ? 'Manage Custom Libraries' : 'Add Custom Library'}
-            </StyledButton>
-          </div>
+          <StyledSectionHeader
+            title="Browse the Kiwix Library"
+            className="mt-12 !mb-4"
+            actions={
+              <StyledButton
+                onClick={() => setManageModalOpen(true)}
+                disabled={!isOnline}
+                icon="IconLibrary"
+                variant="secondary"
+              >
+                {hasCustomLibraries ? 'Manage Custom Libraries' : 'Add Custom Library'}
+              </StyledButton>
+            }
+          />
 
           {/* Source selector dropdown */}
           {hasCustomLibraries && (
@@ -681,6 +688,21 @@ export default function ZimRemoteExplorer() {
                   </div>
                 )}
               </div>
+              {/* flatData leaves these books out; say so once, so a missing book is not a
+                  mystery. */}
+              {!catalogUnreachable &&
+                ((localFiles?.length ?? 0) > 0 || (downloads?.length ?? 0) > 0) && (
+                  <p className="mt-3 text-sm text-ink-3">
+                    Books already on this device or downloading are not listed here. Find them in{' '}
+                    <Link
+                      href="/settings/zim"
+                      className="rounded-sm text-link underline focus-visible:focus-ring"
+                    >
+                      Content Manager
+                    </Link>
+                    .
+                  </p>
+                )}
               {isError && (
                 <Alert
                   title="The online Kiwix library could not be reached."
@@ -703,6 +725,7 @@ export default function ZimRemoteExplorer() {
                 data={flatData}
                 ref={tableParentRef}
                 loading={isLoading}
+                noDataText={query ? 'No books match this search.' : 'No books to show.'}
                 columns={[
                   {
                     accessor: 'title',
@@ -843,7 +866,8 @@ export default function ZimRemoteExplorer() {
                     )
                   },
                 }}
-                className={`overflow-y-auto h-[600px] w-full mt-4${catalogUnreachable ? ' hidden' : ''}`}
+                // At most 600px, scrolling inside; shorter while loading or when nothing matches.
+                className={`overflow-y-auto max-h-[600px] w-full mt-4${catalogUnreachable ? ' hidden' : ''}`}
                 containerProps={{
                   onScroll: (e) => fetchOnBottomReached(e.currentTarget as HTMLDivElement),
                 }}
@@ -989,11 +1013,13 @@ export default function ZimRemoteExplorer() {
                         </div>
                         {!lib.is_default && (
                           <button
+                            type="button"
                             onClick={() => removeLibraryMutation.mutate(lib.id)}
-                            className="ml-3 p-1.5 text-text-muted hover:text-red-500 transition-colors rounded"
+                            className="ml-3 p-1.5 text-text-muted hover:text-danger-fg hover:bg-danger-bg transition-[color,background-color] rounded focus-visible:focus-ring"
                             title="Remove library"
+                            aria-label={`Remove ${lib.name}`}
                           >
-                            <IconTrash className="w-4 h-4" />
+                            <IconTrash className="w-4 h-4" aria-hidden="true" />
                           </button>
                         )}
                       </div>

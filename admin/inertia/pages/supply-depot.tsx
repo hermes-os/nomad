@@ -1,5 +1,6 @@
 import { Head, router } from '@inertiajs/react'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
+import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
 import {
   IconAlertTriangle,
   IconArrowUp,
@@ -8,6 +9,7 @@ import {
   IconChartBar,
   IconClockBolt,
   IconCloudDownload,
+  IconExternalLink,
   IconFileText,
   IconLock,
   IconPackage,
@@ -78,7 +80,12 @@ type Modal =
   | { type: 'update'; service: ServiceSlim }
   | null
 
-export default function SupplyDepotPage(props: { system: { services: ServiceSlim[] } }) {
+export default function SupplyDepotPage(props: {
+  system: { services: ServiceSlim[]; dockerAvailable?: boolean }
+}) {
+  // False when the Docker daemon did not answer: every status is then unknown, and nothing that
+  // needs Docker (install, start, logs, reinstall...) is offered.
+  const dockerAvailable = props.system.dockerAvailable !== false
   const { showError } = useErrorNotification()
   const { addNotification } = useNotifications()
   const { isOnline } = useInternetStatus()
@@ -94,7 +101,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
   const [modal, setModal] = useState<Modal>(null)
   const [loading, setLoading] = useState(false)
   const [checkingUpdates, setCheckingUpdates] = useState(false)
-  const [openDropdown, setOpenDropdown] = useState<string | null>(null)
   const [customAppOpen, setCustomAppOpen] = useState(false)
   const [editApp, setEditApp] = useState<CustomAppInitial | null>(null)
   // App whose custom launch URL is being configured (null while the modal is closed).
@@ -111,8 +117,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
   } | null>(null)
   const [preflightLoading, setPreflightLoading] = useState(false)
   const [forceInstall, setForceInstall] = useState(false)
-
-  const dropdownRef = useRef<HTMLDivElement>(null)
 
   // Auto-reload when installation completes
   useEffect(() => {
@@ -132,17 +136,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
     return () => {
       unsubscribe()
     }
-  }, [])
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setOpenDropdown(null)
-      }
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
   }, [])
 
   // Run preflight when install modal opens
@@ -254,7 +247,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
   }
 
   async function handleUpdate(service: ServiceSlim) {
-    setOpenDropdown(null)
     setLoading(true)
     const result = await api.updateCustomAppImage(service.service_name)
     setLoading(false)
@@ -292,7 +284,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
   // state, reverting if the request fails. Gated by the global master switch in
   // Settings → Updates; this only sets the per-app preference.
   async function handleToggleAutoUpdate(service: ServiceSlim, enabled: boolean) {
-    setOpenDropdown(null)
     setAutoUpdateOverrides((prev) => ({ ...prev, [service.service_name]: enabled }))
     const result = await api.setServiceAutoUpdate(service.service_name, enabled)
     if (!result?.success) {
@@ -313,7 +304,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
   }
 
   async function handleEdit(service: ServiceSlim) {
-    setOpenDropdown(null)
     setLoading(true)
     const res = await api.getCustomApp(service.service_name)
     setLoading(false)
@@ -330,7 +320,6 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
   }
 
   function handleSetUrl(service: ServiceSlim) {
-    setOpenDropdown(null)
     setUrlApp(service)
   }
 
@@ -355,6 +344,16 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
           <Alert
             title="No internet connection. You may not be able to download files."
             message=""
+            type="warning"
+            variant="standard"
+            className="!mb-4"
+          />
+        )}
+
+        {!dockerAvailable && (
+          <Alert
+            title="Docker is not responding"
+            message="Nomad cannot reach Docker on this device, so it cannot tell which apps are running, and it cannot install, start, stop or change them. Apps that are running may still open. Check that the Docker service is running, then reload this page."
             type="warning"
             variant="standard"
             className="!mb-4"
@@ -405,20 +404,23 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                 icon="IconBrandDocker"
                 variant="outline"
                 onClick={() => setCustomAppOpen(true)}
+                disabled={!dockerAvailable}
               >
                 Add Custom App
               </StyledButton>
             </div>
 
             {/* Category filters */}
-            <div className="flex flex-wrap gap-2">
+            {/* On a touch screen each chip takes taps 44px tall (the after: layer), and the rows
+                part far enough that two chips' tap areas never overlap. */}
+            <div className="flex flex-wrap gap-2 pointer-coarse:gap-y-[18px]">
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   aria-pressed={activeCategory === cat.id}
                   onClick={() => setActiveCategory(cat.id)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-[color,background-color,border-color] cursor-pointer border focus-visible:focus-ring ${activeCategory === cat.id
+                  className={`relative px-3 py-1 rounded-full text-xs font-medium transition-[color,background-color,border-color] cursor-pointer border focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-[''] ${activeCategory === cat.id
                     ? 'bg-accent-soft text-accent-ink border-accent-ink'
                     : 'bg-surface text-ink-2 border-line-strong hover:text-ink'
                     }`}
@@ -446,9 +448,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                     <AppCard
                       key={service.service_name}
                       service={service}
-                      openDropdown={openDropdown}
-                      dropdownRef={dropdownRef}
-                      onOpenDropdown={setOpenDropdown}
+                      dockerAvailable={dockerAvailable}
                       onInstall={() => setModal({ type: 'install', service })}
                       onStart={() => setModal({ type: 'start', service })}
                       onStop={() => setModal({ type: 'stop', service })}
@@ -483,9 +483,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                     <AppCard
                       key={service.service_name}
                       service={service}
-                      openDropdown={openDropdown}
-                      dropdownRef={dropdownRef}
-                      onOpenDropdown={setOpenDropdown}
+                      dockerAvailable={dockerAvailable}
                       onInstall={() => setModal({ type: 'install', service })}
                       onStart={() => setModal({ type: 'start', service })}
                       onStop={() => setModal({ type: 'stop', service })}
@@ -561,7 +559,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                     type="checkbox"
                     checked={forceInstall}
                     onChange={(e) => setForceInstall(e.target.checked)}
-                    className="accent-desert-orange h-4 w-4 rounded"
+                    className="accent-accent-ink h-4 w-4 rounded"
                   />
                   <span className="text-xs text-text-muted">I understand — install anyway</span>
                 </label>
@@ -638,15 +636,27 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
             setModal(null)
           }}
           onConfirm={() => handleForceReinstall(modal.service)}
-          confirmText="Wipe & Reinstall"
+          confirmText="Delete volumes and reinstall"
           confirmIcon="IconRefresh"
           confirmVariant="danger"
           confirmLoading={loading}
-          icon={<IconAlertTriangle className="text-desert-red" />}
+          icon={<IconAlertTriangle className="text-danger-fg" />}
         >
-          <div className="space-y-2 text-sm text-text-muted">
-            <p className="font-semibold text-desert-red">This will delete all app data and cannot be undone.</p>
-            <p>The container and its associated volumes will be removed, then a fresh installation will begin.</p>
+          {/* What DockerService.forceReinstall removes: the container and the Docker volumes named
+              after the app (or labelled for it). Bind-mounted folders are not touched. */}
+          <div className="space-y-2 text-sm text-ink-2">
+            <p className="font-semibold text-danger-fg">
+              This deletes the app's Docker volumes and cannot be undone.
+            </p>
+            <p>
+              Nomad removes the container and the Docker volumes named after this app, then installs
+              it again from its image. Anything the app kept in those volumes or inside the container
+              is lost.
+            </p>
+            <p>
+              Folders on this device that the app uses, such as its folder in Nomad's storage, stay
+              on disk, and the new install uses them again.
+            </p>
           </div>
         </StyledModal>
       )}
@@ -676,7 +686,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                 type="checkbox"
                 checked={removeImage}
                 onChange={(e) => setRemoveImage(e.target.checked)}
-                className="accent-desert-red h-4 w-4 rounded"
+                className="accent-accent-ink h-4 w-4 rounded"
               />
               <span className="text-text-muted text-xs">Also remove the Docker image to reclaim disk space</span>
             </label>
@@ -709,7 +719,7 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
                 type="checkbox"
                 checked={removeImage}
                 onChange={(e) => setRemoveImage(e.target.checked)}
-                className="accent-desert-red h-4 w-4 rounded"
+                className="accent-accent-ink h-4 w-4 rounded"
               />
               <span className="text-text-muted text-xs">Also remove the Docker image to reclaim disk space</span>
             </label>
@@ -790,9 +800,8 @@ export default function SupplyDepotPage(props: { system: { services: ServiceSlim
 
 interface AppCardProps {
   service: ServiceSlim
-  openDropdown: string | null
-  dropdownRef: React.RefObject<HTMLDivElement | null>
-  onOpenDropdown: (name: string | null) => void
+  // False when Docker did not answer: the card offers nothing that needs it.
+  dockerAvailable: boolean
   onInstall: () => void
   onStart: () => void
   onStop: () => void
@@ -815,11 +824,14 @@ interface AppCardProps {
   migrationInstructionsText?: string
 }
 
+// StyledButton's sm primary look, for the Open link: one link, so one Tab stop, not a button
+// inside a link.
+const OPEN_LINK =
+  'flex w-full min-h-8 items-center justify-center rounded-md border border-transparent bg-accent px-2.5 py-1 text-xs font-medium text-on-accent cursor-pointer transition-[color,background-color,border-color] duration-150 hover:bg-accent-hover active:bg-accent-active focus-visible:focus-ring'
+
 function AppCard({
   service,
-  openDropdown,
-  dropdownRef,
-  onOpenDropdown,
+  dockerAvailable,
   onInstall,
   onStart,
   onStop,
@@ -839,11 +851,18 @@ function AppCard({
   migrationInstructionsHref,
   migrationInstructionsText,
 }: AppCardProps) {
+  const appName = service.friendly_name ?? service.service_name
+  // 'unknown' when Docker did not answer, or when the app has no container to ask about: then it
+  // is neither running nor stopped, and Start, Stop and Restart are not offered.
+  const statusKnown = !!service.status && service.status !== 'unknown'
   const isRunning = service.status === 'running'
-  const isStopped = service.installed && !isRunning
+  const isStopped = service.installed && statusKnown && !isRunning
+  const statusUnknown = service.installed && !statusKnown
+  // A custom app is filed under the Custom category unless its owner chose another, so the
+  // "custom" badge would only repeat the category badge.
+  const showCategory = !!service.category && !(service.is_custom && service.category === 'custom')
   const categoryLabel =
     CATEGORIES.find((cat) => cat.id === service.category)?.label ?? toTitleCase(service.category ?? '')
-  const isDropdownOpen = openDropdown === service.service_name
   // Port pill: an ui_location may carry an explicit scheme ("https:8480") — show just the port,
   // with a lock when it's served over HTTPS, rather than the raw "https:8480" string.
   const uiIsPath = !!service.ui_location && service.ui_location.startsWith('/')
@@ -866,27 +885,22 @@ function AppCard({
       </p>
     )
 
-  function toggleDropdown(e: React.MouseEvent) {
-    e.stopPropagation()
-    onOpenDropdown(isDropdownOpen ? null : service.service_name)
-  }
-
   return (
     <div
-      className={`relative flex flex-col rounded-lg border p-4 bg-surface transition-colors ${service.installed
+      className={`relative flex flex-col rounded-lg border p-4 bg-surface transition-[border-color] ${service.installed
         ? 'border-line-strong'
         : 'border-line hover:border-line-strong'
         }`}
     >
-      {/* Installed accent spine (rounded to follow the card corners — the card no longer clips
-          overflow so the Manage dropdown can open above the card without being cut off) */}
+      {/* Installed accent spine, rounded to follow the card corners. */}
       {service.installed ? (
         <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-accent-ink rounded-l-lg" />
       ) : null}
 
       {/* Top row: icon + status badge */}
       <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-3">
+        {/* min-w-0 lets a long app name truncate instead of pushing the status out of the card. */}
+        <div className="flex min-w-0 items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-surface-2 flex items-center justify-center flex-shrink-0">
             {service.icon ? (
               <DynamicIcon icon={service.icon as DynamicIconName} className="h-6 w-6 text-accent-ink" />
@@ -895,9 +909,7 @@ function AppCard({
             )}
           </div>
           <div className="min-w-0">
-            <p className="font-semibold text-ink text-base leading-tight truncate">
-              {service.friendly_name ?? service.service_name}
-            </p>
+            <p className="font-semibold text-ink text-base leading-tight truncate">{appName}</p>
             {subtitle}
           </div>
         </div>
@@ -910,14 +922,19 @@ function AppCard({
               Installing
             </span>
           ) : isRunning ? (
-            <span className="flex items-center gap-1 text-xs text-desert-green">
-              <span className="h-2 w-2 rounded-full bg-desert-green" />
+            <span className="flex items-center gap-1 text-xs text-success-fg">
+              <span className="h-2 w-2 rounded-full bg-success-fg" aria-hidden="true" />
               Running
             </span>
           ) : isStopped ? (
-            <span className="flex items-center gap-1 text-xs text-text-muted">
-              <span className="h-2 w-2 rounded-full bg-text-muted" />
+            <span className="flex items-center gap-1 text-xs text-ink-3">
+              <span className="h-2 w-2 rounded-full bg-ink-3" aria-hidden="true" />
               Stopped
+            </span>
+          ) : statusUnknown ? (
+            <span className="flex items-center gap-1 text-xs text-ink-3">
+              <span className="h-2 w-2 rounded-full border border-ink-3" aria-hidden="true" />
+              Status unknown
             </span>
           ) : null}
         </div>
@@ -932,14 +949,14 @@ function AppCard({
 
       {/* Metadata row: category badge + port pill */}
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        {service.category && (
+        {showCategory && (
           <span className="text-xs px-2 py-0.5 rounded-full font-medium border border-line bg-surface-2 text-ink-2">
             {categoryLabel}
           </span>
         )}
         {service.is_custom ? (
-          <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-surface-secondary text-text-muted border border-surface-secondary">
-            custom
+          <span className="text-xs px-2 py-0.5 rounded-full font-medium border border-line bg-surface-2 text-ink-2">
+            Custom
           </span>
         ) : null}
         {service.is_user_modified && !service.is_custom ? (
@@ -973,10 +990,11 @@ function AppCard({
           <button
             type="button"
             onClick={onUpdateVersion}
+            disabled={!dockerAvailable}
             title={`Update to ${service.available_update_version}`}
-            className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-desert-orange text-white cursor-pointer transition-[color,background-color] hover:bg-desert-orange-dark focus-visible:focus-ring"
+            className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-desert-orange text-white cursor-pointer transition-[color,background-color] hover:bg-desert-orange-dark focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink"
           >
-            <IconArrowUp className="h-3 w-3" />
+            <IconArrowUp className="h-3 w-3 shrink-0" aria-hidden="true" />
             Update available
           </button>
         )}
@@ -990,116 +1008,158 @@ function AppCard({
             variant="secondary"
             icon="IconDownload"
             onClick={onInstall}
+            disabled={!dockerAvailable}
           >
-            Install
+            Install<span className="sr-only"> {appName}</span>
           </StyledButton>
         )}
 
         {service.installed ? (
           <>
-            {/* Open button — shown when the app has a default location or a user-set custom URL */}
+            {/* Open — shown when the app has a default location or a user-set custom URL */}
             {(service.ui_location || service.custom_url) && (
-              <a
-                href={getServiceLink(service.ui_location || "", service.custom_url)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1"
-              >
-                <StyledButton size="sm" variant="primary" icon="IconExternalLink" fullWidth>
-                  Open
-                </StyledButton>
-              </a>
+              <div className="flex-1">
+                <a
+                  href={getServiceLink(service.ui_location || '', service.custom_url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={OPEN_LINK}
+                >
+                  <IconExternalLink size={14} className="mr-1.5 shrink-0" aria-hidden="true" />
+                  Open<span className="sr-only"> {appName} (opens in a new tab)</span>
+                </a>
+              </div>
             )}
 
-            {/* Manage dropdown */}
-            <div className="relative" ref={isDropdownOpen ? dropdownRef : null}>
-              <StyledButton size="sm" variant="outline" onClick={toggleDropdown} icon="IconChevronDown">
-                Manage
-              </StyledButton>
-
-              {isDropdownOpen && (
-                // Choosing an item closes the menu, so it does not stay open behind the dialog the
-                // item opens, and focus goes back to Manage instead of dropping to the page.
-                <div
-                  className="absolute right-0 bottom-full mb-1 w-44 bg-surface-primary border border-surface-secondary rounded-lg shadow-xl z-20 overflow-hidden"
-                  onClick={(e) => {
-                    onOpenDropdown(null)
-                    e.currentTarget.parentElement?.querySelector('button')?.focus()
-                  }}
-                >
-                  {docLink && (
-                    <a
-                      href={docLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`${MENU_ITEM} text-text-primary hover:bg-surface-secondary`}
-                    >
-                      <IconBook className="h-4 w-4" />
-                      Docs
-                    </a>
-                  )}
-                  {isStopped && (
-                    <DropdownItem icon={<IconPlayerPlay className="h-4 w-4" />} label="Start" onClick={onStart} />
-                  )}
-                  {isRunning && (
-                    <DropdownItem icon={<IconPlayerStop className="h-4 w-4" />} label="Stop" onClick={onStop} />
-                  )}
-                  <DropdownItem icon={<IconRefresh className="h-4 w-4" />} label="Restart" onClick={onRestart} />
-                  <DropdownItem icon={<IconFileText className="h-4 w-4" />} label="Logs" onClick={onLogs} />
-                  <DropdownItem icon={<IconChartBar className="h-4 w-4" />} label="Stats" onClick={onStats} />
-                  <DropdownItem icon={<IconPencil className="h-4 w-4" />} label="Edit" onClick={onEdit} />
-                  <DropdownItem icon={<IconWorld className="h-4 w-4" />} label="Set custom URL" onClick={onSetUrl} />
-                  {
-                    migrationInstructionsHref ? (
-                      <a
-                        href={migrationInstructionsHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`${MENU_ITEM} text-text-primary hover:bg-surface-secondary`}
-                      >
-                        <IconBook className="h-4 w-4" />
-                        {migrationInstructionsText || 'Migration instructions'}
-                      </a>
-                    ) : (null)
-                  }
-                  {!service.is_custom && onToggleAutoUpdate ? (
-                    autoUpdateMasterEnabled ? (
-                      <DropdownItem
-                        icon={
-                          <IconClockBolt
-                            className={`h-4 w-4 ${autoUpdateEnabled ? 'text-desert-green' : ''}`}
-                          />
-                        }
-                        label={`Auto-update: ${autoUpdateEnabled ? 'On' : 'Off'}`}
-                        onClick={() => onToggleAutoUpdate(!autoUpdateEnabled)}
-                      />
-                    ) : (
-                      <DropdownItem
-                        icon={<IconClockBolt className="h-4 w-4" />}
-                        label="App auto-updates off — open Settings"
-                        onClick={() => router.visit('/settings/update')}
-                      />
-                    )
-                  ) : null}
-                  {service.available_update_version && !service.is_custom ? (
-                    <DropdownItem
-                      icon={<IconArrowUp className="h-4 w-4 text-desert-green" />}
-                      label={`Update to ${service.available_update_version}`}
-                      onClick={onUpdateVersion}
+            {/* Manage menu. Headless UI's Menu gives it the menu button pattern: arrow keys move
+                between items, Escape closes it and returns focus to Manage, Tab closes it, and
+                choosing an item closes it with focus back on Manage, so it never stays open behind
+                the dialog the item opens. */}
+            <Menu>
+              <MenuButton as={Fragment}>
+                <StyledButton size="sm" variant="outline" icon="IconChevronDown">
+                  Manage<span className="sr-only"> {appName}</span>
+                </StyledButton>
+              </MenuButton>
+              <MenuItems
+                anchor={{ to: 'top end', gap: 4 }}
+                className="z-30 w-52 rounded-lg border border-line bg-surface-3 py-1 shadow-xl focus:outline-none"
+              >
+                {docLink && (
+                  <MenuLinkItem href={docLink} icon={<IconBook className={MENU_ICON} />} label="Docs" />
+                )}
+                {isStopped && (
+                  <MenuActionItem
+                    icon={<IconPlayerPlay className={MENU_ICON} />}
+                    label="Start"
+                    onClick={onStart}
+                  />
+                )}
+                {isRunning && (
+                  <MenuActionItem
+                    icon={<IconPlayerStop className={MENU_ICON} />}
+                    label="Stop"
+                    onClick={onStop}
+                  />
+                )}
+                {statusKnown && (
+                  <MenuActionItem
+                    icon={<IconRefresh className={MENU_ICON} />}
+                    label="Restart"
+                    onClick={onRestart}
+                  />
+                )}
+                <MenuActionItem
+                  icon={<IconFileText className={MENU_ICON} />}
+                  label="Logs"
+                  onClick={onLogs}
+                  disabled={!dockerAvailable}
+                />
+                <MenuActionItem
+                  icon={<IconChartBar className={MENU_ICON} />}
+                  label="Stats"
+                  onClick={onStats}
+                  disabled={!dockerAvailable}
+                />
+                <MenuActionItem
+                  icon={<IconPencil className={MENU_ICON} />}
+                  label="Edit"
+                  onClick={onEdit}
+                  disabled={!dockerAvailable}
+                />
+                <MenuActionItem
+                  icon={<IconWorld className={MENU_ICON} />}
+                  label="Set custom URL"
+                  onClick={onSetUrl}
+                />
+                {migrationInstructionsHref ? (
+                  <MenuLinkItem
+                    href={migrationInstructionsHref}
+                    icon={<IconBook className={MENU_ICON} />}
+                    label={migrationInstructionsText || 'Migration instructions'}
+                  />
+                ) : null}
+                {!service.is_custom && onToggleAutoUpdate ? (
+                  autoUpdateMasterEnabled ? (
+                    <MenuActionItem
+                      icon={
+                        <IconClockBolt
+                          className={`${MENU_ICON} ${autoUpdateEnabled ? 'text-success-fg' : ''}`}
+                        />
+                      }
+                      label={`Auto-update: ${autoUpdateEnabled ? 'On' : 'Off'}`}
+                      onClick={() => onToggleAutoUpdate(!autoUpdateEnabled)}
                     />
-                  ) : null}
-                  {service.is_custom ? (
-                    <DropdownItem icon={<IconCloudDownload className="h-4 w-4" />} label="Update (pull latest)" onClick={onUpdate} />
-                  ) : null}
-                  <DropdownItem icon={<IconRefresh className="h-4 w-4 text-desert-orange" />} label="Force Reinstall" onClick={onReinstall} danger />
-                  {service.is_custom ? (
-                    <DropdownItem icon={<IconTrash className="h-4 w-4 text-desert-red" />} label="Delete" onClick={onDelete} danger />
                   ) : (
-                    <DropdownItem icon={<IconTrash className="h-4 w-4 text-desert-red" />} label="Uninstall" onClick={onUninstall} danger />
-                  )}
-                </div>
-              )}
-            </div>
+                    <MenuActionItem
+                      icon={<IconClockBolt className={MENU_ICON} />}
+                      label="App auto-updates off — open Settings"
+                      onClick={() => router.visit('/settings/update')}
+                    />
+                  )
+                ) : null}
+                {service.available_update_version && !service.is_custom ? (
+                  <MenuActionItem
+                    icon={<IconArrowUp className={`${MENU_ICON} text-success-fg`} />}
+                    label={`Update to ${service.available_update_version}`}
+                    onClick={onUpdateVersion}
+                    disabled={!dockerAvailable}
+                  />
+                ) : null}
+                {service.is_custom ? (
+                  <MenuActionItem
+                    icon={<IconCloudDownload className={MENU_ICON} />}
+                    label="Update (pull latest)"
+                    onClick={onUpdate}
+                    disabled={!dockerAvailable}
+                  />
+                ) : null}
+                <MenuActionItem
+                  icon={<IconRefresh className={MENU_ICON} />}
+                  label="Force Reinstall"
+                  onClick={onReinstall}
+                  disabled={!dockerAvailable}
+                  danger
+                />
+                {service.is_custom ? (
+                  <MenuActionItem
+                    icon={<IconTrash className={MENU_ICON} />}
+                    label="Delete"
+                    onClick={onDelete}
+                    disabled={!dockerAvailable}
+                    danger
+                  />
+                ) : (
+                  <MenuActionItem
+                    icon={<IconTrash className={MENU_ICON} />}
+                    label="Uninstall"
+                    onClick={onUninstall}
+                    disabled={!dockerAvailable}
+                    danger
+                  />
+                )}
+              </MenuItems>
+            </Menu>
           </>
         ) : null}
 
@@ -1114,32 +1174,49 @@ function AppCard({
   )
 }
 
-// The ring is drawn inside the item: the menu clips what lies outside its rounded corners.
+// Headless UI moves a virtual focus through the items (data-focus) while the menu itself holds
+// keyboard focus, so the ring is drawn on the item that has it, inside its edge.
 const MENU_ITEM =
-  'flex items-center gap-2 w-full px-3 py-2 text-xs transition-[color,background-color] text-left cursor-pointer focus-visible:focus-ring focus-visible:-outline-offset-2'
+  'flex w-full items-center gap-2 px-3 py-2 text-left text-xs cursor-pointer transition-[color,background-color] data-focus:bg-surface-2 data-focus:focus-ring data-focus:-outline-offset-2 data-disabled:cursor-not-allowed data-disabled:text-disabled-ink'
 
-function DropdownItem({
+// shrink-0: a label that wraps to two lines must not squeeze its icon.
+const MENU_ICON = 'h-4 w-4 shrink-0'
+
+function MenuActionItem({
   icon,
   label,
   onClick,
+  disabled = false,
   danger = false,
 }: {
   icon: React.ReactNode
   label: string
   onClick: () => void
+  disabled?: boolean
   danger?: boolean
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`${MENU_ITEM} ${danger
-        ? 'text-desert-red hover:bg-desert-red/10'
-        : 'text-text-primary hover:bg-surface-secondary'
-        }`}
-    >
-      {icon}
-      {label}
-    </button>
+    <MenuItem disabled={disabled}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${MENU_ITEM} ${danger ? 'text-danger-fg' : 'text-ink'}`}
+      >
+        {icon}
+        {label}
+      </button>
+    </MenuItem>
+  )
+}
+
+function MenuLinkItem({ href, icon, label }: { href: string; icon: React.ReactNode; label: string }) {
+  return (
+    <MenuItem>
+      <a href={href} target="_blank" rel="noopener noreferrer" className={`${MENU_ITEM} text-ink`}>
+        {icon}
+        {label}
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </MenuItem>
   )
 }

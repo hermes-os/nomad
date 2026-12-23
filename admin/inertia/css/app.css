@@ -124,22 +124,9 @@ body {
 /* Fork: role tokens, aliases, fonts, the dark variant and print live in tokens.css. */
 @import './tokens.css';
 
-/* Keep foreground accents readable without lightening green button backgrounds. */
-[data-theme="dark"] .text-desert-green {
-  color: var(--color-desert-green-foreground);
-}
-
-[data-theme="dark"] .hover\:text-desert-green:hover {
-  color: var(--color-desert-green-foreground);
-}
-
-[data-theme="dark"] .hover\:text-desert-green\/80:hover {
-  color: color-mix(in oklab, var(--color-desert-green-foreground) 80%, transparent);
-}
-
-[data-theme="dark"] .group-hover\:text-desert-green:is(:where(.group):hover *) {
-  color: var(--color-desert-green-foreground);
-}
+/* Fork: upstream's four dark .text-desert-green rules are gone. Un-layered, they beat every
+   utility (hover:text-white on a green fill included); tokens.css points the text-desert-green
+   utilities at the accent text colour instead (--text-color-desert-green). */
 
 /* MapLibre popup styling for dark mode */
 [data-theme="dark"] .maplibregl-popup-content {

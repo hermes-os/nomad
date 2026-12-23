@@ -59,7 +59,14 @@ async function apiHelpers() {
       }
       return true
     })
-    if (own.length) throwing.add(name)
+    // A helper with no try and no catchInternal, reportInternalError or serverFailure lets
+    // axios's rejection through, as setupWorldBasemap does.
+    const catches =
+      calls('catchInternal') ||
+      calls('reportInternalError') ||
+      calls('serverFailure') ||
+      findAll(body, ts.isTryStatement).length > 0
+    if (own.length || !catches) throwing.add(name)
   }
   return { swallowing, throwing }
 }
@@ -279,6 +286,17 @@ const STUBS: Record<string, string> = {
     'export default function FileUploader() { return null }',
   '@inertiajs/react':
     "export const usePage = () => ({ props: { aiAssistantName: 'Assistant' } })\nexport const router = {}",
+  // Headless UI renders a dialog into a portal, which static rendering skips; these render the
+  // Knowledge Base window's dialog parts in place.
+  '@headlessui/react': [
+    "import { createElement, Fragment } from 'react'",
+    'const inPlace = (props) => createElement(Fragment, null, props.children)',
+    'export const Dialog = inPlace',
+    'export const DialogPanel = inPlace',
+    'export const DialogTitle = inPlace',
+    'export const DialogBackdrop = () => null',
+    'export const Portal = inPlace',
+  ].join('\n'),
 }
 
 // Local files are matched after resolution, so `~/` imports and relative ones both get the stub;
@@ -379,7 +397,7 @@ test.group('Components: the chat after a failed request', (group) => {
       plugins: [stubs],
       resolve: { alias: { '~/': fileURLToPath(new URL('inertia/', appRoot)) } },
       esbuild: { jsx: 'automatic' },
-      ssr: { noExternal: ['@inertiajs/react'] },
+      ssr: { noExternal: ['@inertiajs/react', '@headlessui/react'] },
       server: { middlewareMode: true, hmr: false, watch: null, ws: false },
       optimizeDeps: { noDiscovery: true, include: [] },
     })

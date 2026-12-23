@@ -111,6 +111,43 @@ const NETWORK_CALLS: { purpose: string; hosts: string; when: string; sent: strin
   },
 ]
 
+/**
+ * The maps. MapLibre GL JS, react-map-gl and PMTiles are bundled into the admin app, and
+ * Protomaps Basemaps is the style the base map follows. Each license is the one its own
+ * package.json and license file state (admin/node_modules/NAME). The map data is OpenStreetMap's, which asks for this
+ * credit wherever its data is shown; the Protomaps maps are built from it.
+ */
+const MAP_ATTRIBUTIONS: { name: string; description: string; href: string }[] = [
+  {
+    name: 'OpenStreetMap',
+    description:
+      'Map data \u00a9 OpenStreetMap contributors, available under the Open Database License (ODbL). The base map and the regional maps are built from it.',
+    href: 'https://www.openstreetmap.org/copyright',
+  },
+  {
+    name: 'MapLibre GL JS',
+    description: "Map renderer bundled with Nomad's interface (BSD-3-Clause License)",
+    href: 'https://maplibre.org',
+  },
+  {
+    name: 'react-map-gl',
+    description:
+      "React components for MapLibre by vis.gl, bundled with Nomad's interface (MIT License)",
+    href: 'https://github.com/visgl/react-map-gl',
+  },
+  {
+    name: 'PMTiles',
+    description:
+      "Map tile archive reader by Protomaps, bundled with Nomad's interface (BSD-3-Clause License)",
+    href: 'https://github.com/protomaps/pmtiles',
+  },
+  {
+    name: 'Protomaps Basemaps',
+    description: 'Map styles for the base map (BSD-3-Clause License)',
+    href: 'https://github.com/protomaps/basemaps',
+  },
+]
+
 export default function LegalPage() {
   return (
     <SettingsLayout>
@@ -191,7 +228,26 @@ export default function LegalPage() {
                   https://github.com/IBM/plex/blob/master/LICENSE.txt
                 </a>
               </li>
+              {MAP_ATTRIBUTIONS.map((item) => (
+                <li key={item.name}>
+                  <strong>{item.name}</strong> - {item.description}
+                  <br />
+                  <a
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-link underline underline-offset-2 hover:text-ink [overflow-wrap:anywhere]"
+                  >
+                    {item.href}
+                  </a>
+                </li>
+              ))}
             </ul>
+            <p className="text-text-primary mt-4">
+              Nomad also installs separate services as container images, such as the Dozzle log
+              viewer, MySQL and Redis, and any apps you add from the Supply Depot. Each of them
+              comes under its own license.
+            </p>
           </section>
 
           {/* Privacy Statement */}

@@ -83,6 +83,8 @@ export default function AppUrlModal({ open, service, onClose, onSaved, showError
               value={value}
               onChange={(e) => setValue(e.target.value)}
               error={isInvalid}
+              // The error replaces the hint and preview, so the field is described by whichever shows.
+              aria-describedby={isInvalid ? 'customUrl-error' : 'customUrl-hint customUrl-preview'}
               className="flex-1 min-w-0"
             />
             {value.length > 0 && (
@@ -92,15 +94,15 @@ export default function AppUrlModal({ open, service, onClose, onSaved, showError
             )}
           </div>
           {isInvalid ? (
-            <p className="mt-1.5 text-xs text-red-500">
+            <p id="customUrl-error" className="mt-1.5 text-xs text-danger-fg">
               Enter a valid http(s) address (e.g. https://jellyfin.myhomelab.net). A bare host like
               "jellyfin.lan" becomes http://jellyfin.lan.
             </p>
           ) : (
             <>
-              <p className="mt-1.5 text-xs text-text-muted">
+              <p id="customUrl-hint" className="mt-1.5 text-xs text-text-muted">
                 No scheme? We'll default to <span className="font-mono">http://</span>.</p>
-              <p className="mt-1.5 text-xs text-text-muted">
+              <p id="customUrl-preview" className="mt-1.5 text-xs text-text-muted">
                 Opens as:{' '}
                 <span className="font-mono break-all text-text-primary">{previewLink}</span>
                 {usingDefault ? ' (default)' : ''}
