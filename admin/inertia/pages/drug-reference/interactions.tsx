@@ -239,7 +239,7 @@ export default function DrugReferenceInteractions({ ingestStatus, rowCount }: Pa
                 <div className="mt-2 text-xs text-text-secondary">Searching…</div>
               )}
               {pickerError && (
-                <div className="mt-2 text-xs text-red-600">{pickerError}</div>
+                <div className="mt-2 text-xs text-danger-fg">{pickerError}</div>
               )}
               {pickerSearched && pickerResults.length === 0 && !pickerLoading && (
                 <div className="mt-2 text-xs text-text-secondary">No results for "{query}"</div>

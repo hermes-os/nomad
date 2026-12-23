@@ -209,3 +209,17 @@ test("Content Explorer's selects can shrink to a 320px screen", async () => {
   assert.equal(selects.length, 2, 'the Source and Language selects')
   for (const classes of selects) assert.ok(classes.split(' ').includes('min-w-0'), classes)
 })
+
+test('error and status text uses the danger token, not raw red', async () => {
+  // text-red-500 and text-red-600 are below 4.5:1 on the theme's surfaces in both themes (the
+  // chat's "No models installed" measured 3.9:1 light and 3.0:1 dark). Text takes
+  // text-danger-fg, which the contrast matrix checks; a hover colour on an icon button may stay.
+  const bareRed = /(?:^|\s)text-red-[56]00(?:\s|$)/
+  for (const [file, source] of await sourcesIn('../../inertia/')) {
+    for (const [, tag, classes] of source.matchAll(
+      /<(p|div|span|label|li)\b[^>]*?className="([^"]*)"/g
+    )) {
+      assert.doesNotMatch(classes, bareRed, `${file}: <${tag} className="${classes}">`)
+    }
+  }
+})

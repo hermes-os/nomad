@@ -1274,7 +1274,7 @@ export default function KnowledgeBaseModal({
                 className="w-full rounded border border-border-subtle bg-surface-primary px-3 py-2 text-text-primary focus:outline-none focus:ring-2 focus:ring-red-500"
               />
               {resetTyped.length > 0 && resetTyped !== 'RESET' && (
-                <p className="text-xs text-red-600 mt-1">
+                <p className="text-xs text-danger-fg mt-1">
                   Type RESET exactly (uppercase, no spaces) to enable the confirm button.
                 </p>
               )}

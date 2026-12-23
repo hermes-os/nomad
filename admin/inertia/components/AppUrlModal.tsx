@@ -92,7 +92,7 @@ export default function AppUrlModal({ open, service, onClose, onSaved, showError
             )}
           </div>
           {isInvalid ? (
-            <p className="mt-1.5 text-xs text-red-500">
+            <p className="mt-1.5 text-xs text-danger-fg">
               Enter a valid http(s) address (e.g. https://jellyfin.myhomelab.net). A bare host like
               "jellyfin.lan" becomes http://jellyfin.lan.
             </p>

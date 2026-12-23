@@ -707,7 +707,7 @@ export default function Chat({
                   {isLoadingModels ? (
                     <div className="text-sm text-text-muted">Loading models...</div>
                   ) : installedModels.length === 0 ? (
-                    <div className="text-sm text-red-600">No models installed</div>
+                    <div className="text-sm text-danger-fg">No models installed</div>
                   ) : (
                     <select
                       id="model-select"
