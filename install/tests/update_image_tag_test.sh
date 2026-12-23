@@ -43,14 +43,25 @@ DOCKER_CALLS="$SANDBOX/docker-calls"
 FAIL_ADMIN_PULL=0
 FAIL_COMPOSE_PULL=0
 FAIL_UP_SERVICE=''
+# How many `up` calls for FAIL_UP_SERVICE fail before the next one succeeds (0: all fail).
+FAIL_UP_TIMES=0
+UP_FAILURES=0
+# Each `up -d --no-deps admin` also records the admin tag compose.yml names at that moment.
+ADMIN_UPS="$SANDBOX/admin-ups"
 docker() {
   printf '%s\n' "$*" >> "$DOCKER_CALLS"
   case "$*" in
     "pull "*) return "$FAIL_ADMIN_PULL" ;;
     *" pull") return "$FAIL_COMPOSE_PULL" ;;
   esac
+  if [[ "$*" == *"up -d --no-deps admin" ]]; then
+    admin_tag "$COMPOSE_FILE" >> "$ADMIN_UPS"
+  fi
   if [[ -n "$FAIL_UP_SERVICE" && "$*" == *"up -d --no-deps ${FAIL_UP_SERVICE}" ]]; then
-    return 1
+    if (( FAIL_UP_TIMES == 0 || UP_FAILURES < FAIL_UP_TIMES )); then
+      UP_FAILURES=$((UP_FAILURES + 1))
+      return 1
+    fi
   fi
   return 0
 }
@@ -103,6 +114,9 @@ YAML
   FAIL_ADMIN_PULL=0
   FAIL_COMPOSE_PULL=0
   FAIL_UP_SERVICE=''
+  FAIL_UP_TIMES=0
+  UP_FAILURES=0
+  : > "$ADMIN_UPS"
 }
 
 admin_tag() {
@@ -186,16 +200,33 @@ else
   cat "$LOG_FILE" "$DOCKER_CALLS"
 fi
 
-# --- Watcher case 5: when the new admin never starts, the previous tag comes back.
+# --- Watcher case 5: when the new admin never starts, the previous tag comes back and the
+# previous admin is started again (its container was removed before the failed start).
+seed_compose
+FAIL_UP_SERVICE='admin'
+FAIL_UP_TIMES=1
+if ! perform_update v1.36.2 > /dev/null 2>&1 \
+  && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
+  && [[ -e "$BACKUP_FILE" ]] \
+  && [[ "$(status_stage)" == 'error' ]] \
+  && [[ "$(tr '\n' ' ' < "$ADMIN_UPS")" == 'v1.36.2 v1.35.3 ' ]] \
+  && grep -q 'Previous admin container is running again' "$LOG_FILE" \
+  && ! grep -q 'up -d --no-deps mysql' "$DOCKER_CALLS"; then
+  pass "watcher: failed admin recreate restores the previous tag and restarts the previous admin"
+else
+  fail "watcher: failed admin recreate restores the previous tag and restarts the previous admin"
+  cat "$LOG_FILE" "$DOCKER_CALLS" "$ADMIN_UPS"
+fi
+
+# --- Watcher case 5b: when the previous admin cannot start either, the log says what to run.
 seed_compose
 FAIL_UP_SERVICE='admin'
 if ! perform_update v1.36.2 > /dev/null 2>&1 \
   && [[ "$(admin_tag "$COMPOSE_FILE")" == 'v1.35.3' ]] \
-  && [[ -e "$BACKUP_FILE" ]] \
-  && [[ "$(status_stage)" == 'error' ]]; then
-  pass "watcher: failed admin recreate restores the previous tag"
+  && grep -q 'Could not start the previous admin container; run start_nomad.sh' "$LOG_FILE"; then
+  pass "watcher: an admin that cannot start at all is reported with the way out"
 else
-  fail "watcher: failed admin recreate restores the previous tag"
+  fail "watcher: an admin that cannot start at all is reported with the way out"
   cat "$LOG_FILE" "$DOCKER_CALLS"
 fi
 

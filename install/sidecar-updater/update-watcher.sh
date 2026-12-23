@@ -178,7 +178,15 @@ perform_update() {
             log "  ERROR: Failed to recreate $service"
             if [[ "$service" == "admin" ]]; then
                 # The new admin never started, so the previous tag is still the one to run.
+                # Its container was already removed above: start it again from the restored
+                # compose.yml, or Nomad stays down until someone runs start_nomad.sh.
                 restore_compose_file "$compose_backup"
+                log "  Starting the previous admin container again..."
+                if docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" up -d --no-deps admin >> "$LOG_FILE" 2>&1; then
+                    log "  ✓ Previous admin container is running again"
+                else
+                    log "  ERROR: Could not start the previous admin container; run start_nomad.sh on the host"
+                fi
             else
                 log "  compose.yml keeps tag '${target_tag}' because the new admin already runs on it; the previous compose.yml is at ${compose_backup}"
             fi
